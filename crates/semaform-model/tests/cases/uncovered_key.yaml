@@ -1,0 +1,11 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+    primary_key: [a]
+    fields:
+      - {name: a, expression: {sql: a}}
+      - {name: b, expression: {sql: b}}
+relationships:
+  - {name: r, from: orders, to: orders, from_columns: [a], to_columns: [b]}

@@ -2,12 +2,19 @@
 """Records reference behavior that the Rust tests compare against.
 
     record_upstream.py scalars > tests/fixtures/yaml11_scalars.tsv
+    record_upstream.py verdicts OSSIE_CHECKOUT > tests/cases/upstream.json
 
-Needs PyYAML. CI does not run this; it uses the recorded files.
+The first needs PyYAML. The second also needs what the upstream validator needs, and
+a checkout of the pinned commit. CI does not run this; it uses the recorded files.
 """
 
+import json
 import platform
+import subprocess
 import sys
+import unicodedata
+from importlib.metadata import version
+from pathlib import Path
 
 import yaml
 
@@ -28,7 +35,75 @@ def scalars() -> None:
         print(f"{text}\t{tag.rsplit(':', 1)[1]}")
 
 
+COMMIT = "f04ba81e3ba6ada74d7f19208af8709bedb10252"
+CASES = Path(__file__).resolve().parent.parent / "cases"
+STAGES = {
+    "syntax": ["_load_document"],
+    "schema": ["validate_schema"],
+    "values": ["validate_extension_data", "validate_ai_context_data"],
+    "structure": [
+        "validate_unique_names",
+        "validate_key_declarations",
+        "validate_references",
+        "validate_relationship_column_arity",
+    ],
+}
+
+
+def verdicts(checkout: Path) -> None:
+    git = ["git", "-C", str(checkout)]
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+    changes = subprocess.run([*git, "status", "--porcelain", "-uno"], check=True, capture_output=True, text=True)
+    if head.stdout.strip() != COMMIT or changes.stdout:
+        sys.exit(f"{checkout} is not a clean checkout of {COMMIT}")
+    sys.path[:0] = [str(checkout / "validation"), str(checkout / "python" / "src")]
+    import validate
+
+    schema = json.loads((checkout / "core-spec" / "ossie-schema.json").read_text(encoding="utf-8"))
+
+    def judge(path: Path) -> dict[str, str]:
+        found = dict.fromkeys(STAGES, "not_run")
+        data = None
+        for stage, names in STAGES.items():
+            functions = [getattr(validate, name) for name in names]
+            if stage == "syntax":
+                try:
+                    data = functions[0](path.read_bytes().decode("utf-8"), path)
+                    problems = []
+                except (yaml.YAMLError, ValueError) as error:
+                    problems = [error]
+            elif stage == "schema":
+                problems = functions[0](data, schema)
+            else:
+                problems = [problem for function in functions for problem in function(data)]
+            problems = [p for p in problems if not isinstance(p, validate.ValidationWarning)]
+            found[stage] = "invalid" if problems else "valid"
+            if problems:
+                break
+        return found
+
+    cases = sorted(p for p in CASES.iterdir() if p.name != "upstream.json" and not p.name.endswith(".expect.json"))
+    recorded = {
+        "recorded_with": {
+            "commit": COMMIT,
+            "python": platform.python_version(),
+            "pyyaml": yaml.__version__,
+            "jsonschema": version("jsonschema"),
+            "unicode": unicodedata.unidata_version,
+            "max_integer_digits": sys.get_int_max_str_digits(),
+            "functions": STAGES,
+        },
+        "cases": {path.name: judge(path) for path in cases},
+    }
+    json.dump(recorded, sys.stdout, indent=2)
+    print()
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] != ["scalars"]:
-        sys.exit(__doc__)
-    scalars()
+    match sys.argv[1:]:
+        case ["scalars"]:
+            scalars()
+        case ["verdicts", checkout]:
+            verdicts(Path(checkout))
+        case _:
+            sys.exit(__doc__)

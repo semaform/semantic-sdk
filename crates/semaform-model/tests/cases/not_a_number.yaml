@@ -1,0 +1,9 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+nonportable_extensions:
+  - vendor_name: acme
+    data: {a: .nan}
+ai_context: {b: -.inf}

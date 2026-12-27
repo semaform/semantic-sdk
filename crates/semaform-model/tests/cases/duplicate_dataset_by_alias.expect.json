@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS040",
+      "severity": "error",
+      "line": 4,
+      "column": 15,
+      "path": "datasets[1].name",
+      "related": [
+        {
+          "line": 4,
+          "column": 15
+        }
+      ]
+    }
+  ]
+}

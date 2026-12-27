@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS042",
+      "severity": "error",
+      "line": 8,
+      "column": 23,
+      "path": "datasets[0].primary_key[1]",
+      "related": [
+        {
+          "line": 8,
+          "column": 19
+        }
+      ]
+    }
+  ]
+}

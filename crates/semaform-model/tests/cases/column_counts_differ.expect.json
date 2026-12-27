@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS046",
+      "severity": "error",
+      "line": 9,
+      "column": 73,
+      "path": "relationships[0].to_columns",
+      "related": [
+        {
+          "line": 9,
+          "column": 55
+        }
+      ]
+    }
+  ]
+}

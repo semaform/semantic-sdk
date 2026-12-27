@@ -1,0 +1,1 @@
+{"version": "0.3.0.dev0", "name": "shop \ud83d\ude00", "datasets": [{"name": "a", "source": "b", "fields": [{"name": "x", "expression": {"sql": "'\ud83d\ude00' || \"y\""}}]}]}

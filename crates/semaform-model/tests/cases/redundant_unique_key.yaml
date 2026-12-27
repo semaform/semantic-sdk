@@ -1,0 +1,9 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+    fields:
+      - {name: a, expression: {sql: a}}
+      - {name: b, expression: {sql: b}}
+    unique_keys: [[a, b], [B, a]]

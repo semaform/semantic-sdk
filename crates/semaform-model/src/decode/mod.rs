@@ -1,6 +1,8 @@
 //! Turns the positioned tree into a model.
 
 mod free_form;
+#[cfg(test)]
+mod schema_parity;
 mod shape;
 
 use std::collections::HashMap;

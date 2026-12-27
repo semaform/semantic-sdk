@@ -1,0 +1,19 @@
+{
+  "loader": "valid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS047",
+      "severity": "warning",
+      "line": 9,
+      "column": 27,
+      "path": "datasets[0].unique_keys[1]",
+      "related": [
+        {
+          "line": 9,
+          "column": 19
+        }
+      ]
+    }
+  ]
+}

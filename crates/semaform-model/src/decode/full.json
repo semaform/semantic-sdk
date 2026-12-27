@@ -1,0 +1,88 @@
+{
+  "version": "0.3.0.dev0",
+  "name": "full",
+  "description": "Uses every property of the schema",
+  "ai_context": "Text context",
+  "datasets": [
+    {
+      "name": "orders",
+      "source": "db.orders",
+      "primary_key": ["id"],
+      "unique_keys": [["id", "day"]],
+      "description": "Orders",
+      "ai_context": {
+        "instructions": "Be brief",
+        "synonyms": ["sales"],
+        "examples": ["How many?"],
+        "tone": { "formal": true }
+      },
+      "fields": [
+        {
+          "name": "id",
+          "expression": { "sql": "id" },
+          "dimension": { "is_time": false },
+          "label": "ID",
+          "display_name": "Order ID",
+          "description": "Identifies an order",
+          "datatype": "Integer",
+          "ai_context": "Key",
+          "extended_metadata": {
+            "default_aggregation": "count",
+            "default_time_granularity": "day",
+            "hidden": true,
+            "group_labels": ["Keys"]
+          },
+          "nonportable_extensions": [{ "vendor_name": "acme", "data": { "a": 1 } }]
+        },
+        {
+          "name": "day",
+          "expression": {
+            "nonportable_dialects": [{ "dialect": "X", "expression": "day" }]
+          }
+        },
+        {
+          "name": "both",
+          "expression": {
+            "sql": "b",
+            "nonportable_dialects": [{ "dialect": "X", "expression": "b" }]
+          }
+        }
+      ],
+      "metrics": [{ "name": "count", "expression": { "sql": "COUNT(*)" } }],
+      "nonportable_extensions": [{ "vendor_name": "acme", "data": {} }]
+    },
+    {
+      "name": "customers",
+      "source": { "kind": "table", "identifier": ["db", "customers"] }
+    }
+  ],
+  "relationships": [
+    {
+      "name": "self",
+      "from": "orders",
+      "to": "orders",
+      "from_columns": ["id"],
+      "to_columns": ["id"],
+      "cardinality": "OneToOne",
+      "ai_context": { "synonyms": [] },
+      "nonportable_extensions": [{ "vendor_name": "acme", "data": {} }]
+    }
+  ],
+  "metrics": [
+    {
+      "name": "total",
+      "expression": { "sql": "SUM(orders.id)" },
+      "display_name": "Total",
+      "description": "All orders",
+      "datatype": "Decimal",
+      "ai_context": "Headline",
+      "extended_metadata": {
+        "desired_direction": "higher_is_better",
+        "hidden": false,
+        "group_labels": ["Sales"]
+      },
+      "nonportable_extensions": [{ "vendor_name": "acme", "data": {} }]
+    }
+  ],
+  "nonportable_extensions": [{ "vendor_name": "acme", "data": { "x": [null] } }]
+}

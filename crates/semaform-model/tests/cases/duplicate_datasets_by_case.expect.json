@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": "Names that differ only in case or quotes cannot both be deployed everywhere. Upstream compares them exactly.",
+  "diagnostics": [
+    {
+      "code": "OSS040",
+      "severity": "error",
+      "line": 5,
+      "column": 12,
+      "path": "datasets[1].name",
+      "related": [
+        {
+          "line": 4,
+          "column": 12
+        }
+      ]
+    }
+  ]
+}

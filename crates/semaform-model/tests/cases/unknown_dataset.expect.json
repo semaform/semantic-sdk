@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS044",
+      "severity": "error",
+      "line": 9,
+      "column": 21,
+      "path": "relationships[0].from"
+    }
+  ]
+}

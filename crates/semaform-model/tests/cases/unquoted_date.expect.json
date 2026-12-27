@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS037",
+      "severity": "error",
+      "line": 8,
+      "column": 19,
+      "path": "nonportable_extensions[0].data.since"
+    }
+  ]
+}

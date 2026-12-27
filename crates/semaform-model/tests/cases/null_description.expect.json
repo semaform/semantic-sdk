@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS030",
+      "severity": "error",
+      "line": 6,
+      "column": 18,
+      "path": "datasets[0].description"
+    }
+  ]
+}

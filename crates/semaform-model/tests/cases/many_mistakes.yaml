@@ -1,0 +1,21 @@
+version: 0.3.0.dev0
+name: 3
+datasets:
+  - name: orders
+    source: s.orders
+    descriptoin: Orders
+    primary_key: [order]
+    fields:
+      - name: id
+        expression: {sql: ''}
+      - name: day
+        expression: {sql: day}
+        datatype: Timestamp
+relationships:
+  - name: r
+    from: orders
+    to: people
+    from_columns: [id]
+    to_columns: [id]
+metrics:
+  - name: total

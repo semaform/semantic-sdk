@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS007",
+      "severity": "error",
+      "line": 8,
+      "column": 21,
+      "path": null
+    }
+  ]
+}

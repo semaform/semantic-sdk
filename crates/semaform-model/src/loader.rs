@@ -125,7 +125,7 @@ pub fn load_str_with(
 
 /// Reports a version other than the supported one, and nothing else. Other problems
 /// mean little when the document follows a different version.
-fn has_supported_version(root: &Node, sink: &mut Sink) -> bool {
+pub(crate) fn has_supported_version(root: &Node, sink: &mut Sink) -> bool {
     let path = ModelPath::default();
     let incomplete = match &root.kind {
         NodeKind::Map { incomplete, .. } => *incomplete,
@@ -213,7 +213,8 @@ mod tests {
     use crate::diagnostic::{Code, Diagnostic};
     use crate::limits::LoadLimits;
     use crate::model::{
-        Cardinality, DataType, DefaultAggregation, DesiredDirection, Source, TimeGranularity,
+        Cardinality, DataType, DefaultAggregation, DesiredDirection, DialectExpression,
+        ExpressionText, Field, Metric, Source, TimeGranularity,
     };
 
     const MINIMAL: &str = include_str!("../tests/fixtures/ossie-f04ba81/examples/minimal.yaml");
@@ -693,5 +694,43 @@ mod tests {
         assert_eq!(code(&path, 10), (Code::InputTooLarge, None));
         assert_eq!(code(&path, 11).0, Code::InvalidUtf8);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn texts(model: &SemanticModel) -> Vec<&ExpressionText> {
+        let mut texts = Vec::new();
+        let mut expressions: Vec<_> = model.metrics().iter().map(Metric::expression).collect();
+        for dataset in model.datasets() {
+            if let Source::Text(text) = dataset.source() {
+                texts.push(text);
+            }
+            expressions.extend(dataset.fields().iter().map(Field::expression));
+            expressions.extend(dataset.metrics().iter().map(Metric::expression));
+        }
+        for expression in expressions {
+            texts.extend(expression.sql());
+            let dialects = expression.nonportable_dialects().iter();
+            texts.extend(dialects.map(DialectExpression::expression));
+        }
+        texts
+    }
+
+    #[test]
+    fn every_source_map_in_the_fixtures_is_exact() {
+        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let mut checked = 0;
+        for folder in ["fixtures/ossie-f04ba81/examples", "cases"] {
+            for entry in fs::read_dir(tests.join(folder)).unwrap() {
+                let path = entry.unwrap().path();
+                // The other JSON files in `cases` do not load as models.
+                let Ok(loaded) = load_path(&path) else {
+                    continue;
+                };
+                for text in texts(&loaded.model) {
+                    assert!(text.has_exact_source_map(), "{path:?}: {}", text.as_str());
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 100, "only {checked} texts");
     }
 }

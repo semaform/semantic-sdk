@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS041",
+      "severity": "error",
+      "line": 9,
+      "column": 16,
+      "path": "datasets[0].metrics[0].name",
+      "related": [
+        {
+          "line": 7,
+          "column": 16
+        }
+      ]
+    }
+  ]
+}

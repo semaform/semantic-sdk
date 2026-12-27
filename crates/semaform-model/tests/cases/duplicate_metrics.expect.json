@@ -1,0 +1,32 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS040",
+      "severity": "error",
+      "line": 10,
+      "column": 12,
+      "path": "metrics[1].name",
+      "related": [
+        {
+          "line": 9,
+          "column": 12
+        }
+      ]
+    },
+    {
+      "code": "OSS040",
+      "severity": "error",
+      "line": 11,
+      "column": 12,
+      "path": "metrics[2].name",
+      "related": [
+        {
+          "line": 9,
+          "column": 12
+        }
+      ]
+    }
+  ]
+}

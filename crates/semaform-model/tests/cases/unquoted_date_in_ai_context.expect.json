@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": "A date is not a JSON value. Upstream leaves dates in ai_context alone.",
+  "diagnostics": [
+    {
+      "code": "OSS037",
+      "severity": "error",
+      "line": 6,
+      "column": 21,
+      "path": "ai_context.since"
+    }
+  ]
+}

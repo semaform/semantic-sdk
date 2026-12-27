@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": "Half of a surrogate pair is not Unicode text. Python accepts it.",
+  "diagnostics": [
+    {
+      "code": "OSS003",
+      "severity": "error",
+      "line": 1,
+      "column": 36,
+      "path": null
+    }
+  ]
+}

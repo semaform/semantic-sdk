@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": "Merge keys are a YAML 1.1 feature that this loader does not support.",
+  "diagnostics": [
+    {
+      "code": "OSS008",
+      "severity": "error",
+      "line": 8,
+      "column": 10,
+      "path": null
+    }
+  ]
+}

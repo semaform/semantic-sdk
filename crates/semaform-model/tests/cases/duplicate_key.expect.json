@@ -1,0 +1,19 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS005",
+      "severity": "error",
+      "line": 7,
+      "column": 5,
+      "path": null,
+      "related": [
+        {
+          "line": 6,
+          "column": 5
+        }
+      ]
+    }
+  ]
+}

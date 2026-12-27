@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": "YAML 1.2 reads 1e3 as a number, and YAML 1.1 as a string.",
+  "diagnostics": [
+    {
+      "code": "OSS015",
+      "severity": "error",
+      "line": 6,
+      "column": 18,
+      "path": "datasets[0].description"
+    }
+  ]
+}

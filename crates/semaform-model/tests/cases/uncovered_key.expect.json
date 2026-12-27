@@ -1,0 +1,13 @@
+{
+  "loader": "valid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS048",
+      "severity": "warning",
+      "line": 11,
+      "column": 72,
+      "path": "relationships[0].to_columns"
+    }
+  ]
+}

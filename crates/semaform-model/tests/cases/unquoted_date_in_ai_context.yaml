@@ -1,0 +1,6 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+ai_context: {since: 2024-01-01}

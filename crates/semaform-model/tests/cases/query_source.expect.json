@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS036",
+      "severity": "error",
+      "line": 5,
+      "column": 20,
+      "path": "datasets[0].source.kind"
+    }
+  ]
+}

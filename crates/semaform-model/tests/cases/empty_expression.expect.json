@@ -1,0 +1,13 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS035",
+      "severity": "error",
+      "line": 7,
+      "column": 32,
+      "path": "datasets[0].fields[0].expression"
+    }
+  ]
+}

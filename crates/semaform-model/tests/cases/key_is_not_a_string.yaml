@@ -1,0 +1,8 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+nonportable_extensions:
+  - vendor_name: acme
+    data: {on: 1, 2024-01-01: 2, 3: 4}

@@ -1,0 +1,20 @@
+{
+  "loader": "valid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS015",
+      "severity": "warning",
+      "line": 8,
+      "column": 18,
+      "path": "nonportable_extensions[0].data.days"
+    },
+    {
+      "code": "OSS015",
+      "severity": "warning",
+      "line": 8,
+      "column": 32,
+      "path": "nonportable_extensions[0].data.enabled"
+    }
+  ]
+}

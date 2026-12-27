@@ -1,0 +1,318 @@
+{
+  "recorded_with": {
+    "commit": "f04ba81e3ba6ada74d7f19208af8709bedb10252",
+    "python": "3.11.5",
+    "pyyaml": "6.0.5",
+    "jsonschema": "4.26.0",
+    "unicode": "14.0.0",
+    "max_integer_digits": 4300,
+    "functions": {
+      "syntax": [
+        "_load_document"
+      ],
+      "schema": [
+        "validate_schema"
+      ],
+      "values": [
+        "validate_extension_data",
+        "validate_ai_context_data"
+      ],
+      "structure": [
+        "validate_unique_names",
+        "validate_key_declarations",
+        "validate_references",
+        "validate_relationship_column_arity"
+      ]
+    }
+  },
+  "cases": {
+    "aliases.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "ambiguous_data.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "ambiguous_description.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "ambiguous_name.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "bom_and_crlf.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "column_counts_differ.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "custom_tag.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "duplicate_dataset_by_alias.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "duplicate_datasets.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "duplicate_datasets_by_case.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "duplicate_key.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "duplicate_key_json.json": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "duplicate_metrics.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "empty_expression.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "empty_values.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "escaped_emoji.json": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "every_scalar_style.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "field_and_metric_share_a_name.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "folded_references.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "half_a_surrogate_pair.json": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "integer_too_long.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "key_is_not_a_string.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "invalid",
+      "structure": "not_run"
+    },
+    "key_names_no_field.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "key_repeats_a_field.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "key_repeats_a_field_by_case.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "many_mistakes.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "merge_key.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "missing_expression.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "no_document.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "no_version.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "not_a_number.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "invalid",
+      "structure": "not_run"
+    },
+    "null_description.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "number_overflow.json": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "invalid",
+      "structure": "not_run"
+    },
+    "old_version.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "query_source.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "recursive_alias.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "invalid",
+      "structure": "not_run"
+    },
+    "redundant_unique_key.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "syntax_json.json": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "syntax_yaml.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "tag_does_not_fit.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "two_documents.yaml": {
+      "syntax": "invalid",
+      "schema": "not_run",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "uncovered_key.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    },
+    "unknown_column.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "unknown_dataset.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "invalid"
+    },
+    "unknown_datatype.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "unknown_keys.yaml": {
+      "syntax": "valid",
+      "schema": "invalid",
+      "values": "not_run",
+      "structure": "not_run"
+    },
+    "unquoted_date.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "invalid",
+      "structure": "not_run"
+    },
+    "unquoted_date_in_ai_context.yaml": {
+      "syntax": "valid",
+      "schema": "valid",
+      "values": "valid",
+      "structure": "valid"
+    }
+  }
+}

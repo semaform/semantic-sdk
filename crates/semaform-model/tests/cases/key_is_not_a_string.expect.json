@@ -1,0 +1,27 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS006",
+      "severity": "error",
+      "line": 8,
+      "column": 12,
+      "path": null
+    },
+    {
+      "code": "OSS006",
+      "severity": "error",
+      "line": 8,
+      "column": 19,
+      "path": null
+    },
+    {
+      "code": "OSS006",
+      "severity": "error",
+      "line": 8,
+      "column": 34,
+      "path": null
+    }
+  ]
+}

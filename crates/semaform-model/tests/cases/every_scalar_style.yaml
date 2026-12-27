@@ -1,0 +1,20 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+    fields:
+      - {name: a, expression: {sql: 'it''s'}}
+      - {name: b, expression: {sql: "\"b\" \u00e9"}}
+      - name: c
+        expression:
+          sql: a +
+            b
+      - name: d
+        expression:
+          nonportable_dialects:
+            - dialect: X
+              expression: >2+
+                a
+                b
+

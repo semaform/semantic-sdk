@@ -1,0 +1,20 @@
+{
+  "loader": "invalid",
+  "reason": null,
+  "diagnostics": [
+    {
+      "code": "OSS043",
+      "severity": "error",
+      "line": 8,
+      "column": 30,
+      "path": "datasets[0].unique_keys[1][1]"
+    },
+    {
+      "code": "OSS043",
+      "severity": "error",
+      "line": 8,
+      "column": 38,
+      "path": "datasets[0].unique_keys[2][0]"
+    }
+  ]
+}
