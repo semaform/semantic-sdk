@@ -126,6 +126,15 @@ fn an_alias_inside_its_own_anchor_is_an_event() {
 }
 
 #[test]
+fn deep_nesting_has_its_own_error() {
+    for text in ["[".repeat(1000), "- ".repeat(1000)] {
+        assert_eq!(error(&text).as_deref(), Some("recursion limit exceeded"));
+    }
+    assert_eq!(error(&("[".repeat(200) + &"]".repeat(200))), None);
+    assert_eq!(error(&"- ".repeat(200)), None);
+}
+
+#[test]
 fn unknown_aliases_and_raw_nul_are_errors() {
     assert!(error("a: *nope\n").is_some());
     assert!(error("a: x\0y\n").is_some());

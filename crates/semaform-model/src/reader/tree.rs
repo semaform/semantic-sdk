@@ -177,6 +177,11 @@ impl MapBuilder {
     }
 }
 
+pub(crate) fn too_deep(span: Span, limits: &LoadLimits) -> Diagnostic {
+    let message = format!("nested more than {} levels deep", limits.max_depth());
+    Diagnostic::error(Code::TooDeep, span, message)
+}
+
 /// Tracks the expanded size of the document against the limits.
 pub(crate) struct Budget {
     limits: LoadLimits,
@@ -200,8 +205,7 @@ impl Budget {
             .checked_add(weight.height)
             .is_none_or(|depth| depth > max_depth)
         {
-            let message = format!("nested more than {max_depth} levels deep");
-            return Err(Diagnostic::error(Code::TooDeep, span, message).into());
+            return Err(too_deep(span, &self.limits).into());
         }
         let max_nodes = self.limits.max_nodes();
         match self.nodes.checked_add(weight.nodes) {

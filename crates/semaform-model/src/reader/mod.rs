@@ -4,6 +4,7 @@ mod json;
 pub(crate) mod scalar;
 pub(crate) mod source_map;
 pub(crate) mod tree;
+mod yaml;
 
 use crate::diagnostic::{Code, Diagnostic, Sink};
 use crate::limits::LoadLimits;
@@ -35,7 +36,7 @@ pub(crate) fn read(
     }
     let index = LineIndex::new(text);
     let result = match format {
-        Format::Yaml => Err(Diagnostic::without_span(Code::Syntax, "not supported yet").into()),
+        Format::Yaml => yaml::read(text, &index, limits, sink),
         Format::Json => json::read(text, &index, limits, sink),
     };
     result.map_err(|fatal| sink.push(*fatal)).ok()
