@@ -7,7 +7,7 @@ use saphyr_parser::{Event, Parser, ScalarStyle as ParserStyle, Span as ParserSpa
 
 use super::Read;
 use super::scalar::{Agreement, Resolved, agreement, number_in_range, resolve};
-use super::source_map::{MAX_RUNS, ScalarSourceMap, map_yaml};
+use super::source_map::{MAX_RUNS, ScalarSourceMap, block_text, map_yaml};
 use super::tree::{
     Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight, out_of_range, too_deep,
 };
@@ -158,6 +158,12 @@ impl<'a> Builder<'a> {
         Some(self.text.len() - value.len() + separation(value))
     }
 
+    /// Whether the next node is a mapping key.
+    fn expects_key(&self) -> bool {
+        let parent = self.open.last();
+        parent.is_some_and(|open| matches!(open.items, Items::Map { key: None, .. }))
+    }
+
     fn offsets(&self, span: ParserSpan) -> (usize, usize) {
         let start = self.index.byte_of_char(span.start.index());
         let end = self.index.byte_of_char(span.end.index());
@@ -204,14 +210,33 @@ impl<'a> Builder<'a> {
         let raw = self.raw(content, end);
         let end = content + content_length(raw, style, end == self.text.len());
         let raw = self.raw(content, end);
-        let value = written_value(value, raw, style);
-        let span = self.index.span(content, end);
-        self.budget
-            .charge(Weight::scalar(value), self.open.len(), span)?;
         let style = scalar_style(style);
         let block = self.open.iter().rev().find(|open| !open.flow);
         let indent = block.map_or(0, |open| open.column);
-        let room = &mut self.map_room;
+        // The parser ends a block scalar with a line break even if the document
+        // stops before one. YAML does not.
+        let written = value
+            .strip_suffix('\n')
+            .filter(|_| matches!(style, ScalarStyle::Literal | ScalarStyle::Folded))
+            .filter(|_| end == self.text.len() && !raw.ends_with(['\n', '\r']));
+        let value = match written {
+            Some(shorter)
+                if block_text(raw, style, indent, self.index).as_deref() == Some(shorter) =>
+            {
+                shorter
+            }
+            _ => value,
+        };
+        let span = self.index.span(content, end);
+        self.budget
+            .charge(Weight::scalar(value), self.open.len(), span)?;
+        let is_key = self.expects_key();
+        // The map of a key is only of use if an alias can turn it into a value.
+        let room = if is_key && anchor == 0 {
+            &mut 0
+        } else {
+            &mut self.map_room
+        };
         let index = self.index;
         let mut map = || map_yaml(raw, style, value, content, indent, index, room);
         let kind = match (tag, style) {
@@ -226,7 +251,8 @@ impl<'a> Builder<'a> {
                 }
             }
         };
-        let kind = if in_range(value, &kind, tag) {
+        // A key that is a number is reported as such, whatever its size.
+        let kind = if is_key || in_range(value, &kind, tag) {
             kind
         } else {
             self.sink.push(out_of_range(span, value));
@@ -431,18 +457,6 @@ fn content_length(raw: &str, style: ParserStyle, at_end: bool) -> usize {
                 raw.len()
             }
         }
-    }
-}
-
-/// The parser ends a block scalar with a line break even if the document stops
-/// before one. YAML does not.
-fn written_value<'v>(value: &'v str, raw: &str, style: ParserStyle) -> &'v str {
-    let block = matches!(style, ParserStyle::Literal | ParserStyle::Folded);
-    let last_line = raw.rsplit(['\n', '\r']).next().unwrap_or_default();
-    if block && raw.contains(['\n', '\r']) && !last_line.trim_matches(' ').is_empty() {
-        value.strip_suffix('\n').unwrap_or(value)
-    } else {
-        value
     }
 }
 
@@ -689,6 +703,8 @@ mod tests {
             ("a: >\n  x\n  y", "x y"),
             ("a: |\n  x\n", "x\n"),
             ("a: |\n  x\n  ", "x\n"),
+            ("a: |\n  x\n    ", "x\n  "),
+            ("a: |+\n  x\n\n    ", "x\n\n  "),
         ] {
             assert_eq!(string(get(&parse(text), "a")), expected, "{text:?}");
         }
@@ -749,6 +765,8 @@ mod tests {
             "? [a]\n: 1",
             "? {a: 1}\n: 1",
             "1_0: 1",
+            "1e400: 1",
+            "!!float .inf: 1",
             "=: 1",
         ] {
             let (tree, found) = flawed(text);

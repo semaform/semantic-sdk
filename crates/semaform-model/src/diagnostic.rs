@@ -340,6 +340,22 @@ impl Sink {
         }
     }
 
+    /// Adds the error that ended the load. It is kept even if the list is full.
+    pub(crate) fn push_fatal(&mut self, diagnostic: Diagnostic) {
+        if self.errors >= self.max_errors {
+            let is_error = |kept: &Diagnostic| kept.severity == Severity::Error;
+            if let Some(last) = self.kept.iter().rposition(is_error) {
+                self.kept.remove(last);
+                let found = self.errors;
+                self.errors = self.max_errors - 1;
+                self.push(diagnostic);
+                self.errors = found + 1;
+                return;
+            }
+        }
+        self.push(diagnostic);
+    }
+
     /// Whether any error was found, including omitted ones.
     pub(crate) fn failed(&self) -> bool {
         self.errors > 0
@@ -519,6 +535,18 @@ mod tests {
             assert!(text.len() == 6 && text.starts_with("OSS"), "{text}");
             assert!(text[3..].bytes().all(|b| b.is_ascii_digit()), "{text}");
         }
+    }
+
+    #[test]
+    fn a_fatal_error_is_kept_at_the_cap() {
+        let limits = LoadLimits::default().with_max_errors(NonZeroUsize::MIN);
+        let mut sink = Sink::new("a", &limits);
+        sink.push(Diagnostic::without_span(Code::NumberOutOfRange, "first"));
+        sink.push_fatal(Diagnostic::without_span(Code::TooDeep, "last"));
+        let report = sink.finish();
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(report.diagnostics[0].code, Code::TooDeep);
+        assert_eq!(report.omitted_errors, 1);
     }
 
     #[test]

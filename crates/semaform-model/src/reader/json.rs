@@ -98,7 +98,9 @@ impl<'a> Reader<'a> {
             Some(b'{') => self.object(),
             Some(b'[') => self.array(),
             Some(b'"') => {
-                let (value, map) = self.string()?;
+                let mut room = self.map_room;
+                let (value, map) = self.string(&mut room)?;
+                self.map_room = room;
                 let span = self.span_from(start);
                 self.budget
                     .charge(Weight::scalar(&value), self.depth, span)?;
@@ -114,16 +116,16 @@ impl<'a> Reader<'a> {
             Some(b'-' | b'0'..=b'9') => {
                 self.number()?;
                 let text = self.text.get(start..self.offset).unwrap_or_default();
-                let kind = if number_in_range(text) {
-                    NodeKind::Number {
-                        text: text.to_owned(),
-                        agreement: Agreement::Same,
-                    }
-                } else {
-                    self.sink.push(out_of_range(self.span_from(start), text));
-                    NodeKind::Invalid
+                let kind = NodeKind::Number {
+                    text: text.to_owned(),
+                    agreement: Agreement::Same,
                 };
-                self.scalar(kind, start)
+                let node = self.scalar(kind, start)?;
+                if number_in_range(text) {
+                    return Ok(node);
+                }
+                self.sink.push(out_of_range(node.span, text));
+                Ok(Node::scalar(NodeKind::Invalid, node.span, text))
             }
             _ => {
                 let agreement = Agreement::Same;
@@ -210,7 +212,7 @@ impl<'a> Reader<'a> {
                 if self.peek() != Some(b'"') {
                     return Err(self.unexpected("a quoted key"));
                 }
-                let (value, _) = self.string()?;
+                let (value, _) = self.string(&mut 0)?;
                 let span = self.span_from(key_start);
                 self.budget
                     .charge(Weight::scalar(&value), self.depth, span)?;
@@ -257,10 +259,11 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn string(&mut self) -> Read<(Arc<str>, ScalarSourceMap)> {
+    /// Reads a string, taking the runs for its source map out of `room`.
+    fn string(&mut self, room: &mut usize) -> Read<(Arc<str>, ScalarSourceMap)> {
         let quote = self.offset;
         self.offset += 1;
-        let mut decoded = Recorder::new(self.index, 0, self.map_room);
+        let mut decoded = Recorder::new(self.index, 0, *room);
         loop {
             let rest = self.rest();
             let plain = rest
@@ -272,7 +275,7 @@ impl<'a> Reader<'a> {
                 Some(b'"') => {
                     self.offset += 1;
                     let whole = self.span_from(quote);
-                    let (text, map) = decoded.finish(whole, &mut self.map_room);
+                    let (text, map) = decoded.finish(whole, quote + 1, room);
                     return Ok((text.into(), map));
                 }
                 Some(b'\\') => {
@@ -513,6 +516,7 @@ mod tests {
         let bytes = LoadLimits::default().with_max_scalar_bytes(4);
         assert!(run(r#"["ab","é"]"#, &bytes).0.is_some());
         assert_eq!(fatal(r#"["ab","éx"]"#, &bytes), (Code::TooManyBytes, 1, 7));
+        assert_eq!(fatal("[1e400]", &bytes), (Code::TooManyBytes, 1, 2));
     }
 
     #[test]

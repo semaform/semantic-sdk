@@ -20,6 +20,8 @@ pub(crate) struct ScalarSourceMap {
     /// Runs in order, covering the decoded text. Empty when not exact.
     runs: Arc<[Run]>,
     whole: Span,
+    /// Where the text would go if there is none.
+    content: Position,
     exact: bool,
 }
 
@@ -46,8 +48,8 @@ impl ScalarSourceMap {
             });
         }
         let Some(last) = self.runs.last() else {
-            let end = self.whole.end;
-            return Some(Span { start: end, end });
+            let start = self.content;
+            return Some(Span { start, end: start });
         };
         let start = match self.run_at(decoded.start) {
             Some(run) if run.verbatim => run.position(text, decoded.start)?,
@@ -147,12 +149,26 @@ impl<'a> Recorder<'a> {
         }
     }
 
+    /// Line breaks that each stand for themselves.
+    fn breaks(&mut self, breaks: impl Iterator<Item = Range<usize>>) {
+        for source in breaks {
+            self.replaced("\n", source);
+        }
+    }
+
     /// The decoded text and its map, taking the runs used out of `room`.
-    pub(crate) fn finish(self, whole: Span, room: &mut usize) -> (String, ScalarSourceMap) {
+    /// `content` is where text would go in an empty scalar.
+    pub(crate) fn finish(
+        self,
+        whole: Span,
+        content: usize,
+        room: &mut usize,
+    ) -> (String, ScalarSourceMap) {
         *room = room.saturating_sub(self.runs.len().saturating_sub(1));
         let map = ScalarSourceMap {
             runs: self.runs.into(),
             whole,
+            content: self.index.position(content),
             exact: !self.overflowed,
         };
         (self.text, map)
@@ -173,20 +189,35 @@ pub(crate) fn map_yaml(
 ) -> ScalarSourceMap {
     let whole = index.span(base, base + raw.len());
     let mut out = Recorder::new(index, base, *room);
-    let decoder = match style {
-        ScalarStyle::Literal | ScalarStyle::Folded => {
-            block(raw, style == ScalarStyle::Folded, parent_indent, &mut out)
-        }
-        _ => flow(raw, style, &mut out),
+    let (decoder, content) = match style {
+        ScalarStyle::Literal | ScalarStyle::Folded => (
+            block(raw, style == ScalarStyle::Folded, parent_indent, &mut out),
+            raw.len(),
+        ),
+        ScalarStyle::Plain => (flow(raw, style, &mut out), raw.len()),
+        _ => (flow(raw, style, &mut out), 1),
     };
     if decoder.is_some() && out.text == decoded {
-        return out.finish(whole, room).1;
+        return out.finish(whole, base + content, room).1;
     }
     ScalarSourceMap {
         runs: Arc::default(),
         whole,
+        content: whole.start,
         exact: false,
     }
+}
+
+/// The text of a block scalar. See [`map_yaml`] for the parameters.
+pub(crate) fn block_text(
+    raw: &str,
+    style: ScalarStyle,
+    parent_indent: usize,
+    index: &LineIndex<'_>,
+) -> Option<String> {
+    let mut out = Recorder::new(index, 0, 0);
+    block(raw, style == ScalarStyle::Folded, parent_indent, &mut out)?;
+    Some(out.text)
 }
 
 const BREAKS: [char; 2] = ['\n', '\r'];
@@ -234,16 +265,26 @@ fn flow(raw: &str, style: ScalarStyle, out: &mut Recorder<'_>) -> Option<()> {
                 let kept = segment.trim_end_matches(BLANKS);
                 out.verbatim(kept, at);
                 let (breaks, end) = skip_breaks(text, next)?;
-                let folded = if breaks == 1 {
-                    " ".to_owned()
+                if breaks == 1 {
+                    out.replaced(" ", at + kept.len()..end);
                 } else {
-                    "\n".repeat(breaks - 1)
-                };
-                out.replaced(&folded, at + kept.len()..end);
+                    out.breaks(line_breaks(text, next..end).skip(1));
+                }
                 at = end;
             }
         }
     }
+}
+
+/// The line breaks within a part of `text`.
+fn line_breaks(text: &str, within: Range<usize>) -> impl Iterator<Item = Range<usize>> {
+    let mut at = within.start;
+    std::iter::from_fn(move || {
+        let rest = text.get(at..within.end)?;
+        let start = at + rest.find(BREAKS)?;
+        at = start + break_length(text.get(start..)?);
+        Some(start..at)
+    })
 }
 
 /// Steps over line breaks and the white space after each. Returns how many
@@ -265,8 +306,8 @@ fn skip_breaks(text: &str, mut at: usize) -> Option<(usize, usize)> {
 fn escape(text: &str, at: usize, out: &mut Recorder<'_>) -> Option<usize> {
     let rest = text.get(at + 1..)?;
     if rest.starts_with(BREAKS) {
-        let (breaks, end) = skip_breaks(text, at + 1)?;
-        out.replaced(&"\n".repeat(breaks - 1), at..end);
+        let (_, end) = skip_breaks(text, at + 1)?;
+        out.breaks(line_breaks(text, at + 1..end).skip(1));
         return Some(end);
     }
     let letter = rest.chars().next()?;
@@ -305,9 +346,27 @@ fn escape(text: &str, at: usize, out: &mut Recorder<'_>) -> Option<usize> {
 /// One line of a block scalar, as offsets into its raw text.
 struct Line {
     start: usize,
+    /// Where the text starts, after spaces.
+    text: usize,
     /// Where the line break starts.
     end: usize,
     next: usize,
+}
+
+fn lines(raw: &str, mut at: usize) -> impl Iterator<Item = Line> {
+    std::iter::from_fn(move || {
+        let start = at;
+        let rest = raw.get(start..).filter(|rest| !rest.is_empty())?;
+        let end = start + rest.find(BREAKS).unwrap_or(rest.len());
+        at = end + break_length(raw.get(end..)?);
+        let line = raw.get(start..end)?;
+        Some(Line {
+            start,
+            text: end - line.trim_start_matches(' ').len(),
+            end,
+            next: at,
+        })
+    })
 }
 
 /// Literal and folded scalars.
@@ -315,77 +374,47 @@ fn block(raw: &str, folded: bool, parent_indent: usize, out: &mut Recorder<'_>) 
     let header_end = raw.find(BREAKS).unwrap_or(raw.len());
     let header = raw.get(1..header_end)?;
     let header = header.split([' ', '\t', '#']).next()?;
-    let explicit = header.chars().find_map(|c| c.to_digit(10));
+    let body = header_end + break_length(raw.get(header_end..)?);
 
-    let mut lines = Vec::new();
-    let mut at = header_end + break_length(raw.get(header_end..)?);
-    while at < raw.len() {
-        let rest = raw.get(at..)?;
-        let end = at + rest.find(BREAKS).unwrap_or(rest.len());
-        let next = end + break_length(raw.get(end..)?);
-        lines.push(Line {
-            start: at,
-            end,
-            next,
-        });
-        at = next;
-    }
-
-    let spaces = |line: &Line| {
-        let text = raw.get(line.start..line.end).unwrap_or_default();
-        text.len() - text.trim_start_matches(' ').len()
-    };
-    let indent = match explicit {
-        Some(digit) => parent_indent + usize::try_from(digit).ok()?,
-        None => match lines
-            .iter()
-            .find(|line| spaces(line) < line.end - line.start)
-        {
-            Some(first) => spaces(first),
-            None => lines.iter().map(spaces).max().unwrap_or(0),
-        },
+    let indent = if let Some(digit) = header.chars().find_map(|c| c.to_digit(10)) {
+        parent_indent + usize::try_from(digit).ok()?
+    } else {
+        let first = lines(raw, body).find(|line| line.text < line.end);
+        let widest = || lines(raw, body).map(|line| line.text - line.start).max();
+        first
+            .map(|line| line.text - line.start)
+            .or_else(widest)
+            .unwrap_or(0)
     };
 
-    // Line breaks since the last line with text.
-    let mut breaks: Vec<Range<usize>> = Vec::new();
+    // Line breaks since the last line with text: where they start and how many.
+    let mut pending = (body, 0);
     // Whether the last line with text started with white space, if there was one.
     let mut last_indented = None;
-    for line in &lines {
-        let start = line.start + spaces(line).min(indent);
+    for line in lines(raw, body) {
+        let start = line.text.min(line.start + indent);
         let text = raw.get(start..line.end)?;
         if !text.is_empty() {
             let indented = text.starts_with(BLANKS);
-            match breaks.first().zip(breaks.get(1)) {
-                _ if !folded || indented || last_indented != Some(false) => {
-                    for source in breaks.drain(..) {
-                        out.replaced("\n", source);
-                    }
-                }
-                None => {
-                    if let Some(first) = breaks.first() {
-                        out.replaced(" ", first.start..start);
-                    }
-                }
-                Some((first, _)) => {
-                    out.replaced(&"\n".repeat(breaks.len() - 1), first.start..start);
-                }
+            let (from, count) = pending;
+            let folds = folded && !indented && last_indented == Some(false);
+            if folds && count == 1 {
+                out.replaced(" ", from..start);
+            } else {
+                out.breaks(line_breaks(raw, from..start).skip(usize::from(folds)));
             }
-            breaks.clear();
+            pending = (line.end, 0);
             out.verbatim(text, start);
             last_indented = Some(indented);
         }
-        if line.next > line.end {
-            breaks.push(line.end..line.next);
-        }
+        pending.1 += usize::from(line.next > line.end);
     }
     let kept = if header.contains('+') {
-        breaks.len()
+        pending.1
     } else {
         usize::from(!header.contains('-') && last_indented.is_some())
     };
-    for source in breaks.into_iter().take(kept) {
-        out.replaced("\n", source);
-    }
+    out.breaks(line_breaks(raw, pending.0..raw.len()).take(kept));
     Some(())
 }
 
@@ -532,6 +561,12 @@ mod tests {
         let text = text_at(blank, Format::Yaml, &["sql"]);
         assert_eq!(&*text.value, "\n\n");
         assert_eq!(lookup(blank, &text, 1..2), ("\n".to_owned(), 3, 2));
+        for (doc, column) in [("sql: ''", 7), ("sql: \"\"", 7), ("sql: !!str", 11)] {
+            let text = text_at(doc, Format::Yaml, &["sql"]);
+            assert_eq!(lookup(doc, &text, 0..0), (String::new(), 1, column));
+        }
+        let text = text_at(r#"{"a":""}"#, Format::Json, &["a"]);
+        assert_eq!(lookup(r#"{"a":""}"#, &text, 0..0), (String::new(), 1, 7));
         for doc in [
             "sql: ''",
             "sql: \"\"",
@@ -542,6 +577,33 @@ mod tests {
             let text = text_at(doc, Format::Yaml, &["sql"]);
             assert_eq!(lookup(doc, &text, 0..0).0, "", "{doc:?}");
         }
+    }
+
+    #[test]
+    fn folded_line_breaks_are_told_apart() {
+        for doc in [
+            "sql: 'a \n\n \n  b'",
+            "sql: \"a \n\n \n  b\"",
+            "sql: \"a\\\n\n \n  b\"",
+            "sql: a \n\n \n  b",
+            "sql: >\n  a\n\n \n  b",
+        ] {
+            let text = text_at(doc, Format::Yaml, &["sql"]);
+            assert_eq!(&*text.value.replace('\n', "|"), "a||b", "{doc:?}");
+            let line = 2 + u32::from(doc.contains('>'));
+            assert_eq!(lookup(doc, &text, 1..2), ("\n".into(), line, 1), "{doc:?}");
+            assert_eq!(lookup(doc, &text, 2..3), ("\n".into(), line + 1, 2));
+            assert_eq!(lookup(doc, &text, 2..2), (String::new(), line + 1, 2));
+        }
+    }
+
+    #[test]
+    fn keys_do_not_use_up_the_room_for_maps() {
+        let key = "\\n".repeat(MAX_RUNS + 1);
+        let json = format!(r#"{{"{key}": 1, "sql": "a\nb"}}"#);
+        assert!(text_at(&json, Format::Json, &["sql"]).map.is_exact());
+        let yaml = format!("? \"{key}\"\n: 1\nsql: \"a\\nb\"\n");
+        assert!(text_at(&yaml, Format::Yaml, &["sql"]).map.is_exact());
     }
 
     #[test]

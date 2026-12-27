@@ -39,7 +39,7 @@ pub(crate) fn read(
         Format::Yaml => yaml::read(text, &index, limits, sink),
         Format::Json => json::read(text, &index, limits, sink),
     };
-    result.map_err(|fatal| sink.push(*fatal)).ok()
+    result.map_err(|fatal| sink.push_fatal(*fatal)).ok()
 }
 
 pub(crate) fn too_large(limits: &LoadLimits) -> Diagnostic {
