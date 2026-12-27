@@ -17,9 +17,10 @@ macro_rules! codes {
         }
 
         impl Code {
-            pub(crate) const ALL: &[Self] = &[$(Self::$name,)*];
+            /// Every code, in order.
+            pub const ALL: &[Self] = &[$(Self::$name,)*];
 
-            /// The code as printed, such as `OSS021`.
+            /// The code as printed, such as `OSS030`.
             #[must_use]
             pub const fn as_str(self) -> &'static str {
                 match self {

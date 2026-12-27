@@ -15,6 +15,7 @@ use crate::model::SemanticModel;
 use crate::reader::tree::{Node, NodeKind};
 use crate::reader::{Format, read, too_large};
 use crate::span::{LineIndex, Span};
+use crate::validate::check;
 
 /// A model and any warnings about it.
 #[derive(Clone, Debug)]
@@ -108,7 +109,11 @@ pub fn load_str_with(
     let mut sink = Sink::new(source_name, &options.limits);
     let model = read(text, format, &options.limits, &mut sink)
         .filter(|root| has_supported_version(root, &mut sink))
-        .and_then(|root| decode(&root, &mut sink).0);
+        .and_then(|root| {
+            let (model, outline) = decode(&root, &mut sink);
+            check(&outline, &mut sink);
+            model
+        });
     let failed = sink.failed();
     let report = sink.finish();
     debug_assert!(failed || model.is_some(), "a failure was not reported");

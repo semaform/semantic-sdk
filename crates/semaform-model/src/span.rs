@@ -26,7 +26,7 @@ pub struct Spanned<T> {
 }
 
 const BOM: char = '\u{feff}';
-const CHECKPOINT: usize = 256;
+const CHECKPOINT: usize = 64;
 
 /// Converts byte offsets and character indexes to positions without rescanning
 /// the document.

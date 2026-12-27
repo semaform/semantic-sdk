@@ -205,6 +205,7 @@ impl Decoder<'_> {
             metrics: Vec::new(),
             primary_key: None,
             unique_keys: Vec::new(),
+            keys_complete: fields.is_complete("primary_key") && fields.is_complete("unique_keys"),
         };
 
         let primary_key = self.get(&fields, "primary_key", |decoder, at| {
@@ -212,15 +213,17 @@ impl Decoder<'_> {
             outline.primary_key = Some(declared);
             Some(key)
         });
+        outline.keys_complete &= primary_key.is_some() || fields.get("primary_key").is_none();
         let mut unique_keys = Vec::new();
-        let found = fields.get("unique_keys");
-        for at in found
-            .and_then(|at| self.some_items(&at))
-            .unwrap_or_default()
-        {
-            if let Some((key, declared)) = self.key(&at, true) {
-                unique_keys.push(key);
-                outline.unique_keys.push(declared);
+        if let Some(at) = fields.get("unique_keys") {
+            let items = self.some_items(&at);
+            outline.keys_complete &= items.is_some();
+            for at in items.unwrap_or_default() {
+                let key = self.key(&at, true);
+                outline.keys_complete &= key.is_some();
+                let (key, declared) = key.unzip();
+                unique_keys.extend(key);
+                outline.unique_keys.extend(declared);
             }
         }
 

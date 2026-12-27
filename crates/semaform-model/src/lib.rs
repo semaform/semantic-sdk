@@ -1,21 +1,30 @@
 //! Loads Apache Ossie semantic models.
+//!
+//! Expressions are kept as text. The loader does not parse or check them, so a model
+//! that loads is not proven to be deployable.
 
-#[allow(dead_code)] // removed in Task 8
 mod decode;
-#[allow(dead_code)] // removed in Task 8
 mod diagnostic;
-#[allow(dead_code)] // removed in Task 8
 mod limits;
-#[allow(dead_code)] // removed in Task 8
 mod loader;
-#[allow(dead_code)] // removed in Task 8
 mod model;
-#[allow(dead_code)] // removed in Task 8
+mod names;
 mod reader;
-#[allow(dead_code)] // removed in Task 8
 mod span;
-#[allow(dead_code)] // removed in Task 8
 mod validate;
+
+pub use diagnostic::{Code, Diagnostic, ModelPath, PathSegment, Related, Report, Severity};
+pub use limits::{LoadLimits, LoadOptions};
+pub use loader::{LoadError, Loaded, load_path, load_path_with, load_str, load_str_with};
+pub use model::{
+    AiContext, Cardinality, DataType, Dataset, DefaultAggregation, DesiredDirection,
+    DialectExpression, Expression, ExpressionText, Extension, Field, FieldMetadata, Key, Metric,
+    MetricMetadata, Number, Object, Relationship, SemanticModel, Source, StructuredContext,
+    TableSource, TimeGranularity, Value, ValueKind,
+};
+pub use reader::Format;
+pub use reader::tree::ScalarStyle;
+pub use span::{Position, Span, Spanned};
 
 /// The one document version this crate reads.
 pub const SUPPORTED_VERSION: &str = "0.3.0.dev0";
