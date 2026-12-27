@@ -229,7 +229,8 @@ pub struct Diagnostic {
     pub source: String,
     /// `None` only when there is no text to point at, such as an I/O error.
     pub span: Option<Span>,
-    /// `None` for syntax and I/O errors.
+    /// Where in the model the problem is. `None` for problems found while reading the
+    /// text, before its place in the model is known: OSS001 to OSS014.
     pub path: Option<ModelPath>,
     pub related: Vec<Related>,
     pub hint: Option<String>,
@@ -288,6 +289,7 @@ impl Diagnostic {
 }
 
 impl fmt::Display for Diagnostic {
+    /// Writes one line, without the hint and related positions.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.source)?;
         if let Some(span) = self.span {

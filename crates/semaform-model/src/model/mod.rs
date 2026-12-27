@@ -5,7 +5,7 @@ mod expression;
 mod macros;
 mod value;
 
-pub use expression::{DialectExpression, Expression, ExpressionText};
+pub use expression::{DialectExpression, Expression, SourceText};
 pub use value::{AiContext, Extension, Number, Object, StructuredContext, Value, ValueKind};
 
 use crate::span::{Span, Spanned};
@@ -62,7 +62,7 @@ record! {
 pub enum Source {
     /// A table reference or a query. The specification leaves its meaning to the
     /// consumer, so it is not split or classified here.
-    Text(ExpressionText),
+    Text(SourceText),
     Table(TableSource),
 }
 

@@ -7,19 +7,19 @@ use crate::reader::source_map::ScalarSourceMap;
 use crate::reader::tree::{ScalarStyle, Text};
 use crate::span::{Span, Spanned};
 
-/// Expression text as the author meant it, after YAML or JSON decoding.
+/// The text of an expression or source, after YAML or JSON decoding.
 ///
 /// The loader does not parse it. Use [`source_span`](Self::source_span) to turn a
 /// position in this text into a position in the document.
 #[derive(Clone, Debug)]
-pub struct ExpressionText {
+pub struct SourceText {
     text: Arc<str>,
     style: ScalarStyle,
     span: Span,
     map: ScalarSourceMap,
 }
 
-impl ExpressionText {
+impl SourceText {
     pub(crate) fn new(text: &Text, span: Span) -> Self {
         Self {
             text: text.value.clone(),
@@ -69,7 +69,7 @@ impl ExpressionText {
 /// An expression. It has portable SQL, dialect entries, or both.
 #[derive(Clone, Debug)]
 pub struct Expression {
-    pub(crate) sql: Option<ExpressionText>,
+    pub(crate) sql: Option<SourceText>,
     pub(crate) nonportable_dialects: Vec<DialectExpression>,
 }
 
@@ -77,7 +77,7 @@ impl Expression {
     /// The portable SQL expression. This is the only portable form, and it has not
     /// been parsed or checked.
     #[must_use]
-    pub fn sql(&self) -> Option<&ExpressionText> {
+    pub fn sql(&self) -> Option<&SourceText> {
         self.sql.as_ref()
     }
 
@@ -93,7 +93,7 @@ impl Expression {
 #[derive(Clone, Debug)]
 pub struct DialectExpression {
     pub(crate) dialect: Spanned<String>,
-    pub(crate) expression: ExpressionText,
+    pub(crate) expression: SourceText,
 }
 
 impl DialectExpression {
@@ -103,7 +103,7 @@ impl DialectExpression {
     }
 
     #[must_use]
-    pub fn expression(&self) -> &ExpressionText {
+    pub fn expression(&self) -> &SourceText {
         &self.expression
     }
 }
@@ -125,7 +125,7 @@ mod tests {
                 agreement: Agreement::Same,
                 map: map_yaml("a b", ScalarStyle::Plain, decoded, 0, 0, &index, &mut 9),
             };
-            ExpressionText::new(&text, index.span(0, 3)).has_exact_source_map()
+            SourceText::new(&text, index.span(0, 3)).has_exact_source_map()
         };
         assert!(map("a b"));
         assert!(!map("other"));

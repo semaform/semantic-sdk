@@ -7,8 +7,8 @@ use std::path::Path;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use semaform_model::{
-    AiContext, Expression, ExpressionText, Extension, Format, Loaded, Metric, Object, Report,
-    SemanticModel, Source, Span, Spanned, Value, ValueKind, load_str,
+    AiContext, Expression, Extension, Format, Loaded, Metric, Object, Report, SemanticModel,
+    Source, SourceText, Span, Spanned, Value, ValueKind, load_str,
 };
 use serde_json::{Map, json};
 
@@ -188,7 +188,7 @@ fn check_expression(text: &Document, expression: &Expression) {
     }
 }
 
-fn check_expression_text(text: &Document, expression: &ExpressionText) {
+fn check_expression_text(text: &Document, expression: &SourceText) {
     check_span(text, expression.span());
     let decoded = expression.as_str();
     for (start, c) in decoded.char_indices() {
@@ -329,7 +329,7 @@ fn same_texts(a: &[Spanned<String>], b: &[Spanned<String>]) {
 }
 
 fn same_expression(a: &Expression, b: &Expression) {
-    let text = |text: &ExpressionText| text.as_str().to_owned();
+    let text = |text: &SourceText| text.as_str().to_owned();
     assert_eq!(a.sql().map(text), b.sql().map(text));
     pairs(
         a.nonportable_dialects(),

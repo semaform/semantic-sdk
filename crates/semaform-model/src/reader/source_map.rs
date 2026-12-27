@@ -15,6 +15,9 @@ use crate::span::{LineIndex, Position, Span};
 /// every two-byte escape needs a run of its own.
 pub(crate) const MAX_RUNS: usize = 1_000_000;
 
+/// Most bytes in a run with characters of several bytes.
+const LONGEST_RUN: usize = 256;
+
 #[derive(Clone, Debug)]
 pub(crate) struct ScalarSourceMap {
     /// Runs in order, covering the decoded text. Empty when not exact.
@@ -83,8 +86,15 @@ impl Run {
     /// The source position of a decoded offset inside a verbatim run.
     fn position(&self, text: &str, offset: usize) -> Option<Position> {
         let before = text.get(self.decoded.start..offset)?;
-        let start = self.source.start;
-        let characters = u32::try_from(before.chars().count()).unwrap_or(u32::MAX);
+        let Span { start, end } = self.source;
+        let columns = usize::try_from(end.column.saturating_sub(start.column));
+        // With one byte for each character, there is nothing to count.
+        let characters = if columns == Ok(self.decoded.len()) {
+            before.len()
+        } else {
+            before.chars().count()
+        };
+        let characters = u32::try_from(characters).unwrap_or(u32::MAX);
         Some(Position {
             line: start.line,
             column: start.column.saturating_add(characters),
@@ -119,7 +129,17 @@ impl<'a> Recorder<'a> {
 
     /// Text copied as written. It must not contain a line break.
     pub(crate) fn verbatim(&mut self, text: &str, start: usize) {
-        self.push(text, start..start + text.len(), true);
+        if text.is_ascii() {
+            self.push(text, start..start + text.len(), true);
+            return;
+        }
+        // Finding a position counts characters from the start of a run.
+        let (mut rest, mut start) = (text, start);
+        while !rest.is_empty() {
+            let (run, after) = rest.split_at(rest.floor_char_boundary(LONGEST_RUN));
+            self.push(run, start..start + run.len(), true);
+            (rest, start) = (after, start + run.len());
+        }
     }
 
     /// Text that stands for a different piece of source.

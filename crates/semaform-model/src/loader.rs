@@ -33,7 +33,8 @@ pub struct LoadError {
 }
 
 impl fmt::Display for LoadError {
-    /// Writes one line for each error, and one more if some were left out.
+    /// Writes one line for each error, followed by its hint if it has one, and a last
+    /// line if some errors were left out.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let all = self.report.diagnostics.iter();
         for (index, error) in all.filter(|d| d.severity == Severity::Error).enumerate() {
@@ -41,6 +42,9 @@ impl fmt::Display for LoadError {
                 writeln!(f)?;
             }
             write!(f, "{error}")?;
+            if let Some(hint) = &error.hint {
+                write!(f, "\n  hint: {hint}")?;
+            }
         }
         match self.report.omitted_errors {
             0 => Ok(()),
@@ -109,6 +113,7 @@ pub fn load_str_with(
     let mut sink = Sink::new(source_name, &options.limits);
     let model = read(text, format, &options.limits, &mut sink)
         .filter(|root| has_supported_version(root, &mut sink))
+        .filter(|root| !has_old_wrapper(root, &mut sink))
         .and_then(|root| {
             let (model, outline) = decode(&root, &mut sink);
             check(&outline, &mut sink);
@@ -121,6 +126,28 @@ pub fn load_str_with(
         Some(model) if !failed => Ok(Loaded { model, report }),
         _ => Err(LoadError { report }),
     }
+}
+
+/// Reports a document with the supported version whose model is still inside the
+/// wrapper that earlier versions had. Nothing else in it is where it should be.
+fn has_old_wrapper(root: &Node, sink: &mut Sink) -> bool {
+    let find = |key: &str| root.entries().iter().find(|e| &*e.key.value == key);
+    let Some(wrapper) = find("semantic_model").filter(|_| find("datasets").is_none()) else {
+        return false;
+    };
+    let message = "the model must not be inside `semantic_model`";
+    let error = Diagnostic::error(Code::UnknownKey, wrapper.key.span, message);
+    let path = ModelPath::default().key("semantic_model");
+    sink.push(error.at(&path).hint(wrapper_hint()));
+    true
+}
+
+fn wrapper_hint() -> String {
+    format!(
+        "this loader reads version `{SUPPORTED_VERSION}`, which has no `semantic_model` \
+         wrapper; see https://github.com/apache/ossie/blob/{SPEC_COMMIT}/\
+         core-spec/spec.md#migrating-earlier-document-shapes"
+    )
 }
 
 /// Reports a version other than the supported one, and nothing else. Other problems
@@ -156,11 +183,7 @@ pub(crate) fn has_supported_version(root: &Node, sink: &mut Sink) -> bool {
         (root.span, path, "the key `version` is missing".to_owned())
     };
     let hint = if find("semantic_model").is_some() {
-        format!(
-            "this loader reads version `{SUPPORTED_VERSION}`, which has no `semantic_model` \
-             wrapper; see https://github.com/apache/ossie/blob/{SPEC_COMMIT}/\
-             core-spec/spec.md#migrating-earlier-document-shapes"
-        )
+        wrapper_hint()
     } else {
         format!("this loader reads version `{SUPPORTED_VERSION}`")
     };
@@ -208,13 +231,14 @@ fn read_file(path: &Path, options: &LoadOptions) -> Result<String, Box<Diagnosti
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::diagnostic::{Code, Diagnostic};
     use crate::limits::LoadLimits;
     use crate::model::{
-        Cardinality, DataType, DefaultAggregation, DesiredDirection, DialectExpression,
-        ExpressionText, Field, Metric, Source, TimeGranularity,
+        Cardinality, DataType, DefaultAggregation, DesiredDirection, DialectExpression, Field,
+        Metric, Source, SourceText, TimeGranularity,
     };
 
     const MINIMAL: &str = include_str!("../tests/fixtures/ossie-f04ba81/examples/minimal.yaml");
@@ -631,7 +655,9 @@ mod tests {
             text.starts_with("test.yaml:1:10: error[OSS020]: "),
             "{text}"
         );
-        assert!(!text.contains('\n'));
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].starts_with("  hint: "));
         let error = yaml(&format!("{HEAD}datasets: 1\nmetrics: 1\n")).expect_err("it fails");
         assert_eq!(error.to_string().lines().count(), 2);
     }
@@ -694,6 +720,48 @@ mod tests {
         assert_eq!(code(&path, 10), (Code::InputTooLarge, None));
         assert_eq!(code(&path, 11).0, Code::InvalidUtf8);
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_old_wrapper_under_the_new_version_gets_one_error() {
+        let found = diagnostics("version: 0.3.0.dev0\nsemantic_model:\n  - name: shop\n");
+        let [error] = found.as_slice() else {
+            panic!("expected one error: {found:#?}");
+        };
+        assert_eq!(error.code, Code::UnknownKey);
+        assert_eq!(error.span.unwrap().start.line, 2);
+        assert_eq!(error.path.as_ref().unwrap().to_string(), "semantic_model");
+        assert!(error.hint.as_ref().unwrap().contains("#migrating-earlier"));
+    }
+
+    #[test]
+    fn printed_errors_include_their_hints() {
+        let error = yaml(&format!("{HEAD}datasets: []\ndescripton: a\n")).unwrap_err();
+        let printed = error.to_string();
+        let hint = "\n  hint: did you mean `description`?";
+        assert!(printed.contains(hint), "{printed}");
+    }
+
+    #[test]
+    fn looking_up_every_character_of_long_text_is_quick() {
+        for unit in ["a + ", "\u{e9} + "] {
+            let sql = unit.repeat(100_000);
+            let text = format!(
+                "{HEAD}datasets: [{{name: a, source: b}}]\nmetrics: [{{name: m, expression: {{sql: \"{sql}\"}}}}]\n"
+            );
+            let loaded = yaml(&text).unwrap();
+            let sql = loaded.model.metrics()[0].expression().sql().unwrap();
+            let start = Instant::now();
+            for (offset, c) in sql.as_str().char_indices() {
+                let span = sql.source_span(offset..offset + c.len_utf8()).unwrap();
+                assert!(text[span.start.offset..].starts_with(c));
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{:?}",
+                start.elapsed()
+            );
+        }
     }
 
     #[test]
@@ -782,7 +850,7 @@ mod tests {
         }
     }
 
-    fn texts(model: &SemanticModel) -> Vec<&ExpressionText> {
+    fn texts(model: &SemanticModel) -> Vec<&SourceText> {
         let mut texts = Vec::new();
         let mut expressions: Vec<_> = model.metrics().iter().map(Metric::expression).collect();
         for dataset in model.datasets() {

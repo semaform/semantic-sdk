@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use crate::diagnostic::{Code, Diagnostic, ModelPath, Sink, excerpt};
 use crate::model::{
-    Cardinality, Dataset, DialectExpression, Expression, ExpressionText, Extension, Field,
-    FieldMetadata, Key, Metric, MetricMetadata, Relationship, SemanticModel, Source, TableSource,
+    Cardinality, Dataset, DialectExpression, Expression, Extension, Field, FieldMetadata, Key,
+    Metric, MetricMetadata, Relationship, SemanticModel, Source, SourceText, TableSource,
 };
 use crate::reader::scalar::Agreement;
 use crate::reader::tree::{Node, NodeKind};
@@ -503,9 +503,9 @@ impl Decoder<'_> {
         })
     }
 
-    fn expression_text(&mut self, at: &At<'_>) -> Option<ExpressionText> {
+    fn expression_text(&mut self, at: &At<'_>) -> Option<SourceText> {
         let text = self.some_text(at)?;
-        Some(ExpressionText::new(text, at.node.span))
+        Some(SourceText::new(text, at.node.span))
     }
 
     fn extensions(&mut self, parent: &Fields<'_>) -> Vec<Extension> {

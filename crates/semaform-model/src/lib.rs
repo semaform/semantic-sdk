@@ -41,9 +41,9 @@
 //! - YAML versions disagree on some unquoted values, such as `010` and `yes`. In
 //!   extension data and extra AI context they load with a warning. A deployment tool
 //!   must refuse an extension it uses while [`Extension::contains_ambiguity`] is true.
-//! - [`ExpressionText::source_span`] finds where part of an expression is written. It
+//! - [`SourceText::source_span`] finds where part of an expression is written. It
 //!   can fall back to the whole text, so check
-//!   [`ExpressionText::has_exact_source_map`] before editing a file.
+//!   [`SourceText::has_exact_source_map`] before editing a file.
 //!
 //! # Names
 //!
@@ -124,8 +124,8 @@ pub use limits::{LoadLimits, LoadOptions};
 pub use loader::{LoadError, Loaded, load_path, load_path_with, load_str, load_str_with};
 pub use model::{
     AiContext, Cardinality, DataType, Dataset, DefaultAggregation, DesiredDirection,
-    DialectExpression, Expression, ExpressionText, Extension, Field, FieldMetadata, Key, Metric,
-    MetricMetadata, Number, Object, Relationship, SemanticModel, Source, StructuredContext,
+    DialectExpression, Expression, Extension, Field, FieldMetadata, Key, Metric, MetricMetadata,
+    Number, Object, Relationship, SemanticModel, Source, SourceText, StructuredContext,
     TableSource, TimeGranularity, Value, ValueKind,
 };
 pub use reader::Format;
