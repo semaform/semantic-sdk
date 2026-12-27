@@ -110,7 +110,19 @@ fn raw_text_includes_anchors_and_tags() {
 
 #[test]
 fn an_alias_inside_its_own_anchor_is_an_event() {
-    assert_eq!(error("a: &x [*x]\n"), None);
+    let events: Vec<_> = Parser::new_from_str("a: &x [*x]\n")
+        .map(|event| event.expect("document parses").0)
+        .collect();
+    let start = events
+        .iter()
+        .position(|event| matches!(event, Event::SequenceStart(..)))
+        .expect("a sequence");
+    let Event::SequenceStart(anchor, ..) = &events[start] else {
+        unreachable!()
+    };
+    assert_ne!(*anchor, 0);
+    assert_eq!(events[start + 1], Event::Alias(*anchor));
+    assert_eq!(events[start + 2], Event::SequenceEnd);
 }
 
 #[test]

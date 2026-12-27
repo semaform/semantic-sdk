@@ -208,9 +208,7 @@ impl Budget {
             Some(nodes) if nodes <= max_nodes => self.nodes = nodes,
             _ => {
                 let message = format!("more than {max_nodes} values and keys");
-                return Err(Diagnostic::error(Code::TooManyNodes, span, message)
-                    .hint("each YAML alias counts as a full copy")
-                    .into());
+                return Err(Diagnostic::error(Code::TooManyNodes, span, message).into());
             }
         }
         let max_bytes = self.limits.max_scalar_bytes();
@@ -218,9 +216,7 @@ impl Budget {
             Some(bytes) if bytes <= max_bytes => self.bytes = bytes,
             _ => {
                 let message = format!("more than {max_bytes} bytes of text");
-                return Err(Diagnostic::error(Code::TooManyBytes, span, message)
-                    .hint("each YAML alias counts as a full copy")
-                    .into());
+                return Err(Diagnostic::error(Code::TooManyBytes, span, message).into());
             }
         }
         Ok(())

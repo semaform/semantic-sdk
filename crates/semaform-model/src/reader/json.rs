@@ -291,8 +291,9 @@ impl<'a> Reader<'a> {
             Some(b'u') => {
                 let first = self.hex(start)?;
                 let code = if (0xd800..0xdc00).contains(&first) {
+                    let next = self.offset;
                     let second = if self.eat(b'\\') && self.eat(b'u') {
-                        self.hex(start)?
+                        self.hex(next)?
                     } else {
                         0
                     };
@@ -424,6 +425,7 @@ mod tests {
             (r#"["\ud83d\u0041"]"#, 1, 3),
             (r#"["\ude00"]"#, 1, 3),
             (r#"["\u12g4"]"#, 1, 3),
+            (r#"["\ud83d\u12g4"]"#, 1, 9),
             (r#"["\x"]"#, 1, 3),
             ("[\"a\0b\"]", 1, 4),
             ("[\"a\nb\"]", 1, 4),
@@ -476,6 +478,7 @@ mod tests {
         let nodes = LoadLimits::default().with_max_nodes(3);
         assert!(run("[1,2]", &nodes).0.is_some());
         assert_eq!(fatal("[1,2,3]", &nodes), (Code::TooManyNodes, 1, 6));
+        assert_eq!(run("[1,2,3]", &nodes).1.diagnostics[0].hint, None);
         assert!(run(r#"{"a":1}"#, &nodes).0.is_some());
         assert_eq!(
             fatal(r#"{"a":1,"b":2}"#, &nodes),

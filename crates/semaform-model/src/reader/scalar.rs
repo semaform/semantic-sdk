@@ -111,7 +111,9 @@ pub(crate) fn number_in_range(text: &str) -> bool {
         _ => true,
     };
     let older = match yaml11(text) {
-        Yaml11::Int => text.split(':').all(integer_fits),
+        Yaml11::Int => text
+            .split(':')
+            .all(|part| integer_fits(without_octal_prefix(part))),
         Yaml11::Float => is_finite11(text),
         _ => true,
     };
@@ -221,6 +223,21 @@ fn is_octal_with_another_value(text: &str) -> bool {
     unsigned.starts_with('0')
         && !unsigned.starts_with("0x")
         && unsigned.trim_start_matches('0').len() > 1
+}
+
+/// Drops the `0` that marks a YAML 1.1 octal number, unless it is the only digit.
+fn without_octal_prefix(text: &str) -> &str {
+    let unsigned = without_sign(text);
+    match unsigned.strip_prefix('0') {
+        Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit() || c == '_') => {
+            if all(rest, |b| b == b'_') {
+                unsigned
+            } else {
+                rest
+            }
+        }
+        _ => unsigned,
+    }
 }
 
 fn integer_fits(text: &str) -> bool {
@@ -401,9 +418,13 @@ mod tests {
             format!("0{}", "1".repeat(300)),
             format!("0o{}", "7".repeat(4300)),
             format!("0x{}", "f".repeat(4300)),
+            format!("0_{}", "7".repeat(4300)),
+            "0".to_owned(),
+            "0_".to_owned(),
+            "1:30.5".to_owned(),
             "orders".to_owned(),
         ] {
-            assert!(number_in_range(&text), "{}", &text[..6]);
+            assert!(number_in_range(&text), "{}", &text[..text.len().min(6)]);
         }
         for text in [
             "1e400".to_owned(),
@@ -418,7 +439,9 @@ mod tests {
             format!("1_{}", nines(4300)),
             "0b_".to_owned(),
             "0x_".to_owned(),
+            format!("0_{}", "7".repeat(4301)),
             format!("{}:00.0", nines(400)),
+            format!("{}:00.0", nines(308)),
         ] {
             assert!(!number_in_range(&text), "{}", &text[..text.len().min(6)]);
         }

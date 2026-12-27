@@ -57,7 +57,7 @@ codes! {
     TooManyNodes = "OSS012",
     /// The expanded document is over the scalar text limit.
     TooManyBytes = "OSS013",
-    /// A number overflows, is not finite or has over 4,300 digits.
+    /// A number overflows or is not finite, or an integer has over 4,300 digits.
     NumberOutOfRange = "OSS014",
     /// YAML versions disagree on an unquoted value.
     AmbiguousScalar = "OSS015",
@@ -360,15 +360,17 @@ const EXCERPT_CHARACTERS: usize = 80;
 /// Document text made safe and short enough to quote in a message.
 pub(crate) fn excerpt(text: &str) -> String {
     let mut short = String::new();
-    for (count, c) in text.chars().enumerate() {
-        if count == EXCERPT_CHARACTERS {
+    let mut length = 0;
+    for c in text.chars() {
+        let escaped = c.is_control().then(|| c.escape_debug());
+        length += escaped.as_ref().map_or(1, ExactSizeIterator::len);
+        if length > EXCERPT_CHARACTERS {
             short.push('…');
             break;
         }
-        if c.is_control() {
-            short.extend(c.escape_debug());
-        } else {
-            short.push(c);
+        match escaped {
+            Some(escaped) => short.extend(escaped),
+            None => short.push(c),
         }
     }
     short
@@ -525,5 +527,7 @@ mod tests {
         let long = excerpt(&"é".repeat(5000));
         assert_eq!(long.chars().count(), 81);
         assert!(long.ends_with('…'));
+        assert_eq!(excerpt(&"\n".repeat(80)), format!("{}…", "\\n".repeat(40)));
+        assert_eq!(excerpt(&"\n".repeat(40)), "\\n".repeat(40));
     }
 }

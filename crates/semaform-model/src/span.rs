@@ -175,7 +175,8 @@ mod tests {
 
     #[test]
     fn positions_and_character_indexes_agree_across_checkpoints() {
-        let text = "aé😀\n".repeat(700);
+        // The prefix makes checkpoints fall inside characters.
+        let text = format!("x{}", "aé😀\n".repeat(700));
         let index = LineIndex::new(&text);
         let (mut line, mut column) = (1, 1);
         for (count, (offset, c)) in text.char_indices().enumerate() {
