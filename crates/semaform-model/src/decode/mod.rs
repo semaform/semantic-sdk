@@ -148,7 +148,11 @@ pub(crate) fn decode(root: &Node, sink: &mut Sink) -> (Option<SemanticModel>, Ou
     (model, outline)
 }
 
+/// A name to check, unless the document gives several.
 fn named(name: Option<&Spanned<String>>, fields: &Fields<'_>, key: &str) -> Option<Named> {
+    if fields.is_repeated(key) {
+        return None;
+    }
     Some(Named {
         name: name?.clone(),
         path: fields.get(key)?.path,
@@ -167,7 +171,7 @@ impl Decoder<'_> {
         let mut datasets = Vec::new();
         let found = fields.get("datasets");
         let items = found.and_then(|at| self.some_items(&at));
-        outline.datasets.complete = items.is_some();
+        outline.datasets.complete = items.is_some() && !fields.is_repeated("datasets");
         for at in items.unwrap_or_default() {
             let (dataset, declared) = self.dataset(&at);
             datasets.extend(dataset);
@@ -438,9 +442,11 @@ impl Decoder<'_> {
             name: named(name.as_ref(), &fields, "name"),
             from: named(from.as_ref(), &fields, "from"),
             to: named(to.as_ref(), &fields, "to"),
-            from_columns,
-            to_columns,
-            cardinality: cardinality.or((!written).then_some(Cardinality::ManyToOne)),
+            from_columns: from_columns.filter(|_| !fields.is_repeated("from_columns")),
+            to_columns: to_columns.filter(|_| !fields.is_repeated("to_columns")),
+            cardinality: cardinality
+                .filter(|_| !fields.is_repeated("cardinality"))
+                .or((!written).then_some(Cardinality::ManyToOne)),
         };
         let build = || {
             Some(Relationship {

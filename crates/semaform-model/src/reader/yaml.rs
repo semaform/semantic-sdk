@@ -6,6 +6,7 @@ use std::sync::Arc;
 use saphyr_parser::{Event, Parser, ScalarStyle as ParserStyle, Span as ParserSpan, Tag};
 
 use super::Read;
+use super::lookahead::{Lookahead, property_length};
 use super::scalar::{Agreement, Resolved, agreement, number_in_range, resolve};
 use super::source_map::{MAX_RUNS, ScalarSourceMap, block_text, map_yaml};
 use super::tree::{
@@ -46,6 +47,7 @@ pub(super) fn read(
         root: None,
     };
     let mut documents = 0;
+    let mut lookahead = Lookahead::default();
     let mut parser = Parser::new_from_str(text);
     while let Some(event) = parser.next_event() {
         let (event, span) = event.map_err(|error| {
@@ -66,6 +68,9 @@ pub(super) fn read(
             }
         }
         builder.event(event, start, end)?;
+        if !builder.open.iter().any(|open| open.flow) {
+            lookahead.check(text, end, index, limits)?;
+        }
     }
     builder.root.ok_or_else(|| {
         let span = index.span(text.len(), text.len());
@@ -341,7 +346,11 @@ impl<'a> Builder<'a> {
                     let span = self.index.span(start, end);
                     *key = Some(match check_key(&node) {
                         Ok(Some(value)) => Key::Usable(Spanned { value, span }),
-                        Ok(None) => Key::Dropped,
+                        Ok(None) => {
+                            // Its text is not known, so any key may be missing.
+                            map.incomplete = true;
+                            Key::Dropped
+                        }
                         Err((code, message, hint)) => {
                             map.incomplete |= code == Code::MergeKey;
                             self.sink
@@ -390,12 +399,7 @@ impl Properties {
                 Some('!') if tag => true,
                 _ => break,
             };
-            let length = if rest.starts_with("!<") {
-                rest.find('>').map_or(rest.len(), |end| end + 1)
-            } else {
-                rest.find([' ', '\t', '\n', '\r', ',', '[', ']', '{', '}'])
-                    .unwrap_or(rest.len())
-            };
+            let length = property_length(rest);
             if is_tag {
                 tag = false;
                 found.tag = (found.length, found.length + length);
@@ -410,7 +414,7 @@ impl Properties {
 }
 
 /// The length of the white space and comments that `text` starts with.
-fn separation(text: &str) -> usize {
+pub(super) fn separation(text: &str) -> usize {
     let mut rest = text;
     loop {
         rest = rest.trim_start_matches([' ', '\t', '\n', '\r']);
@@ -568,6 +572,8 @@ mod tests {
     use std::fmt::Write;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
+
+    use proptest::prelude::*;
 
     use crate::diagnostic::{Code, Report, Sink};
     use crate::limits::LoadLimits;
@@ -737,6 +743,122 @@ mod tests {
     }
 
     #[test]
+    fn long_flow_collections_are_rejected_before_they_are_parsed() {
+        // The parser reads all of such a collection before its first event, so it
+        // would find the closing brace first.
+        let limits = LoadLimits::default().with_max_nodes(50);
+        let collections = [
+            ("[", "a, "),
+            ("{", "a: , "),
+            ("- [", "'' "),
+            ("? &a !!seq [", "[],"),
+            ("- # [\n  - {", ", "),
+            ("[", ": "),
+            ("- a\n- [", "&a "),
+        ];
+        for (start, item) in collections {
+            let text = format!("{start}{}}}]", item.repeat(100));
+            assert_eq!(fatal(&text, &limits).0, Code::TooManyNodes, "{text}");
+        }
+        let text = format!("{}{}}}", "[".repeat(200), "a,".repeat(100));
+        assert_eq!(fatal(&text, &LoadLimits::default()).0, Code::TooDeep);
+        // Scalars can hold any number of indicators.
+        let commas = ",[{:;".repeat(100);
+        for text in [
+            format!("a: x{commas}"),
+            format!("- |\n  {commas}"),
+            format!("['{commas}''{commas}', \"\\\"{commas}\"] # {commas}"),
+            format!("[a # {commas}\n]"),
+        ] {
+            assert!(run(&text, &limits).0.is_some(), "{text}");
+        }
+    }
+
+    fn flow_text() -> impl Strategy<Value = String> {
+        let leaf = prop::sample::select(vec![
+            "a",
+            "a b",
+            "x,y",
+            "'it''s, [ok]'",
+            "\"q\\\", {\"",
+            "-1",
+            "null",
+            "''",
+            "a#b",
+            "b:c",
+            "é",
+            "'#'",
+            "!!str a",
+            "!<tag:yaml.org,2002:str> a",
+            "x\n  y",
+            "a # it's, [\n",
+            "-a",
+            "?b",
+        ])
+        .prop_map(|leaf| {
+            if leaf == "x,y" {
+                "xy".to_owned()
+            } else {
+                leaf.to_owned()
+            }
+        });
+        let comma = prop::sample::select(vec![",", ", ", " , ", ",\n ", ", # c, d\n "]);
+        leaf.prop_recursive(4, 40, 5, move |inner| {
+            let entry = prop_oneof![
+                3 => (0..99, inner.clone()).prop_map(|(n, value)| format!("'k{n}': {value}")),
+                1 => (0..99, inner.clone()).prop_map(|(n, value)| format!("? k{n} : {value}")),
+                1 => (0..99, inner.clone()).prop_map(|(n, value)| format!("\"k{n}\":{value}")),
+                1 => (0..99).prop_map(|n| format!("k{n}:")),
+                1 => (0..99).prop_map(|n| format!("k{n}")),
+            ];
+            prop_oneof![
+                (
+                    prop::collection::vec(inner, 0..5),
+                    comma.clone(),
+                    any::<bool>()
+                )
+                    .prop_map(|(items, comma, trailing)| {
+                        let end = if trailing && !items.is_empty() {
+                            ","
+                        } else {
+                            ""
+                        };
+                        format!("[{}{end}]", items.join(comma))
+                    }),
+                (prop::collection::vec(entry.clone(), 0..5), comma.clone())
+                    .prop_map(|(entries, comma)| format!("{{{}}}", entries.join(comma))),
+                (prop::collection::vec(entry, 1..4), comma.clone())
+                    .prop_map(|(entries, comma)| format!("[{}]", entries.join(comma))),
+            ]
+        })
+        .boxed()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(4_000) })]
+
+        /// Looking ahead rejects nothing that is within the limits.
+        #[test]
+        fn a_document_loads_with_limits_that_just_fit(
+            start in prop::sample::select(vec!["", "- ", "- - ", "a: ", "? ", "--- ", "- &x ", "- a\n- "]),
+            flow in flow_text(),
+        ) {
+            let text = format!("{start}{flow}");
+            let (tree, report) = run(&text, &LoadLimits::default());
+            if let Some(tree) = tree.filter(|_| report.diagnostics.is_empty()) {
+                let weight = tree.weight;
+                let exact = LoadLimits::default()
+                    .with_max_nodes(weight.nodes)
+                    .with_max_depth(weight.height);
+                let (_, report) = run(&text, &exact);
+                prop_assert!(report.diagnostics.is_empty(), "{text}\n{report:?}");
+                let (_, report) = run(&text, &exact.with_max_nodes(weight.nodes - 1));
+                prop_assert_eq!(report.diagnostics[0].code, Code::TooManyNodes);
+            }
+        }
+    }
+
+    #[test]
     fn repeated_and_merge_keys_are_reported() {
         let (tree, found) = flawed("a: 1\nb: 3\n'a': 2\n");
         assert_eq!(found, [(Code::DuplicateKey, 3, 1)]);
@@ -747,6 +869,7 @@ mod tests {
         let NodeKind::Map {
             entries,
             incomplete,
+            ..
         } = &get(&tree, "b").kind
         else {
             panic!("expected a mapping");

@@ -1,6 +1,7 @@
 //! Reads text into a positioned tree.
 
 mod json;
+mod lookahead;
 pub(crate) mod scalar;
 pub(crate) mod source_map;
 pub(crate) mod tree;

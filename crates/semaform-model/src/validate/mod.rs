@@ -38,7 +38,10 @@ pub(crate) fn check(outline: &Outline, sink: &mut Sink) {
     let mut by_folded_name = HashMap::new();
     for (declared, dataset) in datasets.items.iter().zip(&checked) {
         if let Some(named) = &declared.named {
-            by_name.entry(&*named.name.value).or_insert(dataset);
+            by_name
+                .entry(&*named.name.value)
+                .and_modify(|dataset| *dataset = None)
+                .or_insert(Some(dataset));
             by_folded_name
                 .entry(collision_key(&named.name.value))
                 .or_insert(&*named.name.value);
@@ -226,7 +229,8 @@ impl KeyIndex {
 }
 
 struct Relationships<'o> {
-    by_name: HashMap<&'o str, &'o Dataset>,
+    /// `None` if several datasets have the name, so it is unclear which is meant.
+    by_name: HashMap<&'o str, Option<&'o Dataset>>,
     /// Declared spellings, to suggest one that differs only in case or quotes.
     by_folded_name: HashMap<String, &'o str>,
     complete: bool,
@@ -276,7 +280,7 @@ impl<'o> Relationships<'o> {
     fn dataset(&mut self, reference: Option<&Named>) -> Option<&'o Dataset> {
         let Named { name, path } = reference?;
         if let Some(dataset) = self.by_name.get(&*name.value) {
-            return Some(*dataset);
+            return *dataset;
         }
         if self.complete {
             let message = format!("no dataset is named `{}`", excerpt(&name.value));

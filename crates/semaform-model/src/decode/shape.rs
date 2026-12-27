@@ -1,6 +1,7 @@
 //! Reads tree nodes as the types a schema position allows.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::diagnostic::{Code, Diagnostic, ModelPath, Sink, excerpt};
 use crate::model::Member;
@@ -41,6 +42,7 @@ pub(super) struct Fields<'n> {
     path: ModelPath,
     required: &'static [&'static str],
     incomplete: bool,
+    repeated: &'n HashSet<Arc<str>>,
     /// Keys that an unknown key was probably meant to be.
     misspelled: HashSet<&'static str>,
 }
@@ -61,9 +63,15 @@ impl<'n> Fields<'n> {
         keys.find(|found| *found == key || *found == other) == Some(key)
     }
 
-    /// Whether a key that `get` does not find was really left out.
+    /// Whether a key had more than one value, so the one `get` finds is in doubt.
+    pub(super) fn is_repeated(&self, key: &str) -> bool {
+        self.repeated.contains(key)
+    }
+
+    /// Whether `get` tells all there is to know about a key: a missing one was really
+    /// left out, and a present one had no other value.
     pub(super) fn is_complete(&self, key: &str) -> bool {
-        !self.incomplete && !self.misspelled.contains(key)
+        !self.incomplete && !self.is_repeated(key) && !self.misspelled.contains(key)
     }
 }
 
@@ -78,6 +86,7 @@ impl Decoder<'_> {
         let NodeKind::Map {
             entries,
             incomplete,
+            repeated,
         } = &at.node.kind
         else {
             self.wrong_type(at, "a mapping");
@@ -116,6 +125,7 @@ impl Decoder<'_> {
             path: at.path.clone(),
             required: shape.required,
             incomplete: *incomplete,
+            repeated,
             misspelled,
         };
         for key in shape.required {

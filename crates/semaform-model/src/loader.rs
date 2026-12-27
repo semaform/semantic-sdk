@@ -696,6 +696,83 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
+    #[test]
+    fn a_repeated_declaration_is_the_only_error() {
+        let field = |name: &str| format!("{{name: {name}, expression: {{sql: x}}}}");
+        let (a, b) = (field("a"), field("b"));
+        let dataset = |name: &str, field: &str| {
+            format!("  - {{name: {name}, source: s, fields: [{field}]}}\n")
+        };
+        let to_p =
+            "relationships:\n  - {name: r, from: o, to: p, from_columns: [a], to_columns: [b]}\n";
+        let o = "datasets:\n  - name: o\n    source: s\n";
+        let models = [
+            (
+                Code::DuplicateKey,
+                format!("{o}    primary_key: [b]\n    fields: [{a}]\n    fields: [{b}]\n"),
+            ),
+            (
+                Code::DuplicateKey,
+                format!(
+                    "{o}    primary_key: [b]\n    fields: [{{name: a, name: b, expression: {{sql: x}}}}]\n"
+                ),
+            ),
+            (
+                Code::DuplicateKey,
+                format!(
+                    "datasets:\n{}datasets:\n{}{to_p}",
+                    dataset("o", &a),
+                    dataset("p", &b)
+                ),
+            ),
+            (
+                Code::DuplicateKey,
+                format!(
+                    "datasets:\n{}  - {{name: x, name: p, source: s, fields: [{b}]}}\n{to_p}",
+                    dataset("o", &a)
+                ),
+            ),
+            (
+                Code::DuplicateName,
+                format!(
+                    "datasets:\n{}{}{}{to_p}",
+                    dataset("o", &a),
+                    dataset("p", &a),
+                    dataset("p", &b)
+                ),
+            ),
+            (
+                Code::DuplicateKey,
+                format!(
+                    "datasets:\n{}{}{}",
+                    dataset("o", &a),
+                    dataset("p", &b),
+                    to_p.replace("to_columns", "to_columns: [b, b], to_columns")
+                ),
+            ),
+            (
+                Code::DuplicateKey,
+                format!(
+                    "datasets:\n{}{}{}",
+                    dataset("o", &a),
+                    dataset("p", &b),
+                    to_p.replace("to: p", "to: q, to: p")
+                ),
+            ),
+            (
+                Code::UnsupportedTag,
+                format!(
+                    "{o}    primary_key: [b]\n    fields: [{{!x name: b, expression: {{sql: x}}}}]\n"
+                ),
+            ),
+        ];
+        for (code, model) in models {
+            let found = diagnostics(&format!("{HEAD}{model}"));
+            let codes: Vec<_> = found.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [code], "{model}\n{found:#?}");
+        }
+    }
+
     fn texts(model: &SemanticModel) -> Vec<&ExpressionText> {
         let mut texts = Vec::new();
         let mut expressions: Vec<_> = model.metrics().iter().map(Metric::expression).collect();

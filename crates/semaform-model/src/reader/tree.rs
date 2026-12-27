@@ -1,6 +1,6 @@
 //! The positioned tree both readers produce.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -37,8 +37,10 @@ pub(crate) enum NodeKind {
     Seq(Vec<NodeRef>),
     Map {
         entries: Vec<Entry>,
-        /// A merge key was dropped, so any key may be missing.
+        /// A key that could be any other was dropped, so any key may be missing.
         incomplete: bool,
+        /// Keys that had more than one value. Only the first is kept.
+        repeated: HashSet<Arc<str>>,
     },
     /// Already reported. Later stages stay silent about it.
     Invalid,
@@ -143,6 +145,7 @@ impl Node {
 pub(crate) struct MapBuilder {
     entries: Vec<Entry>,
     seen: HashMap<Arc<str>, Span>,
+    repeated: HashSet<Arc<str>>,
     pub(crate) incomplete: bool,
 }
 
@@ -154,6 +157,7 @@ impl MapBuilder {
                 Diagnostic::error(Code::DuplicateKey, key.span, message)
                     .related(*first, "first used here"),
             );
+            self.repeated.insert(key.value);
             return;
         }
         self.seen.insert(key.value.clone(), key.span);
@@ -170,6 +174,7 @@ impl MapBuilder {
             kind: NodeKind::Map {
                 entries: self.entries,
                 incomplete: self.incomplete,
+                repeated: self.repeated,
             },
             span,
             weight,
@@ -203,6 +208,11 @@ impl Budget {
         }
     }
 
+    pub(crate) fn too_many_nodes(span: Span, limits: &LoadLimits) -> Diagnostic {
+        let message = format!("more than {} values and keys", limits.max_nodes());
+        Diagnostic::error(Code::TooManyNodes, span, message)
+    }
+
     /// Accounts for a node inside `depth` open collections, before it is built.
     pub(crate) fn charge(&mut self, weight: Weight, depth: usize, span: Span) -> Read<()> {
         let max_depth = self.limits.max_depth();
@@ -215,10 +225,7 @@ impl Budget {
         let max_nodes = self.limits.max_nodes();
         match self.nodes.checked_add(weight.nodes) {
             Some(nodes) if nodes <= max_nodes => self.nodes = nodes,
-            _ => {
-                let message = format!("more than {max_nodes} values and keys");
-                return Err(Diagnostic::error(Code::TooManyNodes, span, message).into());
-            }
+            _ => return Err(Self::too_many_nodes(span, &self.limits).into()),
         }
         let max_bytes = self.limits.max_scalar_bytes();
         match self.bytes.checked_add(weight.bytes) {
