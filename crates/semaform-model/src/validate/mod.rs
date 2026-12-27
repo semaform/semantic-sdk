@@ -320,8 +320,11 @@ impl<'o> Relationships<'o> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::{FieldSet, KeyIndex};
     use crate::diagnostic::{Code, Diagnostic, Severity};
+    use crate::growth::assert_near_linear;
     use crate::loader::load_str;
     use crate::reader::Format;
 
@@ -800,24 +803,26 @@ datasets:
     #[test]
     fn many_keys_and_relationships_are_quick_to_check() {
         use std::fmt::Write;
-        let mut fields = String::new();
-        let mut keys = String::new();
-        let mut joins = String::from("relationships:\n");
-        for n in 0..10_000 {
-            writeln!(fields, "      - {{name: f{n}, expression: {{sql: a}}}}").unwrap();
-            write!(keys, "[id, f{n}],").unwrap();
-            writeln!(
-                joins,
-                "  - {{name: r{n}, from: orders, to: orders, from_columns: [id], to_columns: [id]}}"
-            )
-            .unwrap();
-        }
-        let text = model(&format!("{fields}    unique_keys: [{keys}]"), "", &joins);
-        let start = std::time::Instant::now();
-        let report = load_str("test.yaml", &text, Format::Yaml)
-            .expect("it loads")
-            .report;
-        assert_eq!(report.diagnostics.len() + report.omitted_warnings, 10_000);
-        assert!(start.elapsed() < std::time::Duration::from_secs(20));
+        assert_near_linear(10_000, |count| {
+            let mut fields = String::new();
+            let mut keys = String::new();
+            let mut joins = String::from("relationships:\n");
+            for n in 0..count {
+                writeln!(fields, "      - {{name: f{n}, expression: {{sql: a}}}}").unwrap();
+                write!(keys, "[id, f{n}],").unwrap();
+                writeln!(
+                    joins,
+                    "  - {{name: r{n}, from: orders, to: orders, from_columns: [id], to_columns: [id]}}"
+                )
+                .unwrap();
+            }
+            let text = model(&format!("{fields}    unique_keys: [{keys}]"), "", &joins);
+            let start = Instant::now();
+            let report = load_str("test.yaml", &text, Format::Yaml)
+                .expect("it loads")
+                .report;
+            assert_eq!(report.diagnostics.len() + report.omitted_warnings, count);
+            start.elapsed()
+        });
     }
 }

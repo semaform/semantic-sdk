@@ -571,7 +571,6 @@ fn check_key(node: &Node) -> Result<Option<Arc<str>>, (Code, String, &'static st
 mod tests {
     use std::fmt::Write;
     use std::rc::Rc;
-    use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
 
@@ -1020,9 +1019,8 @@ mod tests {
             let aliases = vec![format!("*a{}", level - 1); 10].join(", ");
             writeln!(text, "a{level}: &a{level} [{aliases}]").unwrap();
         }
-        let start = Instant::now();
+        // Expanding all of it first would never finish.
         assert_eq!(fatal(&text, &LoadLimits::default()).0, Code::TooManyNodes);
-        assert!(start.elapsed() < Duration::from_secs(1));
 
         let limits = LoadLimits::default().with_max_scalar_bytes(1000);
         let text = format!("a: &x {}\nb: [*x, *x]\n", "y".repeat(400));

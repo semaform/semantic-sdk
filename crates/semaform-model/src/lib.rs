@@ -111,6 +111,8 @@
 
 mod decode;
 mod diagnostic;
+#[cfg(test)]
+mod growth;
 mod limits;
 mod loader;
 mod model;

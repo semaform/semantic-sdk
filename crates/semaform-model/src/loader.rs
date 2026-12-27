@@ -235,10 +235,11 @@ fn read_file(path: &Path, options: &LoadOptions) -> Result<String, Box<Diagnosti
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
     use crate::diagnostic::{Code, Diagnostic};
+    use crate::growth::assert_near_linear;
     use crate::limits::LoadLimits;
     use crate::model::{
         Cardinality, DataType, DefaultAggregation, DesiredDirection, DialectExpression, Field,
@@ -587,14 +588,17 @@ mod tests {
 
     #[test]
     fn many_similar_unknown_keys_are_quick_to_report() {
-        let keys: String = (0..100_000u32)
-            .filter_map(|n| char::from_u32(0x4e00 + n))
-            .map(|c| format!("\"name{c}\":1,"))
-            .collect();
-        let start = std::time::Instant::now();
-        let text = format!("{{{keys}\"version\":\"{SUPPORTED_VERSION}\"}}");
-        load_str("a.json", &text, Format::Json).expect_err("it fails");
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_near_linear(80_000, |count| {
+            let keys: String = (0x4e00..)
+                .filter_map(char::from_u32)
+                .take(count)
+                .map(|c| format!("\"name{c}\":1,"))
+                .collect();
+            let text = format!("{{{keys}\"version\":\"{SUPPORTED_VERSION}\"}}");
+            let start = Instant::now();
+            load_str("a.json", &text, Format::Json).expect_err("it fails");
+            start.elapsed()
+        });
     }
 
     #[test]
@@ -765,22 +769,20 @@ mod tests {
     #[test]
     fn looking_up_every_character_of_long_text_is_quick() {
         for unit in ["a + ", "\u{e9} + "] {
-            let sql = unit.repeat(100_000);
-            let text = format!(
-                "{HEAD}datasets: [{{name: a, source: b}}]\nmetrics: [{{name: m, expression: {{sql: \"{sql}\"}}}}]\n"
-            );
-            let loaded = yaml(&text).unwrap();
-            let sql = loaded.model.metrics()[0].expression().sql().unwrap();
-            let start = Instant::now();
-            for (offset, c) in sql.as_str().char_indices() {
-                let span = sql.source_span(offset..offset + c.len_utf8()).unwrap();
-                assert!(text[span.start.offset..].starts_with(c));
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "{:?}",
+            assert_near_linear(100_000, |count| {
+                let sql = unit.repeat(count);
+                let text = format!(
+                    "{HEAD}datasets: [{{name: a, source: b}}]\nmetrics: [{{name: m, expression: {{sql: \"{sql}\"}}}}]\n"
+                );
+                let loaded = yaml(&text).unwrap();
+                let sql = loaded.model.metrics()[0].expression().sql().unwrap();
+                let start = Instant::now();
+                for (offset, c) in sql.as_str().char_indices() {
+                    let span = sql.source_span(offset..offset + c.len_utf8()).unwrap();
+                    assert!(text[span.start.offset..].starts_with(c));
+                }
                 start.elapsed()
-            );
+            });
         }
     }
 
