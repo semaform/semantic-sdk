@@ -126,6 +126,12 @@ fn an_alias_inside_its_own_anchor_is_an_event() {
 }
 
 #[test]
+fn a_block_scalar_at_the_end_of_the_file_gains_a_line_break() {
+    assert_eq!(scalars("a: |\n  x")[1].0, "x\n");
+    assert_eq!(scalars("a: |-\n  x")[1].0, "x");
+}
+
+#[test]
 fn deep_nesting_has_its_own_error() {
     for text in ["[".repeat(1000), "- ".repeat(1000)] {
         assert_eq!(error(&text).as_deref(), Some("recursion limit exceeded"));

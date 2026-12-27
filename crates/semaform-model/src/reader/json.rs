@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use super::Read;
-use super::scalar::Agreement;
+use super::scalar::{Agreement, number_in_range};
 use super::source_map::{MAX_RUNS, Recorder, ScalarSourceMap};
-use super::tree::{Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight};
+use super::tree::{
+    Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight, out_of_range,
+};
 use crate::diagnostic::{Code, Diagnostic, Sink, excerpt};
 use crate::limits::LoadLimits;
 use crate::span::{LineIndex, Span, Spanned};
@@ -112,9 +114,14 @@ impl<'a> Reader<'a> {
             Some(b'-' | b'0'..=b'9') => {
                 self.number()?;
                 let text = self.text.get(start..self.offset).unwrap_or_default();
-                let kind = NodeKind::Number {
-                    text: text.to_owned(),
-                    agreement: Agreement::Same,
+                let kind = if number_in_range(text) {
+                    NodeKind::Number {
+                        text: text.to_owned(),
+                        agreement: Agreement::Same,
+                    }
+                } else {
+                    self.sink.push(out_of_range(self.span_from(start), text));
+                    NodeKind::Invalid
                 };
                 self.scalar(kind, start)
             }
@@ -445,6 +452,17 @@ mod tests {
             let limits = LoadLimits::default();
             assert_eq!(fatal(text, &limits), (Code::Syntax, line, column), "{text}");
         }
+    }
+
+    #[test]
+    fn numbers_out_of_range_are_reported() {
+        for text in ["[1e400]".to_owned(), format!("[-{}]", "9".repeat(4301))] {
+            let (tree, report) = run(&text, &LoadLimits::default());
+            assert!(tree.is_some());
+            assert_eq!(report.diagnostics.len(), 1);
+            assert_eq!(report.diagnostics[0].code, Code::NumberOutOfRange);
+        }
+        parse(&format!("[{}, 1e-400]", "9".repeat(4300)));
     }
 
     #[test]

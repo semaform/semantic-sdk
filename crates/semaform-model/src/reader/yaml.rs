@@ -6,10 +6,10 @@ use std::sync::Arc;
 use saphyr_parser::{Event, Parser, ScalarStyle as ParserStyle, Span as ParserSpan, Tag};
 
 use super::Read;
-use super::scalar::{Agreement, Resolved, agreement, resolve};
+use super::scalar::{Agreement, Resolved, agreement, number_in_range, resolve};
 use super::source_map::{MAX_RUNS, ScalarSourceMap, map_yaml};
 use super::tree::{
-    Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight, too_deep,
+    Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight, out_of_range, too_deep,
 };
 use crate::diagnostic::{Code, Diagnostic, Sink, excerpt};
 use crate::limits::LoadLimits;
@@ -202,8 +202,9 @@ impl<'a> Builder<'a> {
         let properties = Properties::find(self.raw(start, end), anchor != 0, tag.is_some());
         let content = start + properties.length;
         let raw = self.raw(content, end);
-        let end = content + content_length(raw, style);
+        let end = content + content_length(raw, style, end == self.text.len());
         let raw = self.raw(content, end);
+        let value = written_value(value, raw, style);
         let span = self.index.span(content, end);
         self.budget
             .charge(Weight::scalar(value), self.open.len(), span)?;
@@ -224,6 +225,12 @@ impl<'a> Builder<'a> {
                     NodeKind::Invalid
                 }
             }
+        };
+        let kind = if in_range(value, &kind, tag) {
+            kind
+        } else {
+            self.sink.push(out_of_range(span, value));
+            NodeKind::Invalid
         };
         let node = Node::scalar(kind, span, value);
         if anchor != 0 {
@@ -389,7 +396,7 @@ fn separation(text: &str) -> usize {
 }
 
 /// How much of `raw` is the scalar itself. The parser's end can lie further on.
-fn content_length(raw: &str, style: ParserStyle) -> usize {
+fn content_length(raw: &str, style: ParserStyle, at_end: bool) -> usize {
     match style {
         ParserStyle::Plain => raw.len(),
         ParserStyle::SingleQuoted => {
@@ -415,8 +422,27 @@ fn content_length(raw: &str, style: ParserStyle) -> usize {
             }
             raw.len()
         }
-        // Leaves out the indentation of a line that follows the block.
-        ParserStyle::Literal | ParserStyle::Folded => raw.trim_end_matches(' ').len(),
+        ParserStyle::Literal | ParserStyle::Folded => {
+            let text = raw.trim_end_matches(' ');
+            if text.ends_with(['\n', '\r']) && !at_end {
+                // The spaces indent a line that follows the block.
+                text.len()
+            } else {
+                raw.len()
+            }
+        }
+    }
+}
+
+/// The parser ends a block scalar with a line break even if the document stops
+/// before one. YAML does not.
+fn written_value<'v>(value: &'v str, raw: &str, style: ParserStyle) -> &'v str {
+    let block = matches!(style, ParserStyle::Literal | ParserStyle::Folded);
+    let last_line = raw.rsplit(['\n', '\r']).next().unwrap_or_default();
+    if block && raw.contains(['\n', '\r']) && !last_line.trim_matches(' ').is_empty() {
+        value.strip_suffix('\n').unwrap_or(value)
+    } else {
+        value
     }
 }
 
@@ -475,6 +501,18 @@ fn tagged(
     }
 }
 
+/// Whether a scalar that some YAML version reads as a number fits one.
+fn in_range(value: &str, kind: &NodeKind, tag: Option<&Tag>) -> bool {
+    match kind {
+        NodeKind::Number { .. } if tag.and_then(core_suffix).as_deref() == Some("float") => {
+            value.parse::<f64>().is_ok_and(f64::is_finite)
+        }
+        NodeKind::Number { .. } => number_in_range(value),
+        NodeKind::Str(text) => text.agreement == Agreement::Same || number_in_range(value),
+        _ => true,
+    }
+}
+
 /// `str` for `!!str`, however the tag is written. `None` for other tags.
 fn core_suffix(tag: &Tag) -> Option<String> {
     let full = format!("{}{}", tag.handle, tag.suffix);
@@ -483,7 +521,7 @@ fn core_suffix(tag: &Tag) -> Option<String> {
 
 /// The key a node stands for. `Ok(None)` if the node was already reported.
 fn check_key(node: &Node) -> Result<Option<Arc<str>>, (Code, String, &'static str)> {
-    let quote = "quote the key to make it a string";
+    let quote = "quote the key, without a tag, to make it a string";
     let text = match &node.kind {
         NodeKind::Invalid => return Ok(None),
         NodeKind::Str(text) => text,
@@ -630,6 +668,8 @@ mod tests {
             ("a:\n  - - -1\n", "- - -1"),
             ("a: &x\n- -1\n", "- -1"),
             ("a: &z\nb: 1\n", ""),
+            ("a: |-\n  x  ", "|-\n  x  "),
+            ("a: >\n  x  ", ">\n  x  "),
             ("é: &é é\n", "é"),
         ] {
             let tree = parse(text);
@@ -638,6 +678,20 @@ mod tests {
         let tree = parse("\u{feff}é: 😀 \nb: x\n");
         let start = tree.entries()[1].value.span.start;
         assert_eq!((start.line, start.column, start.offset), (2, 4, 16));
+    }
+
+    #[test]
+    fn a_block_scalar_gets_no_line_break_that_was_not_written() {
+        for (text, expected) in [
+            ("a: |\n  x", "x"),
+            ("a: |+\n  x", "x"),
+            ("a: |-\n  x", "x"),
+            ("a: >\n  x\n  y", "x y"),
+            ("a: |\n  x\n", "x\n"),
+            ("a: |\n  x\n  ", "x\n"),
+        ] {
+            assert_eq!(string(get(&parse(text), "a")), expected, "{text:?}");
+        }
     }
 
     #[test]
@@ -734,6 +788,42 @@ mod tests {
         assert!(matches!(get(&tree, "c").kind, NodeKind::Number { .. }));
         assert!(matches!(get(&tree, "e").kind, NodeKind::Null));
         assert_eq!(string(get(&tree, "f")), "");
+    }
+
+    #[test]
+    fn numbers_out_of_range_are_reported() {
+        let nines = "9".repeat(400);
+        parse(&format!("a: {nines}"));
+        parse("a: !!float 1e-400");
+        for value in ["1e400", ".nan", "-.INF", "!!float 1e400", "0b_", "1.0e+400"] {
+            let (tree, found) = flawed(&format!("a: {value}"));
+            assert_eq!(found.len(), 1, "{value}");
+            assert_eq!(found[0].0, Code::NumberOutOfRange, "{value}");
+            assert!(matches!(get(&tree, "a").kind, NodeKind::Invalid), "{value}");
+        }
+        for value in [format!("!!float {nines}"), "9".repeat(4301)] {
+            let (_, found) = flawed(&format!("a: {value}"));
+            assert_eq!(found.len(), 1, "{value}");
+            assert_eq!(found[0].0, Code::NumberOutOfRange, "{value}");
+        }
+        for value in ["'1e400'", "!!str .nan", "\".inf\""] {
+            parse(&format!("a: {value}"));
+        }
+    }
+
+    #[test]
+    fn the_hint_for_a_key_works_with_and_without_a_tag() {
+        let hint = |text: &str| {
+            let (_, report) = run(text, &LoadLimits::default());
+            report.diagnostics[0].hint.clone().expect("a hint")
+        };
+        for text in ["1: a", "!!int 1: a", "!!int '1': a"] {
+            assert_eq!(
+                hint(text),
+                "quote the key, without a tag, to make it a string"
+            );
+        }
+        parse("'1': a");
     }
 
     #[test]

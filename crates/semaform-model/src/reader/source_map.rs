@@ -661,7 +661,9 @@ mod tests {
             }
             self.doc.push_str(quote);
             self.doc.push_str(tape.one(&["", " ", "  # note"]));
-            self.lines(1, 0);
+            if tape.below(4) > 0 {
+                self.lines(1, 0);
+            }
         }
 
         fn block(&mut self, tape: &mut Tape, style: ScalarStyle, parent: usize) {
@@ -705,6 +707,9 @@ mod tests {
                     self.word(tape);
                 }
                 self.doc.push_str(tape.one(&["", "", "  "]));
+                if tape.below(12) == 11 {
+                    return;
+                }
                 self.lines(1, 0);
                 let (blank, spaces) = (tape.below(3), tape.below(8));
                 self.lines(blank, spaces.min(indent + 2));

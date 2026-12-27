@@ -182,6 +182,11 @@ pub(crate) fn too_deep(span: Span, limits: &LoadLimits) -> Diagnostic {
     Diagnostic::error(Code::TooDeep, span, message)
 }
 
+pub(crate) fn out_of_range(span: Span, text: &str) -> Diagnostic {
+    let message = format!("the number `{}` is out of range", excerpt(text));
+    Diagnostic::error(Code::NumberOutOfRange, span, message)
+}
+
 /// Tracks the expanded size of the document against the limits.
 pub(crate) struct Budget {
     limits: LoadLimits,
