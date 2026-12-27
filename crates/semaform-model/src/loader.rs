@@ -132,13 +132,17 @@ pub fn load_str_with(
 /// wrapper that earlier versions had. Nothing else in it is where it should be.
 fn has_old_wrapper(root: &Node, sink: &mut Sink) -> bool {
     let find = |key: &str| root.entries().iter().find(|e| &*e.key.value == key);
-    let Some(wrapper) = find("semantic_model").filter(|_| find("datasets").is_none()) else {
+    let Some(wrapper) = find("semantic_model") else {
         return false;
     };
+    let holds_a_model = matches!(wrapper.value.kind, NodeKind::Seq(_) | NodeKind::Map { .. });
+    if !holds_a_model || find("datasets").is_some() {
+        return false;
+    }
     let message = "the model must not be inside `semantic_model`";
     let error = Diagnostic::error(Code::UnknownKey, wrapper.key.span, message);
     let path = ModelPath::default().key("semantic_model");
-    sink.push(error.at(&path).hint(wrapper_hint()));
+    sink.push_fatal(error.at(&path).hint(wrapper_hint()));
     true
 }
 
@@ -732,6 +736,22 @@ mod tests {
         assert_eq!(error.span.unwrap().start.line, 2);
         assert_eq!(error.path.as_ref().unwrap().to_string(), "semantic_model");
         assert!(error.hint.as_ref().unwrap().contains("#migrating-earlier"));
+
+        // Not a wrapper, so the rest of the document is checked as usual.
+        let found = diagnostics("version: 0.3.0.dev0\nsemantic_model: shop\nmetrics: 1\n");
+        assert!(
+            found.iter().any(|d| d.code == Code::WrongType),
+            "{found:#?}"
+        );
+
+        // The error that stops the loader is shown even if the report is full.
+        let options = LoadOptions::with_limits(
+            LoadLimits::default().with_max_errors(std::num::NonZeroUsize::MIN),
+        );
+        let text = "version: 0.3.0.dev0\nsemantic_model: [{name: a, name: b}]\n";
+        let error = load_str_with("test.yaml", text, Format::Yaml, &options).unwrap_err();
+        let codes: Vec<_> = error.report.diagnostics.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&Code::UnknownKey), "{codes:?}");
     }
 
     #[test]
