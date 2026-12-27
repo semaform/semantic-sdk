@@ -1,0 +1,28 @@
+# macOS and local agent files
+.DS_Store
+.ds_store
+CLAUDE.md
+AGENTS.md
+agents.md
+/docs/.superpowers/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Rust build output and local Cargo overrides
+target/
+/.cargo/config.toml
+**/*.rs.bk
+
+# Profiling, coverage and benchmark output
+*.profraw
+*.profdata
+/coverage/
+/lcov.info
+/flamegraph.svg
+/perf.data
+/perf.data.old
+# roborev snapshots
+/.roborev/
