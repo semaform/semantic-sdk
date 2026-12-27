@@ -1,5 +1,6 @@
 [package]
 name = "semaform-model"
+description = "Loads and checks Apache Ossie semantic models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

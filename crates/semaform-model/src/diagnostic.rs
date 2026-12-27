@@ -425,6 +425,16 @@ mod tests {
     }
 
     #[test]
+    fn every_code_is_in_the_crate_documentation() {
+        let docs = include_str!("lib.rs");
+        let rows = docs.matches("\n//! | OSS").count();
+        assert_eq!(rows, Code::ALL.len());
+        for code in Code::ALL {
+            assert!(docs.contains(&format!("\n//! | {code} | ")), "{code}");
+        }
+    }
+
+    #[test]
     fn paths_display_like_accessors() {
         let path = ModelPath::default()
             .key("datasets")
