@@ -205,6 +205,7 @@ impl Decoder<'_> {
             named: named(name.as_ref(), &fields, "name"),
             fields: Names::default(),
             metrics: Vec::new(),
+            metrics_first: fields.is_before("metrics", "fields"),
             primary_key: None,
             unique_keys: Vec::new(),
             keys_complete: fields.is_complete("primary_key") && fields.is_complete("unique_keys"),

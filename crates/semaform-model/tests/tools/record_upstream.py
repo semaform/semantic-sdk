@@ -8,6 +8,7 @@ The first needs PyYAML. The second also needs what the upstream validator needs,
 a checkout of the pinned commit. CI does not run this; it uses the recorded files.
 """
 
+import hashlib
 import json
 import platform
 import subprocess
@@ -50,6 +51,12 @@ STAGES = {
 }
 
 
+def is_case(path: Path) -> bool:
+    if path.name == "upstream.json" or path.name.endswith(".expect.json"):
+        return False
+    return path.suffix in (".yaml", ".json")
+
+
 def verdicts(checkout: Path) -> None:
     git = ["git", "-C", str(checkout)]
     head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
@@ -62,7 +69,7 @@ def verdicts(checkout: Path) -> None:
     schema = json.loads((checkout / "core-spec" / "ossie-schema.json").read_text(encoding="utf-8"))
 
     def judge(path: Path) -> dict[str, str]:
-        found = dict.fromkeys(STAGES, "not_run")
+        found = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), **dict.fromkeys(STAGES, "not_run")}
         data = None
         for stage, names in STAGES.items():
             functions = [getattr(validate, name) for name in names]
@@ -82,7 +89,7 @@ def verdicts(checkout: Path) -> None:
                 break
         return found
 
-    cases = sorted(p for p in CASES.iterdir() if p.name != "upstream.json" and not p.name.endswith(".expect.json"))
+    cases = sorted(p for p in CASES.iterdir() if is_case(p))
     recorded = {
         "recorded_with": {
             "commit": COMMIT,

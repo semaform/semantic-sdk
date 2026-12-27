@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use semaform_model::{Code, Diagnostic, Report, load_path};
+use semaform_model::{Code, Diagnostic, Report, SPEC_COMMIT, load_path};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// Codes a document alone cannot cause, or only a huge one can. Unit tests cover
 /// these.
@@ -34,16 +35,25 @@ fn read_json(path: &Path) -> Value {
 fn cases() -> Vec<Case> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
     let recorded = read_json(&folder.join("upstream.json"));
+    assert_eq!(recorded["recorded_with"]["commit"], SPEC_COMMIT);
     let mut cases = Vec::new();
     for entry in fs::read_dir(&folder).expect("the cases") {
         let path = entry.expect("an entry").path();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-        if name == "upstream.json" || name.ends_with(".expect.json") {
+        let is_model = name.ends_with(".yaml") || name.ends_with(".json");
+        if !is_model || name == "upstream.json" || name.ends_with(".expect.json") {
             continue;
         }
-        let verdicts = &recorded["cases"][&name];
-        let upstream = serde_json::from_value(verdicts.clone())
-            .unwrap_or_else(|_| panic!("{name} is not in upstream.json; record it again"));
+        let mut upstream: BTreeMap<String, String> =
+            serde_json::from_value(recorded["cases"][&name].clone())
+                .unwrap_or_else(|_| panic!("{name} is not in upstream.json; record it again"));
+        let digest = Sha256::digest(fs::read(&path).expect("the case"));
+        let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(
+            upstream.remove("sha256").as_ref(),
+            Some(&digest),
+            "{name} has changed; record upstream.json again"
+        );
         cases.push(Case {
             expected: read_json(&path.with_extension("expect.json")),
             name,

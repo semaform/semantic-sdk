@@ -94,9 +94,13 @@ struct Dataset {
 
 impl Dataset {
     fn check(dataset: &OutlineDataset, sink: &mut Sink) -> Self {
-        let members = dataset.fields.items.iter().chain(&dataset.metrics);
-        let mut members: Vec<_> = members.collect();
-        members.sort_by_key(|member| member.name.span.start.offset);
+        // In the order written. Spans do not show it, because an aliased name has the
+        // position of its anchor.
+        let (mut first, mut second) = (&dataset.fields.items, &dataset.metrics);
+        if dataset.metrics_first {
+            (first, second) = (second, first);
+        }
+        let members = first.iter().chain(second);
         report_repeats(members, Code::DuplicateMember, "a field or metric", sink);
 
         let names = dataset.fields.items.iter();
@@ -188,7 +192,9 @@ struct KeyIndex {
 }
 
 impl KeyIndex {
-    fn new(keys: Vec<FieldSet>) -> Self {
+    fn new(mut keys: Vec<FieldSet>) -> Self {
+        // A fixed order spends the same number of comparisons on every load.
+        keys.sort_unstable();
         let mut uses: HashMap<String, usize> = HashMap::new();
         for field in keys.iter().flatten() {
             *uses.entry(field.clone()).or_default() += 1;
@@ -310,6 +316,7 @@ impl<'o> Relationships<'o> {
 
 #[cfg(test)]
 mod tests {
+    use super::{FieldSet, KeyIndex};
     use crate::diagnostic::{Code, Diagnostic, Severity};
     use crate::loader::load_str;
     use crate::reader::Format;
@@ -524,6 +531,46 @@ datasets:
             "datasets[1].fields[0].name",
         );
         assert_eq!(&text[error.related[0].span.start.offset..][..6], "REGION");
+    }
+
+    #[test]
+    fn a_shared_member_is_repeated_where_it_is_used_last() {
+        let extra = "    metrics: [&m {name: x, expression: {sql: a}}]\n    fields: [*m]\n";
+        let text = format!(
+            "version: 0.3.0.dev0\nname: shop\ndatasets:\n  - name: orders\n    source: a\n{extra}"
+        );
+        expect(
+            &text,
+            Code::DuplicateMember,
+            "x",
+            "datasets[0].fields[0].name",
+        );
+    }
+
+    #[test]
+    fn coverage_does_not_depend_on_the_order_of_keys() {
+        let set = |names: [&str; 2]| names.map(str::to_owned).into_iter().collect::<FieldSet>();
+        let pairs = [
+            ["a", "b"],
+            ["a", "c"],
+            ["b", "c"],
+            ["a", "d"],
+            ["b", "d"],
+            ["c", "d"],
+        ];
+        let keys: Vec<_> = pairs.map(set).to_vec();
+        let backwards = keys.iter().rev().cloned().collect();
+        let (one, other) = (KeyIndex::new(keys.clone()), KeyIndex::new(backwards));
+        for budget in 0..4 {
+            for columns in &keys {
+                let (mut left, mut also_left) = (budget, budget);
+                assert_eq!(
+                    one.is_covered_by(columns, &mut left),
+                    other.is_covered_by(columns, &mut also_left)
+                );
+                assert_eq!(left, also_left);
+            }
+        }
     }
 
     #[test]

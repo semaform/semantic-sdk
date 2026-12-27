@@ -55,6 +55,12 @@ impl<'n> Fields<'n> {
         })
     }
 
+    /// Whether one of two keys is written first. False if both are absent.
+    pub(super) fn is_before(&self, key: &str, other: &str) -> bool {
+        let mut keys = self.entries.iter().map(|entry| &*entry.key.value);
+        keys.find(|found| *found == key || *found == other) == Some(key)
+    }
+
     /// Whether a key that `get` does not find was really left out.
     pub(super) fn is_complete(&self, key: &str) -> bool {
         !self.incomplete && !self.misspelled.contains(key)

@@ -27,288 +27,336 @@
   },
   "cases": {
     "aliases.yaml": {
+      "sha256": "ae29710235cb8b5e2bf576ea80d93c474b2278f1ce02e1cefdbc1418b893f897",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "ambiguous_data.yaml": {
+      "sha256": "774eb3256d8f8e6cb657521ac8e650328ad9937e8573feb715d8c6b6d2e581a3",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "ambiguous_description.yaml": {
+      "sha256": "c067629bad13db86db5590865441fe146b3e4fc4fb08c31de4bf0f47a0c17cd3",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "ambiguous_name.yaml": {
+      "sha256": "d9e73e41271c8e9f583d2914382d78b25704d20b61aa96774fec7f022339e9bf",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "bom_and_crlf.yaml": {
+      "sha256": "5f3629e8f624a016a332051f6d4c2b460b4e9a388c9ca75b3f73be130a262e3d",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "column_counts_differ.yaml": {
+      "sha256": "09ba98a96ec3490c92eee209e5c09d8162a9458a56ce6112d562188a2b999aab",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "custom_tag.yaml": {
+      "sha256": "e5f6242f13800c98d6efe760be5a712d032797e07d84135b7e456ed640f37583",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "duplicate_dataset_by_alias.yaml": {
+      "sha256": "55927a0efff983b32cd46da0d683f0756316552fd63f9f941599c755a3877ee0",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "duplicate_datasets.yaml": {
+      "sha256": "c6c60654b4094fa59cde42327574e3fd2646d3be3585722b80708c1160816ea2",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "duplicate_datasets_by_case.yaml": {
+      "sha256": "f99a91bfd7ccef1a7c5962917a18a7d12190702749df6bddcb990555ce37d726",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "duplicate_key.yaml": {
+      "sha256": "7bc1bd5013fbdfd6a5b49699b52e2e83eaada0c7db8354e2ace69ef4015c9cd1",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "duplicate_key_json.json": {
+      "sha256": "d35f9961219fd31c12fd974a585396562713f8b4330bb9342ee3b4a3adf9bd9e",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "duplicate_metrics.yaml": {
+      "sha256": "e1d48d3c8da18e8bcf592f18da78ed21ddb7bfa9bc007c44b8e3991680701bee",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "empty_expression.yaml": {
+      "sha256": "da44a6d29b829f4a94c249b4e65d4b9d0fcbce19609dec87271f75f22549c2e7",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "empty_values.yaml": {
+      "sha256": "1d4e5f16cf60252359801cb0ab140cd4d84a2f6c0b1957b31d01bc5df1e74af8",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "escaped_emoji.json": {
+      "sha256": "baf5fa1bb13309f6479270439cc0b100a50760ab56b877ac59043014b5802df1",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "every_scalar_style.yaml": {
+      "sha256": "e68bef8b74f815dc3de59637d3fffc4020f098982f5d3090ee5aec01dd65cd70",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "field_and_metric_share_a_name.yaml": {
+      "sha256": "6052b97937badb0a80a2c9633c4acd4e589e3b382d495cefc234d2140e1463bc",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "folded_references.yaml": {
+      "sha256": "e4dc6ca504f566f413d41a00c3a752b53a0894e9927c965dba7210891ec0868c",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "half_a_surrogate_pair.json": {
+      "sha256": "c5982940521a0f4c723e59adf225c81857351fa9aa4fab8c0104f3158b37c525",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "integer_too_long.yaml": {
+      "sha256": "351c0b645beaaffd3a2de76b1ffe86099c3aec8b00f4b7b509fe0f976213ee71",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "key_is_not_a_string.yaml": {
+      "sha256": "41bc0c4ffeee46517282fc9239f3b37672adf74c5034d4443ffcecbd810209aa",
       "syntax": "valid",
       "schema": "valid",
       "values": "invalid",
       "structure": "not_run"
     },
     "key_names_no_field.yaml": {
+      "sha256": "987bc7cdc8e7b4cd8316577c73331197901277ce5fd18aa435e57604bc31b8d7",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "key_repeats_a_field.yaml": {
+      "sha256": "ef1196473b25b6a5718c6699d6386f4ad13f6700cc0f66c28ee14f210bdea9ad",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "key_repeats_a_field_by_case.yaml": {
+      "sha256": "d819b8ef63860239c20ae0f63b0367d73e9ff4785fa5812d673e5a7f166e1e27",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "many_mistakes.yaml": {
+      "sha256": "882604ade945ab8371d7fbe1371f74d3ae472153ef30f01f8feab715bea4fe69",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "merge_key.yaml": {
+      "sha256": "f581f0286f54eb73ed425d870ab37c9450b434ad7f23d9b2ab8fb76e4fab8e34",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "missing_expression.yaml": {
+      "sha256": "a389c8249197737ac60066a85287d4fd9af987efdf78d1b852ea27008e8aefd5",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "no_document.yaml": {
+      "sha256": "81661c2d549ab252e266fcaad53350640c58a6d4d17dad54268e3cfc1166b6b3",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "no_version.yaml": {
+      "sha256": "6c5db696d49b2a9102cbad361da7951b679c8909475277c6d637a25313a309fd",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "not_a_number.yaml": {
+      "sha256": "6ae9f656bd02a669997a5e65f7f6040b77c2fb4b8066285a27dc6a787d047928",
       "syntax": "valid",
       "schema": "valid",
       "values": "invalid",
       "structure": "not_run"
     },
     "null_description.yaml": {
+      "sha256": "e5265a8b01e2a62d01cdad20badb3b59900d819ebe0f56d72389406c0cb917e6",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "number_overflow.json": {
+      "sha256": "fa5e73a35d6e09cd76c40eaeb8ec0c04002056c868f2ace6cce70a6f8e5c768d",
       "syntax": "valid",
       "schema": "valid",
       "values": "invalid",
       "structure": "not_run"
     },
     "old_version.yaml": {
+      "sha256": "52c3f886c2375078be4140ef04cec18aece8c452854fb697b557cf737ba3439a",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "query_source.yaml": {
+      "sha256": "59c5752c19d97e6d43afe4d87f376f0aad0ac145193ddf3c6e6fbec56d6200e9",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "recursive_alias.yaml": {
+      "sha256": "7ffe3f6765a83f352876765f9557ee3d9377d3d741c47991e3d522d98dcfb491",
       "syntax": "valid",
       "schema": "valid",
       "values": "invalid",
       "structure": "not_run"
     },
     "redundant_unique_key.yaml": {
+      "sha256": "abcfeefbf439d98d99a46e89d7b52ae7e260f4f18f789e6c827c7076e579013c",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "syntax_json.json": {
+      "sha256": "bd27d50bf81f73e3cae4fb645fd86ae4dee61f95d84fa455eec55cd60e34e5ea",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "syntax_yaml.yaml": {
+      "sha256": "4cea93c308f2eb06ceeaaa51b484bfba5ae6ecb92906c996e262379cf4592666",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "tag_does_not_fit.yaml": {
+      "sha256": "bc40cb5ec155cbf68a5df598f7e3d754e4f8bbbe27278775ace0317cebd1af6f",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "two_documents.yaml": {
+      "sha256": "c609c3d810bbd6b7bc6af98f3ceb61b70d3318a6db34641d675b5041748a6cd8",
       "syntax": "invalid",
       "schema": "not_run",
       "values": "not_run",
       "structure": "not_run"
     },
     "uncovered_key.yaml": {
+      "sha256": "847aaa2c55ef8abba697e9f51bce3f93f88dd02095b1b04e0f2034d26c034e3e",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "valid"
     },
     "unknown_column.yaml": {
+      "sha256": "72066a8f9ae08d173d28687cd52c259ca03ce0f46c32313a8e28564c2f4f2e32",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "unknown_dataset.yaml": {
+      "sha256": "4f126304f87a44733a229d8a39b82dd4d335638802b1d90d1062bfe2568c3e05",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",
       "structure": "invalid"
     },
     "unknown_datatype.yaml": {
+      "sha256": "9d3399fc7913de7ed045f172d5c744be1658b36788abc79f8f9ff1671568b74f",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "unknown_keys.yaml": {
+      "sha256": "d91a6a9120d71c4d18e0b4e01c09e7945a458aec8be1814d47fc8321f54acd0f",
       "syntax": "valid",
       "schema": "invalid",
       "values": "not_run",
       "structure": "not_run"
     },
     "unquoted_date.yaml": {
+      "sha256": "127466975364b61f2d4b16ee4c212157569b24b25312857e446c73a12e173f7d",
       "syntax": "valid",
       "schema": "valid",
       "values": "invalid",
       "structure": "not_run"
     },
     "unquoted_date_in_ai_context.yaml": {
+      "sha256": "d98ee73b00fd98dcd82d14509b45d5d97958db0b4d563a0927ed566df2e48b7c",
       "syntax": "valid",
       "schema": "valid",
       "values": "valid",

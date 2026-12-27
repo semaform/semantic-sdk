@@ -41,6 +41,8 @@ pub(crate) struct OutlineDataset {
     pub(crate) named: Option<Named>,
     pub(crate) fields: Names<Named>,
     pub(crate) metrics: Vec<Named>,
+    /// Whether `metrics` is written before `fields`.
+    pub(crate) metrics_first: bool,
     pub(crate) primary_key: Option<OutlineKey>,
     pub(crate) unique_keys: Vec<OutlineKey>,
     /// False if a key could not be read at all.

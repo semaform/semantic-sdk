@@ -20,7 +20,11 @@ fn load(name: &str) -> SemanticModel {
 fn every_example_loads() {
     let mut count = 0;
     for entry in fs::read_dir(folder()).expect("the examples") {
-        load(entry.expect("an entry").file_name().to_str().unwrap());
+        let name = entry.expect("an entry").file_name().into_string().unwrap();
+        if !name.ends_with(".yaml") && !name.ends_with(".json") {
+            continue;
+        }
+        load(&name);
         count += 1;
     }
     assert_eq!(count, 8);
