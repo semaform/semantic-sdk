@@ -5,9 +5,8 @@
 //! counts the tokens first.
 
 use super::Read;
-use super::tree::{Budget, too_deep};
+use super::tree::Budget;
 use super::yaml::separation;
-use crate::limits::LoadLimits;
 use crate::span::LineIndex;
 
 /// How many tokens of each kind a flow collection has. In a valid document no count
@@ -47,7 +46,7 @@ impl Lookahead {
         text: &str,
         offset: usize,
         index: &LineIndex<'_>,
-        limits: &LoadLimits,
+        budget: &Budget,
     ) -> Read<()> {
         if offset < self.seen {
             return Ok(());
@@ -61,51 +60,62 @@ impl Lookahead {
             match (bytes.next(), bytes.next()) {
                 (Some(b'-' | b'?' | b':'), None | Some(b' ' | b'\t' | b'\r' | b'\n')) => at += 1,
                 (Some(b'&' | b'!'), _) => at += property_length(rest),
+                _ if rest.starts_with('\u{feff}') => at += '\u{feff}'.len_utf8(),
                 _ => break,
             }
         }
         self.seen = at + 1;
         let rest = text.get(at..).unwrap_or_default();
         if rest.starts_with(['[', '{']) {
-            check_flow(rest, at, index, limits)?;
+            check_flow(rest, at, index, budget)?;
         }
         Ok(())
     }
 }
 
-fn check_flow(text: &str, start: usize, index: &LineIndex<'_>, limits: &LoadLimits) -> Read<()> {
+fn check_flow(text: &str, start: usize, index: &LineIndex<'_>, budget: &Budget) -> Read<()> {
     let mut tokens = Tokens::default();
     let mut depth = 0_usize;
     let mut at = 0;
     let mut after_value_indicator = false;
+    let mut after_quoted = false;
+    let mut after_bracket = false;
     loop {
-        at += separation(text.get(at..).unwrap_or_default());
+        let gap = separation(text.get(at..).unwrap_or_default());
+        let between = text.get(at..at + gap).unwrap_or_default();
+        // After these, a colon can touch the value that follows it. After a bracket it
+        // has to be on the same line.
+        let colon_can_touch = after_quoted || (after_bracket && !between.contains(['\n', '\r']));
+        at += gap;
         let rest = text.get(at..).unwrap_or_default();
         let mut bytes = rest.bytes();
         let Some(first) = bytes.next() else {
             return Ok(());
         };
-        let begins_word = bytes.next().is_none_or(ends_word);
+        let next = bytes.next();
+        let before_space = next.is_none_or(is_space);
         let value_is_empty = after_value_indicator && matches!(first, b',' | b']' | b'}');
         tokens.nodes += u64::from(value_is_empty);
         after_value_indicator = false;
+        after_quoted = matches!(first, b'"' | b'\'');
+        after_bracket = matches!(first, b']' | b'}');
         let mut length = 1;
         match first {
             b'[' | b'{' => {
                 depth += 1;
                 tokens.nodes += 1;
-                if depth > limits.max_depth() {
+                if depth > budget.max_depth() {
                     let offset = start + at;
-                    return Err(too_deep(index.span(offset, offset + 1), limits).into());
+                    return Err(budget.too_deep(index.span(offset, offset + 1)).into());
                 }
             }
             b']' | b'}' => depth -= 1,
             b',' => tokens.commas += 1,
-            b':' => {
+            b':' if colon_can_touch || next.is_none_or(ends_word) => {
                 tokens.values += 1;
                 after_value_indicator = true;
             }
-            b'?' if begins_word => tokens.keys += 1,
+            b'?' if before_space => tokens.keys += 1,
             b'&' => {
                 tokens.anchors += 1;
                 length = property_length(rest);
@@ -124,9 +134,9 @@ fn check_flow(text: &str, start: usize, index: &LineIndex<'_>, limits: &LoadLimi
                 };
             }
         }
-        if tokens.largest() > limits.max_nodes() {
+        if tokens.largest() > budget.nodes_left() {
             let span = index.span(start + at, start + at + length);
-            return Err(Budget::too_many_nodes(span, limits).into());
+            return Err(budget.too_many_nodes(span).into());
         }
         at += length;
         if depth == 0 {
@@ -135,11 +145,12 @@ fn check_flow(text: &str, start: usize, index: &LineIndex<'_>, limits: &LoadLimi
     }
 }
 
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
+}
+
 fn ends_word(byte: u8) -> bool {
-    matches!(
-        byte,
-        b' ' | b'\t' | b'\r' | b'\n' | b',' | b'[' | b']' | b'{' | b'}'
-    )
+    is_space(byte) || matches!(byte, b',' | b'[' | b']' | b'{' | b'}')
 }
 
 /// The length of the anchor, alias or tag that `text` starts with.
@@ -184,7 +195,7 @@ fn plain_length(text: &str) -> usize {
         if ends && offset > 0 {
             return offset;
         }
-        after_space = matches!(byte, b' ' | b'\t' | b'\r' | b'\n');
+        after_space = is_space(byte);
     }
     text.len()
 }

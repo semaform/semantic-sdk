@@ -709,6 +709,15 @@ mod tests {
         let models = [
             (
                 Code::DuplicateKey,
+                format!(
+                    "datasets:\n{}{}datasets:\n{}{to_p}",
+                    dataset("o", &a),
+                    dataset("p", &a),
+                    dataset("p", &b)
+                ),
+            ),
+            (
+                Code::DuplicateKey,
                 format!("{o}    primary_key: [b]\n    fields: [{a}]\n    fields: [{b}]\n"),
             ),
             (

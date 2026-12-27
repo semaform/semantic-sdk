@@ -208,8 +208,20 @@ impl Budget {
         }
     }
 
-    pub(crate) fn too_many_nodes(span: Span, limits: &LoadLimits) -> Diagnostic {
-        let message = format!("more than {} values and keys", limits.max_nodes());
+    pub(crate) fn max_depth(&self) -> usize {
+        self.limits.max_depth()
+    }
+
+    pub(crate) fn nodes_left(&self) -> u64 {
+        self.limits.max_nodes().saturating_sub(self.nodes)
+    }
+
+    pub(crate) fn too_deep(&self, span: Span) -> Diagnostic {
+        too_deep(span, &self.limits)
+    }
+
+    pub(crate) fn too_many_nodes(&self, span: Span) -> Diagnostic {
+        let message = format!("more than {} values and keys", self.limits.max_nodes());
         Diagnostic::error(Code::TooManyNodes, span, message)
     }
 
@@ -225,7 +237,7 @@ impl Budget {
         let max_nodes = self.limits.max_nodes();
         match self.nodes.checked_add(weight.nodes) {
             Some(nodes) if nodes <= max_nodes => self.nodes = nodes,
-            _ => return Err(Self::too_many_nodes(span, &self.limits).into()),
+            _ => return Err(self.too_many_nodes(span).into()),
         }
         let max_bytes = self.limits.max_scalar_bytes();
         match self.bytes.checked_add(weight.bytes) {

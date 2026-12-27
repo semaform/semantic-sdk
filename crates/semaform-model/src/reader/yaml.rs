@@ -69,7 +69,7 @@ pub(super) fn read(
         }
         builder.event(event, start, end)?;
         if !builder.open.iter().any(|open| open.flow) {
-            lookahead.check(text, end, index, limits)?;
+            lookahead.check(text, end, index, &builder.budget)?;
         }
     }
     builder.root.ok_or_else(|| {
@@ -755,6 +755,11 @@ mod tests {
             ("- # [\n  - {", ", "),
             ("[", ": "),
             ("- a\n- [", "&a "),
+            ("\u{feff}[", "a, "),
+            ("a\n...\n[", "a, "),
+            ("[:#x, ", "a, "),
+            ("[[a]\n:#x, ", "a, "),
+            ("[?, ", "a, "),
         ];
         for (start, item) in collections {
             let text = format!("{start}{}}}]", item.repeat(100));
@@ -762,6 +767,15 @@ mod tests {
         }
         let text = format!("{}{}}}", "[".repeat(200), "a,".repeat(100));
         assert_eq!(fatal(&text, &LoadLimits::default()).0, Code::TooDeep);
+        let limits_position = |text, nodes| fatal(text, &limits.with_max_nodes(nodes));
+        assert_eq!(
+            limits_position("a: [x, y, z]", 3),
+            (Code::TooManyNodes, 1, 5)
+        );
+        assert_eq!(
+            limits_position("a: [x, y, z]", 4),
+            (Code::TooManyNodes, 1, 8)
+        );
         // Scalars can hold any number of indicators.
         let commas = ",[{:;".repeat(100);
         for text in [
@@ -794,6 +808,11 @@ mod tests {
             "a # it's, [\n",
             "-a",
             "?b",
+            ":::x",
+            ":#x",
+            ":x: y",
+            "?",
+            "-",
         ])
         .prop_map(|leaf| {
             if leaf == "x,y" {

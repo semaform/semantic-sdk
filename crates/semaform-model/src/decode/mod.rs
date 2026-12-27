@@ -186,6 +186,12 @@ impl Decoder<'_> {
             relationships.extend(relationship);
             outline.relationships.extend(declared);
         }
+        if fields.is_repeated("datasets") {
+            // It is unclear which datasets these mean.
+            for relationship in &mut outline.relationships {
+                (relationship.from, relationship.to) = (None, None);
+            }
+        }
         let metrics = self.metrics(&fields, &mut outline.metrics);
         let nonportable_extensions = self.extensions(&fields);
         Some(SemanticModel {
