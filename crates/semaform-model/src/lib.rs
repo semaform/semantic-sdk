@@ -1,8 +1,9 @@
 //! Loads Apache Ossie semantic models.
 //!
 //! [`load_path`] and [`load_str`] read a YAML or JSON document into a typed
-//! [`SemanticModel`]. They either return a complete model, possibly with warnings, or
-//! every error they found, each with its position in the file.
+//! [`SemanticModel`]. They return either a complete model, possibly with warnings, or a
+//! [`Report`] of the errors, with positions wherever an error has one. Past a limit,
+//! further errors are only counted, in [`Report::omitted_errors`].
 //!
 //! ```
 //! use semaform_model::{Format, load_str};

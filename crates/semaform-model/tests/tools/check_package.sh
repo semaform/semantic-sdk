@@ -4,15 +4,14 @@
 set -eu
 
 cd "$(dirname "$0")/../../../.."
-cargo package -p semaform-model --locked "$@"
+folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
+# A new folder, so that an older archive cannot be tested by mistake.
+CARGO_TARGET_DIR="$folder/package" cargo package -p semaform-model --locked "$@"
 
 version=$(cargo pkgid -p semaform-model | sed 's/.*[#@]//')
 name="semaform-model-$version"
-target=$(cargo metadata --format-version 1 --no-deps --locked |
-    sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
-folder=$(mktemp -d)
-trap 'rm -rf "$folder"' EXIT
-tar -xzf "$target/package/$name.crate" -C "$folder"
+tar -xzf "$folder/package/package/$name.crate" -C "$folder"
 cd "$folder/$name"
 
 fixtures=tests/fixtures/ossie-f04ba81

@@ -100,36 +100,40 @@ fn apply(text: &str, edits: &[Edit]) -> String {
     chars.into_iter().collect()
 }
 
-fn check_span(text: &str, span: Span) {
-    assert!(span.start.offset <= span.end.offset, "{span:?}");
-    let slice = text.get(span.start.offset..span.end.offset);
-    assert!(slice.is_some(), "{span:?} is not a range of the text");
-    for position in [span.start, span.end] {
-        // A lone carriage return ends a line too.
-        let before = &text[..position.offset];
-        let before = before.strip_prefix('\u{feff}').unwrap_or(before);
-        let ends_in_break = before.ends_with('\r') && text[position.offset..].starts_with('\n');
-        let before = before.replace("\r\n", "\n");
-        let before = match before.strip_suffix('\r') {
-            Some(rest) if ends_in_break => format!("{rest} "),
-            _ => before.replace('\r', "\n"),
-        };
-        let line = before.matches('\n').count() + 1;
-        let column = before
-            .rsplit('\n')
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .count()
-            + 1;
-        assert_eq!(
-            (position.line as usize, position.column as usize),
-            (line, column)
-        );
+/// A document with the line and column of every character boundary.
+struct Document {
+    positions: Vec<Option<(u32, u32)>>,
+}
+
+impl Document {
+    fn new(text: &str) -> Self {
+        let mut positions = vec![None; text.len() + 1];
+        let (mut line, mut column) = (1, 1);
+        let mut chars = text.char_indices().peekable();
+        while let Some((offset, c)) = chars.next() {
+            positions[offset] = Some((line, column));
+            let next = chars.peek().map(|(_, next)| *next);
+            if c == '\n' || (c == '\r' && next != Some('\n')) {
+                (line, column) = (line + 1, 1);
+            } else if offset > 0 || c != '\u{feff}' {
+                column += 1;
+            }
+        }
+        positions[text.len()] = Some((line, column));
+        Self { positions }
     }
 }
 
-fn check_report(text: &str, report: &Report) {
+fn check_span(document: &Document, span: Span) {
+    assert!(span.start.offset <= span.end.offset, "{span:?}");
+    for position in [span.start, span.end] {
+        let expected = document.positions.get(position.offset).copied().flatten();
+        let expected = expected.unwrap_or_else(|| panic!("{span:?} is not in the text"));
+        assert_eq!((position.line, position.column), expected);
+    }
+}
+
+fn check_report(text: &Document, report: &Report) {
     for diagnostic in &report.diagnostics {
         check_span(text, diagnostic.span.expect("a span"));
         for related in &diagnostic.related {
@@ -139,18 +143,19 @@ fn check_report(text: &str, report: &Report) {
 }
 
 fn check(text: &str) {
+    let document = &Document::new(text);
     for format in [Format::Yaml, Format::Json] {
         let load = || load_str("test", text, format);
         match (load(), load()) {
             (Ok(first), Ok(second)) => {
                 assert_eq!(first.report, second.report);
-                check_report(text, &first.report);
-                check_model(text, &first.model);
+                check_report(document, &first.report);
+                check_model(document, &first.model);
             }
             (Err(first), Err(second)) => {
                 assert_eq!(first.report, second.report);
                 assert!(!first.report.diagnostics.is_empty());
-                check_report(text, &first.report);
+                check_report(document, &first.report);
                 assert!(!first.to_string().is_empty());
             }
             _ => panic!("loading twice gave different results"),
@@ -158,7 +163,7 @@ fn check(text: &str) {
     }
 }
 
-fn check_model(text: &str, model: &SemanticModel) {
+fn check_model(text: &Document, model: &SemanticModel) {
     check_span(text, model.name().span);
     for dataset in model.datasets() {
         check_span(text, dataset.span());
@@ -175,7 +180,7 @@ fn check_model(text: &str, model: &SemanticModel) {
     }
 }
 
-fn check_expression(text: &str, expression: &Expression) {
+fn check_expression(text: &Document, expression: &Expression) {
     let dialects = expression.nonportable_dialects().iter();
     let dialects = dialects.map(|dialect| dialect.expression());
     for expression in expression.sql().into_iter().chain(dialects) {
@@ -183,7 +188,7 @@ fn check_expression(text: &str, expression: &Expression) {
     }
 }
 
-fn check_expression_text(text: &str, expression: &ExpressionText) {
+fn check_expression_text(text: &Document, expression: &ExpressionText) {
     check_span(text, expression.span());
     let decoded = expression.as_str();
     for (start, c) in decoded.char_indices() {
