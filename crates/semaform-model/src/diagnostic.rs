@@ -96,7 +96,8 @@ codes! {
     ColumnCountMismatch = "OSS046",
     /// Two unique keys name the same fields.
     RedundantUniqueKey = "OSS047",
-    /// A relationship's "one" side covers no declared key.
+    /// A relationship's "one" side covers no declared key. Not reported for the rest
+    /// of a document that needs over a million comparisons to find out.
     UncoveredKey = "OSS048",
 }
 

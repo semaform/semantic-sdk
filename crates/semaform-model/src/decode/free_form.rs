@@ -144,6 +144,7 @@ mod tests {
     use crate::loader::{load_str, load_str_with};
     use crate::model::{AiContext, Extension, Object, SemanticModel, ValueKind};
     use crate::reader::Format;
+    use crate::span::Spanned;
 
     fn document(rest: &str) -> String {
         format!("version: 0.3.0.dev0\nname: shop\ndatasets:\n  - {{name: a, source: b}}\n{rest}\n")
@@ -296,16 +297,19 @@ mod tests {
         let (model, _) = load(&document("ai_context: hello"));
         assert!(matches!(model.ai_context(), Some(AiContext::Text(text)) if text.value == "hello"));
         let (model, report) = load(&document(
-            "ai_context:\n  synonyms: [a, b]\n  tone: {formal: yes}\n  instructions: ''\n  \
-             examples: []",
+            "ai_context:\n  synonyms: [b, a]\n  tone: {formal: yes}\n  instructions: ''\n  \
+             examples: [y, x]",
         ));
         assert_eq!(report.diagnostics.len(), 1);
         let Some(AiContext::Structured(context)) = model.ai_context() else {
             panic!("expected structured context");
         };
         assert_eq!(context.instructions().unwrap().value, "");
-        assert_eq!(context.synonyms().len(), 2);
-        assert_eq!(context.examples().len(), 0);
+        let values = |list: &[Spanned<String>]| -> Vec<String> {
+            list.iter().map(|item| item.value.clone()).collect()
+        };
+        assert_eq!(values(context.synonyms()), ["b", "a"]);
+        assert_eq!(values(context.examples()), ["y", "x"]);
         assert_eq!(context.extra().iter().count(), 1);
         assert!(context.contains_ambiguity());
 

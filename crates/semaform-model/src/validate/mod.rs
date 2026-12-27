@@ -5,6 +5,7 @@
 
 pub(crate) mod outline;
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::decode::repeated_field;
@@ -13,8 +14,8 @@ use crate::model::Cardinality;
 use crate::names::{collision_key, reference_key};
 use outline::{Named, Outline, OutlineDataset, OutlineKey, OutlineRelationship};
 
-/// Most keys compared with relationship columns. Past this, the remaining
-/// relationships get no warning about uncovered keys.
+/// Most keys compared with relationship columns. Ordinary models need a few per
+/// relationship. Past this, uncovered keys are no longer reported.
 const MAX_KEY_COMPARISONS: usize = 1_000_000;
 
 /// Folded field names, sorted.
@@ -63,19 +64,23 @@ fn report_repeats<'o>(
 ) {
     let mut seen = HashMap::new();
     for Named { name, path } in names {
-        let first = *seen.entry(collision_key(&name.value)).or_insert(name.span);
-        if first != name.span {
-            let message = format!(
-                "{what} named `{}` is already declared",
-                excerpt(&name.value)
-            );
-            sink.push(
-                Diagnostic::error(code, name.span, message)
-                    .at(path)
-                    .related(first, "first declared here")
-                    .hint("names must differ by more than case and quotes"),
-            );
-        }
+        let first = match seen.entry(collision_key(&name.value)) {
+            Entry::Vacant(entry) => {
+                entry.insert(name.span);
+                continue;
+            }
+            Entry::Occupied(entry) => *entry.get(),
+        };
+        let message = format!(
+            "{what} named `{}` is already declared",
+            excerpt(&name.value)
+        );
+        sink.push(
+            Diagnostic::error(code, name.span, message)
+                .at(path)
+                .related(first, "first declared here")
+                .hint("names must differ by more than case and quotes"),
+        );
     }
 }
 
@@ -83,13 +88,15 @@ fn report_repeats<'o>(
 struct Dataset {
     fields: FieldSet,
     fields_complete: bool,
-    /// The dataset's keys, or `None` if one of them is in doubt.
-    keys: Option<Vec<FieldSet>>,
+    /// `None` if one of the dataset's keys is in doubt.
+    keys: Option<KeyIndex>,
 }
 
 impl Dataset {
     fn check(dataset: &OutlineDataset, sink: &mut Sink) -> Self {
         let members = dataset.fields.items.iter().chain(&dataset.metrics);
+        let mut members: Vec<_> = members.collect();
+        members.sort_by_key(|member| member.name.span.start.offset);
         report_repeats(members, Code::DuplicateMember, "a field or metric", sink);
 
         let names = dataset.fields.items.iter();
@@ -125,7 +132,7 @@ impl Dataset {
             }
         }
         keys.extend(unique.into_keys());
-        checked.keys = sound.then_some(keys);
+        checked.keys = sound.then(|| KeyIndex::new(keys));
         checked
     }
 
@@ -171,6 +178,44 @@ impl Dataset {
             fields.insert(folded);
         }
         sound.then_some(fields)
+    }
+}
+
+/// Finds the keys that a set of columns covers.
+struct KeyIndex {
+    /// Each key, under the field that the fewest other keys have.
+    by_rarest_field: HashMap<String, Vec<FieldSet>>,
+}
+
+impl KeyIndex {
+    fn new(keys: Vec<FieldSet>) -> Self {
+        let mut uses: HashMap<String, usize> = HashMap::new();
+        for field in keys.iter().flatten() {
+            *uses.entry(field.clone()).or_default() += 1;
+        }
+        let mut by_rarest_field: HashMap<_, Vec<_>> = HashMap::new();
+        for key in keys {
+            let rarest = key.iter().min_by_key(|field| uses.get(*field)).cloned();
+            by_rarest_field
+                .entry(rarest.unwrap_or_default())
+                .or_default()
+                .push(key);
+        }
+        Self { by_rarest_field }
+    }
+
+    /// Whether the columns include every field of some key. `None` if finding out
+    /// takes more comparisons than are left.
+    fn is_covered_by(&self, columns: &FieldSet, comparisons_left: &mut usize) -> Option<bool> {
+        for column in columns {
+            for key in self.by_rarest_field.get(column).into_iter().flatten() {
+                *comparisons_left = comparisons_left.checked_sub(1)?;
+                if key.is_subset(columns) {
+                    return Some(true);
+                }
+            }
+        }
+        Some(false)
     }
 }
 
@@ -251,11 +296,10 @@ impl<'o> Relationships<'o> {
         let (Some(keys), Some(fields)) = (keys, fields) else {
             return;
         };
-        if keys.is_empty() || keys.len() > self.comparisons_left {
+        if keys.by_rarest_field.is_empty() {
             return;
         }
-        self.comparisons_left -= keys.len();
-        if !keys.iter().any(|key| key.is_subset(&fields)) {
+        if keys.is_covered_by(&fields, &mut self.comparisons_left) == Some(false) {
             let message = "these columns cover no declared key, so they may match several rows";
             self.sink.push(
                 Diagnostic::warning(Code::UncoveredKey, columns.span, message).at(&columns.path),
@@ -448,6 +492,41 @@ datasets:
     }
 
     #[test]
+    fn a_declaration_repeated_through_an_alias_is_a_repeat() {
+        let text =
+            model("", "", "").replace("  - name: orders", "  - &d\n    name: orders") + "  - *d\n";
+        expect(&text, Code::DuplicateName, "orders", "datasets[2].name");
+        let text = model(
+            "      - &f {name: x, expression: {sql: a}}\n      - *f",
+            "",
+            "",
+        );
+        expect(
+            &text,
+            Code::DuplicateMember,
+            "x",
+            "datasets[0].fields[4].name",
+        );
+        let text = model("", "", "metrics: [&m {name: x, expression: {sql: a}}, *m]");
+        expect(&text, Code::DuplicateName, "x", "metrics[1].name");
+    }
+
+    #[test]
+    fn the_first_declaration_is_the_one_written_first() {
+        let text = model("", "", "").replace(
+            "    fields:\n      - {name: id, expression: {sql: id}}\n      - {name: region",
+            "    metrics: [{name: REGION, expression: {sql: a}}]\n    fields:\n      - {name: region",
+        );
+        let error = expect(
+            &text,
+            Code::DuplicateMember,
+            "region",
+            "datasets[1].fields[0].name",
+        );
+        assert_eq!(&text[error.related[0].span.start.offset..][..6], "REGION");
+    }
+
+    #[test]
     fn unique_keys_should_differ() {
         let text = model(
             "    unique_keys: [[id, customer_id], [CUSTOMER_ID, id]]",
@@ -576,6 +655,18 @@ datasets:
             paths(&join("", "[id, customer_id]", "[region, ID]")),
             [""; 0]
         );
+        // A unique key counts without a primary key.
+        for (to, expected) in [("[id, region]", 0), ("[region, customer_id]", 1)] {
+            let parts = format!(
+                "from: customers, to: orders, from_columns: [id, region], to_columns: {to}"
+            );
+            let field = "      - {name: region, expression: {sql: a}}\n";
+            let keys = format!("{field}    unique_keys: [[region, id]]");
+            assert_eq!(
+                paths(&model(&keys, "", &relationship(&parts))).len(),
+                expected
+            );
+        }
         // Without keys there is nothing to compare with.
         let parts = "from: orders, to: customers, from_columns: [id], to_columns: [region]";
         assert_eq!(check(&model("", "", &relationship(parts))), []);
@@ -672,7 +763,10 @@ datasets:
         }
         let text = model(&format!("{fields}    unique_keys: [{keys}]"), "", &joins);
         let start = std::time::Instant::now();
-        load_str("test.yaml", &text, Format::Yaml).expect("it loads");
+        let report = load_str("test.yaml", &text, Format::Yaml)
+            .expect("it loads")
+            .report;
+        assert_eq!(report.diagnostics.len() + report.omitted_warnings, 10_000);
         assert!(start.elapsed() < std::time::Duration::from_secs(20));
     }
 }
