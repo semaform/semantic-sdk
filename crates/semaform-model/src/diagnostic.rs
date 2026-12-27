@@ -356,6 +356,13 @@ impl Sink {
         self.push(diagnostic);
     }
 
+    /// Forgets everything found so far.
+    pub(crate) fn clear(&mut self) {
+        self.errors = 0;
+        self.warnings = 0;
+        self.kept.clear();
+    }
+
     /// Whether any error was found, including omitted ones.
     pub(crate) fn failed(&self) -> bool {
         self.errors > 0

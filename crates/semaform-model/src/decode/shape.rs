@@ -8,6 +8,9 @@ use crate::reader::scalar::Agreement;
 use crate::reader::tree::{Entry, Node, NodeKind, Text};
 use crate::span::Spanned;
 
+/// The hint for an ambiguous value where a string belongs.
+pub(super) const QUOTE: &str = "quote it to make it a string";
+
 /// A node and its place in the model.
 pub(super) struct At<'n> {
     pub(super) node: &'n Node,
@@ -74,18 +77,21 @@ impl Decoder<'_> {
             self.wrong_type(at, "a mapping");
             return None;
         };
+        let mut present = HashSet::new();
+        for entry in entries {
+            present.extend(shape.keys().find(|known| **known == *entry.key.value));
+        }
         let mut misspelled = HashSet::new();
         for entry in entries {
             let key = &*entry.key.value;
-            if shape.keys().any(|known| known == key) {
+            if present.contains(key) {
                 continue;
             }
-            let present = |known: &str| entries.iter().any(|entry| &*entry.key.value == known);
             let renamed = shape.renamed.iter().find(|(old, _)| *old == key);
             let suggestion = renamed
                 .map(|(_, new)| *new)
                 .or_else(|| closest(key, shape.keys()))
-                .filter(|known| !present(known));
+                .filter(|known| !present.contains(known));
             let message = format!("unknown key `{}` in {}", excerpt(key), shape.what);
             let mut error = Diagnostic::error(Code::UnknownKey, entry.key.span, message)
                 .at(&at.path.key(entry.key.value.clone()));
@@ -139,7 +145,7 @@ impl Decoder<'_> {
     }
 
     pub(super) fn text<'n>(&mut self, at: &At<'n>) -> Option<&'n Text> {
-        if self.is_ambiguous(at, "quote it to make it a string") {
+        if self.is_ambiguous(at, QUOTE) {
             return None;
         }
         let NodeKind::Str(text) = &at.node.kind else {
@@ -200,7 +206,7 @@ impl Decoder<'_> {
     }
 
     /// Reports a scalar that YAML versions read differently.
-    fn is_ambiguous(&mut self, at: &At<'_>, hint: &str) -> bool {
+    pub(super) fn is_ambiguous(&mut self, at: &At<'_>, hint: &str) -> bool {
         let agreement = match &at.node.kind {
             NodeKind::Bool { agreement, .. } | NodeKind::Number { agreement, .. } => *agreement,
             NodeKind::Str(text) => text.agreement,

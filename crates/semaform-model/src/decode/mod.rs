@@ -10,12 +10,13 @@ use crate::model::{
     Cardinality, Dataset, DialectExpression, Expression, ExpressionText, Extension, Field,
     FieldMetadata, Key, Metric, MetricMetadata, Relationship, SemanticModel, Source, TableSource,
 };
+use crate::reader::scalar::Agreement;
 use crate::reader::tree::{Node, NodeKind};
 use crate::span::Spanned;
 use crate::validate::outline::{
     Named, Names, Outline, OutlineDataset, OutlineKey, OutlineRelationship,
 };
-use shape::{At, Decoder, Fields, Shape};
+use shape::{At, Decoder, Fields, QUOTE, Shape};
 
 const EXTENSIONS: (&str, &str) = ("custom_extensions", "nonportable_extensions");
 
@@ -256,6 +257,9 @@ impl Decoder<'_> {
     }
 
     fn source(&mut self, at: &At<'_>) -> Option<Source> {
+        if self.is_ambiguous(at, QUOTE) {
+            return None;
+        }
         let NodeKind::Map { entries, .. } = &at.node.kind else {
             if let NodeKind::Str(_) = at.node.kind {
                 return self.expression_text(at).map(Source::Text);
@@ -266,6 +270,7 @@ impl Decoder<'_> {
         let kind = entries.iter().find(|entry| &*entry.key.value == "kind");
         if let Some(kind) = kind
             && let NodeKind::Str(text) = &kind.value.kind
+            && text.agreement == Agreement::Same
             && &*text.value != "table"
         {
             let at = At {

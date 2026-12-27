@@ -118,8 +118,8 @@ pub fn load_str_with(
     }
 }
 
-/// Reports a version other than the supported one. Nothing else is checked then,
-/// because problems with the shape of another version mean little.
+/// Reports a version other than the supported one, and nothing else. Other problems
+/// mean little when the document follows a different version.
 fn has_supported_version(root: &Node, sink: &mut Sink) -> bool {
     let path = ModelPath::default();
     let incomplete = match &root.kind {
@@ -160,6 +160,7 @@ fn has_supported_version(root: &Node, sink: &mut Sink) -> bool {
         format!("this loader reads version `{SUPPORTED_VERSION}`")
     };
     let error = Diagnostic::error(Code::UnsupportedVersion, span, message);
+    sink.clear();
     sink.push(error.at(&path).hint(hint));
     false
 }
@@ -206,7 +207,9 @@ mod tests {
     use super::*;
     use crate::diagnostic::{Code, Diagnostic};
     use crate::limits::LoadLimits;
-    use crate::model::{Cardinality, DataType, Source};
+    use crate::model::{
+        Cardinality, DataType, DefaultAggregation, DesiredDirection, Source, TimeGranularity,
+    };
 
     const MINIMAL: &str = include_str!("../tests/fixtures/ossie-f04ba81/examples/minimal.yaml");
 
@@ -294,6 +297,13 @@ mod tests {
         let hint = wrapped.hint.expect("a hint");
         assert!(hint.contains("semantic_model"));
         assert!(hint.contains("core-spec/spec.md#migrating-earlier-document-shapes"));
+        // Mistakes the reader finds are noise as well.
+        for text in [
+            "a: 1\na: 2\nversion: 0.1.1",
+            "version: 0.1.1\nsemantic_model: [1e400]",
+        ] {
+            assert_eq!(only(text).code, Code::UnsupportedVersion, "{text}");
+        }
         yaml(&MINIMAL.replace("\"0.3.0.dev0\"", "0.3.0.dev0")).expect("it loads");
     }
 
@@ -469,6 +479,8 @@ mod tests {
             ("{kind: table, identifier: [a], other: 1}", Code::UnknownKey),
             ("''", Code::Empty),
             ("[a]", Code::WrongType),
+            ("010", Code::AmbiguousScalar),
+            ("{kind: yes, identifier: [a]}", Code::AmbiguousScalar),
         ] {
             assert_eq!(only(&source(text)).code, code, "{text}");
         }
@@ -504,6 +516,51 @@ mod tests {
             let field = load_field(&format!("name: a, expression: {{sql: a}}, {keys}"));
             assert_eq!(field.is_time(), expected, "{keys}");
         }
+    }
+
+    #[test]
+    fn metadata_is_kept() {
+        let text = field(
+            "name: a, expression: {sql: a}, label: L, display_name: D, extended_metadata: \
+             {hidden: false, group_labels: [x, y], default_aggregation: none, \
+             default_time_granularity: week}",
+        ) + "metrics:\n  - {name: m, expression: {sql: b}, extended_metadata: {hidden: true, \
+             group_labels: [z], desired_direction: lower_is_better}}\n";
+        let model = yaml(&text).expect("it loads").model;
+        let field = &model.datasets()[0].fields()[0];
+        assert_eq!(field.label().unwrap().value, "L");
+        assert_eq!(field.display_name().unwrap().value, "D");
+        let metadata = field.extended_metadata();
+        assert_eq!(metadata.hidden(), Some(false));
+        let labels: Vec<_> = metadata.group_labels().iter().map(|l| &*l.value).collect();
+        assert_eq!(labels, ["x", "y"]);
+        assert_eq!(
+            metadata.default_aggregation(),
+            Some(DefaultAggregation::None)
+        );
+        assert_eq!(
+            metadata.default_time_granularity(),
+            Some(TimeGranularity::Week)
+        );
+        let metadata = model.metrics()[0].extended_metadata();
+        assert_eq!(metadata.hidden(), Some(true));
+        assert_eq!(metadata.group_labels()[0].value, "z");
+        assert_eq!(
+            metadata.desired_direction(),
+            Some(DesiredDirection::LowerIsBetter)
+        );
+    }
+
+    #[test]
+    fn many_similar_unknown_keys_are_quick_to_report() {
+        let keys: String = (0..100_000u32)
+            .filter_map(|n| char::from_u32(0x4e00 + n))
+            .map(|c| format!("\"name{c}\":1,"))
+            .collect();
+        let start = std::time::Instant::now();
+        let text = format!("{{{keys}\"version\":\"{SUPPORTED_VERSION}\"}}");
+        load_str("a.json", &text, Format::Json).expect_err("it fails");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

@@ -176,14 +176,9 @@ impl<'a> Builder<'a> {
 
     fn alias(&mut self, anchor: usize, start: usize, end: usize) -> Read<()> {
         let span = self.index.span(start, end);
-        let node = if let Some(Some(node)) = self.anchors.get(&anchor) {
-            node.clone()
-        } else {
-            let message = "this alias is inside the value it refers to";
-            self.sink
-                .push(Diagnostic::error(Code::RecursiveAlias, span, message));
-            Node::scalar(NodeKind::Invalid, span, "")
-        };
+        let anchored = self.anchors.get(&anchor).cloned().flatten();
+        let recursive = anchored.is_none();
+        let node = anchored.unwrap_or_else(|| Node::scalar(NodeKind::Invalid, span, ""));
         self.budget
             .charge(node.weight, self.open.len(), span)
             .map_err(|error| match error.code {
@@ -192,6 +187,11 @@ impl<'a> Builder<'a> {
                 }
                 _ => error,
             })?;
+        if recursive {
+            let message = "this alias is inside the value it refers to";
+            self.sink
+                .push(Diagnostic::error(Code::RecursiveAlias, span, message));
+        }
         self.add(node, start, end);
         Ok(())
     }
@@ -732,6 +732,8 @@ mod tests {
         let (tree, found) = flawed("a: &x [*x, 1]\n");
         assert_eq!(found, [(Code::RecursiveAlias, 1, 8)]);
         assert!(matches!(items(get(&tree, "a"))[0].kind, NodeKind::Invalid));
+        let limits = LoadLimits::default().with_max_nodes(3);
+        assert_eq!(fatal("a: &x [*x]\n", &limits), (Code::TooManyNodes, 1, 8));
     }
 
     #[test]

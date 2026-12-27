@@ -1,7 +1,7 @@
 //! Decodes parts whose content the specification leaves open.
 
 use super::Shape;
-use super::shape::{At, Decoder};
+use super::shape::{At, Decoder, QUOTE};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::model::{AiContext, Extension, Number, Object, StructuredContext, Value, ValueKind};
 use crate::reader::scalar::Agreement;
@@ -34,6 +34,9 @@ impl Decoder<'_> {
     }
 
     pub(super) fn ai_context(&mut self, at: &At<'_>) -> Option<AiContext> {
+        if self.is_ambiguous(at, QUOTE) {
+            return None;
+        }
         let entries = match &at.node.kind {
             NodeKind::Map { entries, .. } => entries,
             NodeKind::Str(_) => return self.string(at).map(AiContext::Text),
@@ -111,7 +114,7 @@ impl Decoder<'_> {
                 self.sink.push(
                     Diagnostic::error(Code::NotJson, at.node.span, message)
                         .at(&at.path)
-                        .hint("quote it to make it a string"),
+                        .hint(QUOTE),
                 );
                 return None;
             }
@@ -319,6 +322,7 @@ mod tests {
                 "ai_context.instructions",
             ),
             ("[a]", Code::WrongType, "ai_context"),
+            ("010", Code::AmbiguousScalar, "ai_context"),
             ("null", Code::WrongType, "ai_context"),
         ] {
             let text = document(&format!("ai_context: {value}"));
