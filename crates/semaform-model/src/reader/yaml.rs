@@ -7,7 +7,7 @@ use saphyr_parser::{Event, Parser, ScalarStyle as ParserStyle, Span as ParserSpa
 
 use super::Read;
 use super::scalar::{Agreement, Resolved, agreement, resolve};
-use super::source_map::ScalarSourceMap;
+use super::source_map::{MAX_RUNS, ScalarSourceMap, map_yaml};
 use super::tree::{
     Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight, too_deep,
 };
@@ -39,6 +39,7 @@ pub(super) fn read(
         text,
         index,
         budget: Budget::new(limits),
+        map_room: MAX_RUNS,
         sink,
         open: Vec::new(),
         anchors: HashMap::new(),
@@ -82,6 +83,7 @@ struct Builder<'a> {
     text: &'a str,
     index: &'a LineIndex<'a>,
     budget: Budget,
+    map_room: usize,
     sink: &'a mut Sink,
     open: Vec<Open>,
     /// Finished anchored nodes. `None` while the node is still open.
@@ -96,6 +98,8 @@ struct Open {
     start: usize,
     /// Byte offset of the end of the last child.
     end: usize,
+    /// 0-based column of `start`.
+    column: usize,
     flow: bool,
     /// The tag was rejected, so the finished node is `Invalid`.
     rejected: bool,
@@ -199,14 +203,21 @@ impl<'a> Builder<'a> {
         let content = start + properties.length;
         let raw = self.raw(content, end);
         let end = content + content_length(raw, style);
+        let raw = self.raw(content, end);
         let span = self.index.span(content, end);
         self.budget
             .charge(Weight::scalar(value), self.open.len(), span)?;
+        let style = scalar_style(style);
+        let block = self.open.iter().rev().find(|open| !open.flow);
+        let indent = block.map_or(0, |open| open.column);
+        let room = &mut self.map_room;
+        let index = self.index;
+        let mut map = || map_yaml(raw, style, value, content, indent, index, room);
         let kind = match (tag, style) {
-            (None, ParserStyle::Plain) => plain(value),
-            (None, _) => string(value, style, Agreement::Same),
+            (None, ScalarStyle::Plain) => plain(value, map),
+            (None, _) => string(value, style, Agreement::Same, map()),
             (Some(tag), _) => {
-                if let Some(kind) = tagged(value, style, tag) {
+                if let Some(kind) = tagged(value, style, tag, map) {
                     kind
                 } else {
                     self.reject_tag(tag, start, &properties, Some(value));
@@ -254,6 +265,7 @@ impl<'a> Builder<'a> {
             anchor,
             start: content,
             end,
+            column: usize::try_from(span.start.column - 1).unwrap_or(0),
             flow,
             rejected,
             items,
@@ -408,7 +420,7 @@ fn content_length(raw: &str, style: ParserStyle) -> usize {
     }
 }
 
-fn plain(value: &str) -> NodeKind {
+fn plain(value: &str, map: impl FnOnce() -> ScalarSourceMap) -> NodeKind {
     let agreement = agreement(value);
     match resolve(value) {
         Resolved::Null => NodeKind::Null,
@@ -417,32 +429,41 @@ fn plain(value: &str) -> NodeKind {
             text: value.to_owned(),
             agreement,
         },
-        Resolved::Str => string(value, ParserStyle::Plain, agreement),
+        Resolved::Str => string(value, ScalarStyle::Plain, agreement, map()),
     }
 }
 
-fn string(value: &str, style: ParserStyle, agreement: Agreement) -> NodeKind {
+fn scalar_style(style: ParserStyle) -> ScalarStyle {
+    match style {
+        ParserStyle::Plain => ScalarStyle::Plain,
+        ParserStyle::SingleQuoted => ScalarStyle::SingleQuoted,
+        ParserStyle::DoubleQuoted => ScalarStyle::DoubleQuoted,
+        ParserStyle::Literal => ScalarStyle::Literal,
+        ParserStyle::Folded => ScalarStyle::Folded,
+    }
+}
+
+fn string(value: &str, style: ScalarStyle, agreement: Agreement, map: ScalarSourceMap) -> NodeKind {
     NodeKind::Str(Text {
         value: value.into(),
-        style: match style {
-            ParserStyle::Plain => ScalarStyle::Plain,
-            ParserStyle::SingleQuoted => ScalarStyle::SingleQuoted,
-            ParserStyle::DoubleQuoted => ScalarStyle::DoubleQuoted,
-            ParserStyle::Literal => ScalarStyle::Literal,
-            ParserStyle::Folded => ScalarStyle::Folded,
-        },
+        style,
         agreement,
-        map: ScalarSourceMap,
+        map,
     })
 }
 
 /// The value of a scalar with a tag, or `None` if the tag does not allow it.
-fn tagged(value: &str, style: ParserStyle, tag: &Tag) -> Option<NodeKind> {
+fn tagged(
+    value: &str,
+    style: ScalarStyle,
+    tag: &Tag,
+    map: impl FnOnce() -> ScalarSourceMap,
+) -> Option<NodeKind> {
     let resolved = resolve(value);
     match (core_suffix(tag)?.as_str(), resolved) {
-        ("str", _) => Some(string(value, style, Agreement::Same)),
+        ("str", _) => Some(string(value, style, Agreement::Same, map())),
         ("null", Resolved::Null) => Some(NodeKind::Null),
-        ("bool", Resolved::Bool(_)) | ("int", Resolved::Int) => Some(plain(value)),
+        ("bool", Resolved::Bool(_)) | ("int", Resolved::Int) => Some(plain(value, map)),
         // Both YAML versions read these as the same decimal number.
         ("float", Resolved::Int | Resolved::Float) if !value.starts_with("0x") => {
             (!value.starts_with("0o")).then(|| NodeKind::Number {

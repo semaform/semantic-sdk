@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::Read;
 use super::scalar::Agreement;
-use super::source_map::ScalarSourceMap;
+use super::source_map::{MAX_RUNS, Recorder, ScalarSourceMap};
 use super::tree::{Budget, MapBuilder, Node, NodeKind, NodeRef, ScalarStyle, Text, Weight};
 use crate::diagnostic::{Code, Diagnostic, Sink, excerpt};
 use crate::limits::LoadLimits;
@@ -24,6 +24,7 @@ pub(super) fn read(
         depth: 0,
         index,
         budget: Budget::new(limits),
+        map_room: MAX_RUNS,
         sink,
     };
     reader.skip_whitespace();
@@ -46,6 +47,7 @@ struct Reader<'a> {
     depth: usize,
     index: &'a LineIndex<'a>,
     budget: Budget,
+    map_room: usize,
     sink: &'a mut Sink,
 }
 
@@ -251,20 +253,26 @@ impl<'a> Reader<'a> {
     fn string(&mut self) -> Read<(Arc<str>, ScalarSourceMap)> {
         let quote = self.offset;
         self.offset += 1;
-        let mut decoded = String::new();
+        let mut decoded = Recorder::new(self.index, 0, self.map_room);
         loop {
             let rest = self.rest();
             let plain = rest
                 .find(|c: char| c == '"' || c == '\\' || c < ' ')
                 .ok_or_else(|| self.error_at(quote, "this string is never closed"))?;
-            decoded.push_str(rest.get(..plain).unwrap_or_default());
+            decoded.verbatim(rest.get(..plain).unwrap_or_default(), self.offset);
             self.offset += plain;
             match self.peek() {
                 Some(b'"') => {
                     self.offset += 1;
-                    return Ok((decoded.into(), ScalarSourceMap));
+                    let whole = self.span_from(quote);
+                    let (text, map) = decoded.finish(whole, &mut self.map_room);
+                    return Ok((text.into(), map));
                 }
-                Some(b'\\') => decoded.push(self.escape()?),
+                Some(b'\\') => {
+                    let start = self.offset;
+                    let c = self.escape()?;
+                    decoded.replaced(c.encode_utf8(&mut [0; 4]), start..self.offset);
+                }
                 _ => {
                     return Err(self.error_at(
                         self.offset,
