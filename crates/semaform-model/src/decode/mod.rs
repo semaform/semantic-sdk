@@ -1,14 +1,14 @@
 //! Turns the positioned tree into a model.
 
+mod free_form;
 mod shape;
 
 use std::collections::HashMap;
 
 use crate::diagnostic::{Code, Diagnostic, ModelPath, Sink, excerpt};
 use crate::model::{
-    AiContext, Cardinality, Dataset, DialectExpression, Expression, ExpressionText, Extension,
-    Field, FieldMetadata, Key, Metric, MetricMetadata, Relationship, SemanticModel, Source,
-    TableSource,
+    Cardinality, Dataset, DialectExpression, Expression, ExpressionText, Extension, Field,
+    FieldMetadata, Key, Metric, MetricMetadata, Relationship, SemanticModel, Source, TableSource,
 };
 use crate::reader::tree::{Node, NodeKind};
 use crate::span::Spanned;
@@ -344,7 +344,7 @@ impl Decoder<'_> {
             let fields = decoder.fields(at, &FIELD_METADATA)?;
             Some(FieldMetadata {
                 hidden: decoder.get(&fields, "hidden", Self::bool),
-                group_labels: decoder.strings(&fields, "group_labels"),
+                group_labels: decoder.group_labels(&fields),
                 default_aggregation: decoder.get(&fields, "default_aggregation", Self::member),
                 default_time_granularity: decoder.get(
                     &fields,
@@ -391,7 +391,7 @@ impl Decoder<'_> {
             let fields = decoder.fields(at, &METRIC_METADATA)?;
             Some(MetricMetadata {
                 hidden: decoder.get(&fields, "hidden", Self::bool),
-                group_labels: decoder.strings(&fields, "group_labels"),
+                group_labels: decoder.group_labels(&fields),
                 desired_direction: decoder.get(&fields, "desired_direction", Self::member),
             })
         });
@@ -487,12 +487,7 @@ impl Decoder<'_> {
 
     fn extensions(&mut self, parent: &Fields<'_>) -> Vec<Extension> {
         let items = self.list(parent, "nonportable_extensions");
-        items.iter().map(|_| Extension).collect()
-    }
-
-    #[allow(clippy::unused_self, clippy::unnecessary_wraps)] // until it reads something
-    fn ai_context(&mut self, _: &At<'_>) -> Option<AiContext> {
-        Some(AiContext)
+        items.iter().filter_map(|at| self.extension(at)).collect()
     }
 
     /// Reads the value of a key, if the key is there.
@@ -510,9 +505,14 @@ impl Decoder<'_> {
         self.get(fields, key, Self::items).unwrap_or_default()
     }
 
-    fn strings(&mut self, fields: &Fields<'_>, key: &str) -> Vec<Spanned<String>> {
-        let items = self.list(fields, key);
+    fn strings(&mut self, at: &At<'_>) -> Vec<Spanned<String>> {
+        let items = self.items(at).unwrap_or_default();
         items.iter().filter_map(|at| self.string(at)).collect()
+    }
+
+    fn group_labels(&mut self, fields: &Fields<'_>) -> Vec<Spanned<String>> {
+        let at = fields.get("group_labels");
+        at.map(|at| self.strings(&at)).unwrap_or_default()
     }
 }
 
