@@ -15,6 +15,17 @@ pub(crate) fn collision_key(name: &str) -> String {
     }
 }
 
+/// The form in which the columns of keys and relationships are compared with field names.
+///
+/// A column stands for a declared field if both have the same form. Letters are case-folded,
+/// and quotes are part of the name, so `ID` is the same as `id` and `"id"` is not. This is
+/// not how SQL compares names. It does not hold for `from` and `to` of a relationship, which
+/// must name a dataset exactly.
+#[must_use]
+pub fn folded_name(name: &str) -> String {
+    reference_key(name)
+}
+
 /// A reference finds a declaration with an equal key. Quotes are part of the name.
 pub(crate) fn reference_key(name: &str) -> String {
     CaseMapper::new().fold_string(name).into_owned()

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use semaform_model::{Dataset, Field, Metric, Related, Severity, Span};
+use semaform_model::{Dataset, Field, Metric, Related, Relationship, Severity, Span};
 
 use crate::names::{excerpt, shortened};
 
@@ -72,6 +72,8 @@ codes! {
     ShadowedField = "EXP031",
     /// The expressions of the model are too long together.
     ModelOverLimit = "EXP032",
+    /// In SQL, a key or relationship column names no field, or another one.
+    ColumnMismatch = "EXP033",
 }
 
 impl fmt::Display for Code {
@@ -137,6 +139,7 @@ pub enum Subject {
     Field { dataset: String, name: String },
     DatasetMetric { dataset: String, name: String },
     ModelMetric(String),
+    Relationship(String),
 }
 
 impl Subject {
@@ -156,6 +159,10 @@ impl Subject {
             dataset: shortened(&dataset.name().value),
             name: shortened(&metric.name().value),
         }
+    }
+
+    pub(crate) fn relationship(relationship: &Relationship) -> Self {
+        Self::Relationship(shortened(&relationship.name().value))
     }
 
     pub(crate) fn model_metric(metric: &Metric) -> Self {
@@ -192,6 +199,7 @@ impl fmt::Display for Subject {
                 write!(f, "metric `{}` of `{}`", excerpt(name), excerpt(dataset))
             }
             Self::ModelMetric(name) => write!(f, "metric `{}`", excerpt(name)),
+            Self::Relationship(name) => write!(f, "relationship `{}`", excerpt(name)),
         }
     }
 }

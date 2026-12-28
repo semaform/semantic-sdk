@@ -1,0 +1,9 @@
+#! EXP033 9:19
+#! differs: upstream compares these names without regard to case, even in quotes
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields: [{name: '"id"', expression: {sql: o_id}}]
+    primary_key: ['"ID"']

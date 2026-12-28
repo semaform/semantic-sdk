@@ -59,6 +59,13 @@ pub struct ModelMetricId {
     pub(crate) index: usize,
 }
 
+/// A relationship of one [`ResolvedModel`](crate::ResolvedModel) and its clones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RelationshipId {
+    pub(crate) model: ModelId,
+    pub(crate) index: usize,
+}
+
 /// A metric of a dataset or of the whole model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MetricId {

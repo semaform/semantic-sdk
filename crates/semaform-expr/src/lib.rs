@@ -130,6 +130,7 @@
 //! | EXP030 | A name is over 128 characters |
 //! | EXP031 | Warning: the name is a source column, though a field has the same name |
 //! | EXP032 | The expressions of the model are too long together |
+//! | EXP033 | In SQL, a key or relationship column names no field, or another one than the loader matched |
 
 mod debug;
 mod error;
@@ -141,10 +142,12 @@ mod token;
 mod tree;
 
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
-pub use resolve::ids::{DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId};
+pub use resolve::ids::{
+    DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId, RelationshipId,
+};
 pub use resolve::limits::ResolveLimits;
 pub use resolve::resolved::{
-    DatePart, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target,
+    DatePart, FieldPair, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target,
 };
 pub use resolve::{ResolveError, Resolved, resolve, resolve_with};
 pub use tree::{

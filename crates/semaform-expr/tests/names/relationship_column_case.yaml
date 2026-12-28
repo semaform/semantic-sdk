@@ -1,0 +1,17 @@
+#! EXP033 16:18
+#! differs: upstream compares these names without regard to case, even in quotes
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields: [{name: customer, expression: {sql: o_c}}]
+  - name: customers
+    source: sales.public.customers
+    fields: [{name: '"id"', expression: {sql: c_id}}]
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    to_columns: ['"ID"']
+    from_columns: [customer]

@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
-use semaform_model::{Dataset, Field, Metric, SemanticModel};
+use semaform_model::{Dataset, Field, Metric, Relationship, SemanticModel};
 
-use super::ids::{DatasetId, DatasetMetricId, FieldId, MetricId, ModelId, ModelMetricId};
+use super::ids::{
+    DatasetId, DatasetMetricId, FieldId, MetricId, ModelId, ModelMetricId, RelationshipId,
+};
 use crate::tree::{Expr, Ident};
 
 /// A model, and what every name in its portable expressions refers to.
@@ -24,6 +26,8 @@ pub(super) struct Inner {
     pub(super) fields: Vec<Vec<ResolvedExpression>>,
     pub(super) dataset_metrics: Vec<Vec<ResolvedExpression>>,
     pub(super) metrics: Vec<ResolvedExpression>,
+    /// For each relationship.
+    pub(super) pairs: Vec<Vec<FieldPair>>,
 }
 
 impl ResolvedModel {
@@ -105,9 +109,41 @@ impl ResolvedModel {
         }
     }
 
+    /// The relationships, in the order declared.
+    pub fn relationships(&self) -> impl Iterator<Item = RelationshipId> {
+        let model = self.0.id;
+        (0..self.0.pairs.len()).map(move |index| RelationshipId { model, index })
+    }
+
+    /// `None` for an id from another resolved model.
+    #[must_use]
+    pub fn relationship(&self, id: RelationshipId) -> Option<&Relationship> {
+        let relationships = self.model().relationships();
+        relationships.get(self.own_relationship(id)?)
+    }
+
+    /// The fields that a relationship equates, in the order written. `None` for an id from
+    /// another resolved model.
+    #[must_use]
+    pub fn field_pairs(&self, id: RelationshipId) -> Option<&[FieldPair]> {
+        let pairs = self.0.pairs.get(self.own_relationship(id)?)?;
+        Some(pairs)
+    }
+
+    fn own_relationship(&self, id: RelationshipId) -> Option<usize> {
+        (id.model == self.0.id).then_some(id.index)
+    }
+
     fn own(&self, id: DatasetId) -> Option<usize> {
         (id.model == self.0.id).then_some(id.index)
     }
+}
+
+/// Two fields that must be equal for rows to match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FieldPair {
+    pub from: FieldId,
+    pub to: FieldId,
 }
 
 /// The expression of a field or metric.

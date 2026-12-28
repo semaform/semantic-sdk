@@ -204,6 +204,15 @@
       "validate_field_shadowing": "valid",
       "validate_sql": "valid"
     },
+    "key_column_case.yaml": {
+      "sha256": "066ef3fef3ee7b89bed138b010659845877c06b4c98b251ea09d541b53f2cd9b",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
     "long_name.yaml": {
       "sha256": "d480049c9c70b465da5b28f8d91f926953cc5f233e05f6f01f47656d468c8805",
       "validate_metric_references": "valid",
@@ -359,6 +368,15 @@
     },
     "names_collide.yaml": {
       "sha256": "1c15f99fbef5f76c578a148cbbdcc8d1a3e79c8ccc2b3259faf162b7a3f08301",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "relationship_column_case.yaml": {
+      "sha256": "0ed89c8b2ea5e621891a0c1060178640f3e6365641b11dd385d5544c96e063f5",
       "validate_metric_references": "valid",
       "validate_metric_scoping": "valid",
       "validate_field_scoping": "valid",

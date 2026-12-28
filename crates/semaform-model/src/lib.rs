@@ -130,6 +130,7 @@ pub use model::{
     Number, Object, Relationship, SemanticModel, Source, SourceText, StructuredContext,
     TableSource, TimeGranularity, Value, ValueKind,
 };
+pub use names::folded_name;
 pub use reader::Format;
 pub use reader::tree::ScalarStyle;
 pub use span::{Position, Span, Spanned};

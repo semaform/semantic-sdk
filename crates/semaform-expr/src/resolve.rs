@@ -1,6 +1,7 @@
 //! Finds what the names in a model's expressions refer to.
 
 pub(crate) mod ids;
+mod joins;
 pub(crate) mod limits;
 pub(crate) mod resolved;
 mod scope;
@@ -21,6 +22,7 @@ use crate::place;
 use crate::token::lex;
 use crate::tree::{Expr, ExprKind};
 use ids::{DatasetId, DatasetMetricId, FieldId, ModelId};
+use joins::Columns;
 use limits::ResolveLimits;
 use resolved::{Inner, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target};
 use scope::{Outcome, Problem, Resolver, Scope};
@@ -90,6 +92,7 @@ pub fn resolve_with(
     let id = ModelId::new();
     let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
     let symbols = Symbols::build(&model, id, &mut sink);
+    let columns = Columns::resolve(&model, id, &symbols, &mut sink);
     let mut reader = Reader {
         model: &model,
         symbols: &symbols,
@@ -130,8 +133,8 @@ pub fn resolve_with(
 
     let failed = reader.sink.failed();
     let report = reader.sink.finish();
-    let (Some(fields), Some(dataset_metrics), Some(metrics), false) =
-        (all(fields), all(dataset_metrics), metrics, failed)
+    let (Some(fields), Some(dataset_metrics), Some(metrics), Some(columns), false) =
+        (all(fields), all(dataset_metrics), metrics, columns, failed)
     else {
         return Err(ResolveError { report });
     };
@@ -141,6 +144,7 @@ pub fn resolve_with(
         fields,
         dataset_metrics,
         metrics,
+        pairs: columns.pairs(),
     });
     Ok(Resolved { model, report })
 }
