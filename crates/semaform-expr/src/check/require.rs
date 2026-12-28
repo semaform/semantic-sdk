@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use semaform_model::{DataType, Related, Severity, Span};
+use semaform_model::{DataType, Key, Related, Severity, Span};
 
 use super::function::ValueRule;
 use super::model::{CheckedModel, ExprId, Known, Owner, declaration};
@@ -99,6 +99,10 @@ impl Requirement {
 
 /// Where a key names its first field.
 fn key_place(model: &ResolvedModel, id: KeyId) -> Option<Span> {
+    Some(key(model, id)?.fields().first()?.span)
+}
+
+fn key(model: &ResolvedModel, id: KeyId) -> Option<&Key> {
     let dataset = model.dataset(id.dataset)?;
     // An id from another model has no kind.
     model.key_kind(id)?;
@@ -106,7 +110,7 @@ fn key_place(model: &ResolvedModel, id: KeyId) -> Option<Span> {
         .primary_key()
         .into_iter()
         .chain(dataset.unique_keys());
-    Some(keys.nth(id.index)?.fields().first()?.span)
+    keys.nth(id.index)
 }
 
 /// A name of a dataset's source.
@@ -148,10 +152,11 @@ struct OfParts {
 }
 
 impl Group {
-    /// `found` is what the parts of the expression need, or `None` if it was not read.
+    /// `span` is of the whole declaration, because its name can be an alias. `found` is
+    /// what the parts of the expression need, or `None` if it was not read.
     pub(super) fn of_owner(
         owner: Owner,
-        name: Span,
+        span: Span,
         declared: Option<DataType>,
         seen: Typed,
         found: Option<(Vec<Noted>, Vec<Use>)>,
@@ -168,7 +173,7 @@ impl Group {
             require(RequirementKind::DialectOnly);
         }
         Self {
-            offset: name.start.offset,
+            offset: span.start.offset,
             requirements,
             of_parts: found.map(|(noted, uses)| OfParts { owner, noted, uses }),
         }
@@ -353,7 +358,7 @@ fn of_keys(model: &ResolvedModel) -> Vec<Group> {
             subject: RequirementSubject::Key(id),
         });
         Some(Group {
-            offset: key_place(model, id)?.start.offset,
+            offset: key(model, id)?.span().start.offset,
             requirements: requirements.collect(),
             of_parts: None,
         })
@@ -397,7 +402,7 @@ fn of_relationships(model: &ResolvedModel, known: &Known, sink: &mut Sink) -> Ve
             subject: RequirementSubject::Relationship(id),
         });
         groups.push(Group {
-            offset: relationship.name().span.start.offset,
+            offset: relationship.span().start.offset,
             requirements: requirements.collect(),
             of_parts: None,
         });

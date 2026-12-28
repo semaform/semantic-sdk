@@ -202,7 +202,8 @@
 //! [`CheckedModel::requirements`] lists what it must confirm: columns, declared types, keys,
 //! and joins. Never show these as passed. A type with the basis [`Basis::Claimed`] rests on a
 //! `datatype` in the document, which can be wrong. Text for single dialects is not read at
-//! all, and a metric that needs it is [`Queryable::Unknown`].
+//! all, and a metric that needs it is [`Queryable::Unknown`], unless something else already
+//! blocks it.
 //!
 //! **Blocked metrics are not errors.** A model may declare a metric that no query can use.
 //! [`CheckedMetric::queryable`] says so, and [`Blocker::diagnostic`] gives the error for a

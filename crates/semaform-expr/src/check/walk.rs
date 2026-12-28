@@ -310,32 +310,33 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Asks for what is not known about values that have to fit. `known` is the one that the
-    /// others are compared with.
-    fn note_fit(&mut self, fit: Fit, known: Option<(&Operand, Family)>, items: &[Operand]) {
-        let is_open =
-            |it: &&Operand| it.family().is_none() && it.facts.value_type != ValueType::Null;
-        // All that are known can be strings.
-        let text = items.iter().find(|it| it.family().is_some());
-        let reference = known.map(|it| it.0).or(text);
-        let Some(reference) = reference.or_else(|| items.iter().find(is_open)) else {
+    /// Asks that values of families that are not known are in the same one. `known` is the
+    /// first whose family is.
+    fn note_same(&mut self, known: Option<(&Operand, Family)>, items: &[Operand]) {
+        let mut open = items
+            .iter()
+            .filter(|it| it.family().is_none() && it.facts.value_type != ValueType::Null);
+        if let Some((_, family)) = known {
+            open.for_each(|it| self.require_family(family, it));
+        } else if let Some(first) = open.next() {
+            let first = ExprId::new(self.owner, first.index);
+            open.for_each(|it| self.note(RequirementKind::SameFamily(first), it));
+        }
+    }
+
+    /// Asks that the first value can be compared with each of the others, if their families
+    /// do not already say so. A warehouse that can convert one string may fail on another.
+    fn note_comparable(&mut self, items: &[Operand]) {
+        let mut items = items
+            .iter()
+            .filter(|it| it.facts.value_type != ValueType::Null);
+        let Some(first) = items.next() else {
             return;
         };
-        let other = ExprId::new(self.owner, reference.index);
-        for it in items.iter().filter(|it| it.index != reference.index) {
-            match (fit, known) {
-                (Fit::Same, Some((_, family))) if is_open(&it) => self.require_family(family, it),
-                (Fit::Same, None) if is_open(&it) => {
-                    self.note(RequirementKind::SameFamily(other), it);
-                }
-                (Fit::Comparable, _) if is_open(&it) => {
-                    self.note(RequirementKind::Comparable(other), it);
-                }
-                // `reference` is of another family then.
-                (Fit::Comparable, Some(_)) if it.family() == Some(Family::String) => {
-                    self.note(RequirementKind::Comparable(other), it);
-                }
-                _ => {}
+        let other = ExprId::new(self.owner, first.index);
+        for it in items {
+            if it.family().is_none() || it.family() != first.family() {
+                self.note(RequirementKind::Comparable(other), it);
             }
         }
     }
@@ -353,7 +354,10 @@ impl<'a> Walk<'a> {
         let first = families
             .filter_map(|(it, family)| Some((it, family?)))
             .find(|(_, family)| fit == Fit::Same || *family != Family::String);
-        self.note_fit(fit, first, items);
+        match fit {
+            Fit::Same => self.note_same(first, items),
+            Fit::Comparable => self.note_comparable(items),
+        }
         let Some((first, expected)) = first else {
             return;
         };
@@ -386,7 +390,7 @@ impl<'a> Walk<'a> {
         if it.facts.stage != Stage::Constant {
             let message = format!("{what} needs a constant here, but this depends on rows");
             self.fault(Code::WrongConstant, it.range.clone(), message, None);
-        } else if let Some((Literal::Null, _)) = literal(part) {
+        } else if it.facts.value_type == ValueType::Null {
             let message = format!("{what} needs {} here, not `NULL`", rule.a());
             self.fault(Code::WrongConstant, it.range.clone(), message, None);
         } else if self.need(what, Family::Number, it) {

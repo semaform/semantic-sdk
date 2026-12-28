@@ -105,12 +105,25 @@ fn values_beside_others() {
     );
     of_fields(
         &[("f", "a IN (NULL, 'x', 5)", "")],
-        &["SourceColumn: a", "beside 5: a", "beside 5: 'x'"],
+        &["SourceColumn: a", "beside a: 'x'", "beside a: 5"],
     );
     of_fields(&[("f", "'a' = 'b'", "")], &[]);
     of_fields(
         &[("f", "a = 'b'", "")],
-        &["SourceColumn: a", "beside 'b': a"],
+        &["SourceColumn: a", "beside a: 'b'"],
+    );
+    // That one string can be converted says nothing about another.
+    of_fields(
+        &[("f", "x IN ('1', 'bad')", "")],
+        &["SourceColumn: x", "beside x: '1'", "beside x: 'bad'"],
+    );
+    of_fields(
+        &[("f", "'5' BETWEEN x AND 'b'", "")],
+        &["SourceColumn: x", "beside '5': x"],
+    );
+    of_fields(
+        &[("f", "CASE x WHEN '1' THEN 1 WHEN 'bad' THEN 2 END", "")],
+        &["SourceColumn: x", "beside x: '1'", "beside x: 'bad'"],
     );
     of_fields(
         &[("f", "COALESCE(a, b, NULL)", "")],
@@ -443,6 +456,29 @@ fn contradicting_uses() {
     let sql = "SUM(anything) + COUNT(LOWER(source.o_anything))";
     assert!(fault(&through(sql, "")).starts_with("EXP050 source.o_anything@"));
     assert_eq!(faults(&through(sql, ", datatype: Integer")), [""; 0]);
+}
+
+#[test]
+fn an_aliased_name_does_not_change_the_order() {
+    let text = "version: \"0.3.0.dev0\"
+name: m
+datasets:
+  - name: t
+    source: s.t
+    primary_key: [&key second]
+    fields:
+      - {name: first, expression: {sql: x + 1}}
+      - {name: *key , expression: {sql: LOWER(x)}}
+";
+    let report = report(text);
+    let [found] = &report.diagnostics[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(
+        (found.code, found.span.start.line),
+        (Code::ContradictingUses, 9)
+    );
+    assert_eq!(found.related[0].span.start.line, 8);
 }
 
 #[test]

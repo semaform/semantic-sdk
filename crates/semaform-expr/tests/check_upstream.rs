@@ -76,18 +76,28 @@ fn resolved(text: &str) -> ResolvedModel {
 }
 
 /// Only the time that checking takes, and what reads the whole result.
-fn time(text: &str) -> Duration {
+fn time(text: &str, is_blocked: bool) -> Duration {
     let model = resolved(text);
-    let start = Instant::now();
-    if let Ok(checked) = check(model) {
-        let model = checked.model;
-        for id in model.resolved().metrics() {
-            let metric = model.metric(id).expect("the metric");
-            if let Queryable::No(blockers) = metric.queryable() {
-                assert!(blockers.iter().all(|it| it.diagnostic(&model).is_some()));
-            }
+    let (start, mut blockers) = (Instant::now(), 0);
+    let model = check(model).expect("it checks").model;
+    for id in model.resolved().metrics() {
+        let metric = model.metric(id).expect("the metric");
+        if let Queryable::No(found) = metric.queryable() {
+            assert!(found.iter().all(|it| it.diagnostic(&model).is_some()));
+            blockers += found.len();
         }
     }
+    let elapsed = start.elapsed();
+    assert_eq!(blockers > 0, is_blocked);
+    elapsed
+}
+
+/// The same for a model with errors.
+fn time_to_refuse(text: &str) -> Duration {
+    let model = resolved(text);
+    let start = Instant::now();
+    let error = check(model).expect_err("it has errors");
+    assert!(error.report.omitted_errors > 0);
     start.elapsed()
 }
 
@@ -113,28 +123,28 @@ fn wide(fields: usize, sql: &str, metrics: &str, of_model: &str) -> String {
 #[test]
 fn checking_scales() {
     on_a_small_stack(|| {
-        let chain = |count| time(&field(&list(count, " / ", |_| "a".to_owned())));
+        let chain = |count| time(&field(&list(count, " / ", |_| "a".to_owned())), false);
         assert_near_linear(24_000, chain);
-        let wrong = |count| time(&field(&list(count, " + ", |_| "'a'".to_owned())));
+        let wrong = |count| time_to_refuse(&field(&list(count, " + ", |_| "'a'".to_owned())));
         assert_near_linear(24_000, wrong);
         let unlike = |count| {
-            time(&field(&format!(
-                "a IN ({})",
-                list(count, ", ", |_| "1".to_owned())
-            )))
+            time(
+                &field(&format!("a IN ({})", list(count, ", ", |_| "1".to_owned()))),
+                false,
+            )
         };
         assert_near_linear(24_000, unlike);
         // As deep as it may be, many times over.
         let deep = |count| {
             let nested = format!("{}a{}", "ABS(".repeat(100), ")".repeat(100));
-            time(&field(&list(count, " + ", |_| nested.clone())))
+            time(&field(&list(count, " + ", |_| nested.clone())), false)
         };
         assert_near_linear(160, deep);
         let metrics = |count| {
             let metrics = list(count, "", |at| {
                 format!("      - {{name: m{at}, expression: {{sql: SUM(x{at}) / COUNT(*)}}}}\n")
             });
-            time(&wide(count, "a", &metrics, ""))
+            time(&wide(count, "a", &metrics, ""), false)
         };
         assert_near_linear(10_000, metrics);
         let windowed = |count: usize| {
@@ -142,7 +152,7 @@ fn checking_scales() {
             let metrics = format!("      - {{name: all, expression: {{sql: SUM({sum})}}}}\n");
             let calls = list(count, " + ", |_| "AGG(t.all)".to_owned());
             let of_model = format!("metrics:\n  - {{name: m, expression: {{sql: {calls}}}}}\n");
-            time(&wide(count, "SUM(a) OVER ()", &metrics, &of_model))
+            time(&wide(count, "SUM(a) OVER ()", &metrics, &of_model), false)
         };
         assert_near_linear(8_000, windowed);
         let blocked = |count: usize| {
@@ -150,7 +160,7 @@ fn checking_scales() {
             let metrics = format!("      - {{name: all, expression: {{sql: {sum}}}}}\n");
             let calls = list(count, " + ", |_| "AGG(t.all)".to_owned());
             let of_model = format!("metrics:\n  - {{name: m, expression: {{sql: {calls}}}}}\n");
-            time(&wide(1, "a", &metrics, &of_model))
+            time(&wide(1, "a", &metrics, &of_model), true)
         };
         assert_near_linear(2_000, blocked);
         let relationships = |count| {
@@ -167,10 +177,13 @@ fn checking_scales() {
                     at + 1
                 )
             });
-            time(&format!(
-                "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n{datasets}relationships:\n\
+            time(
+                &format!(
+                    "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n{datasets}relationships:\n\
                  {relationships}"
-            ))
+                ),
+                false,
+            )
         };
         assert_near_linear(10_000, relationships);
     });

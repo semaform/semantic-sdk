@@ -101,7 +101,7 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
             let (expression, needs) = split(found);
             groups.push(Group::of_owner(
                 Owner::Field(id),
-                field.name().span,
+                field.span(),
                 field.datatype(),
                 seen,
                 needs,
@@ -189,7 +189,7 @@ fn check_metric(
     let (expression, outcome) = expression.unzip();
     let group = Group::of_owner(
         Owner::Metric(id),
-        metric.name().span,
+        metric.span(),
         metric.datatype(),
         seen,
         needs,
