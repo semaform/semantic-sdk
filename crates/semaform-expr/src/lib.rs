@@ -55,15 +55,32 @@
 //! | EXP005 | Parentheses are needed |
 //! | EXP006 | The expression is over a limit |
 //! | EXP007 | There is no expression, only spaces or comments |
+//! | EXP020 | The dataset has no such field |
+//! | EXP021 | The model has no such dataset |
+//! | EXP022 | The dataset has no such metric, inside `AGG` |
+//! | EXP023 | A name has the wrong number of parts, or a qualifier that is not allowed |
+//! | EXP024 | A metric is used without `AGG`, or where metrics cannot be used |
+//! | EXP025 | `AGG` is not allowed here, or its call has the wrong form |
+//! | EXP026 | `METRIC` cannot be called |
+//! | EXP027 | SQL does not tell two declared names apart |
+//! | EXP028 | `source` names a field here, so source columns cannot be used |
+//! | EXP029 | Not a unit that `DATEADD` and `DATEDIFF` know |
+//! | EXP030 | A name is over 128 characters |
+//! | EXP031 | Warning: the name is a source column, though a field has the same name |
+//! | EXP032 | The expressions of the model are too long together |
 
 mod debug;
 mod error;
 mod explain;
+#[allow(dead_code)] // Partly used until names are resolved.
+mod names;
 mod parser;
+#[allow(dead_code)] // Not public yet.
+mod resolve;
 mod token;
 mod tree;
 
-pub use error::{Code, ParseError};
+pub use error::{Code, Diagnostic, ParseError, Report, Subject};
 pub use tree::{
     Arguments, ArithmeticOp, Between, Call, Case, CaseBranch, Cast, CastTarget, Chain, ChainStep,
     Comparison, ComparisonOp, DatetimeKind, Direction, Expr, ExprKind, Extract, Filter, Frame,

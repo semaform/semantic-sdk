@@ -13,6 +13,7 @@ use std::ops::Range;
 use self::call::{Note, Remembered};
 use crate::error::{Code, ParseError};
 use crate::explain::Rejection;
+use crate::names::unquoted;
 use crate::token::{Keyword, Symbol, Token, TokenKind, lex};
 use crate::tree::{
     ArithmeticOp, Between, Chain, ChainStep, Comparison, ComparisonOp, DatetimeKind, Expr,
@@ -580,11 +581,7 @@ impl Parser<'_> {
     fn unquoted(&mut self, quote: char) -> String {
         let range = self.advance();
         let written = self.slice(range);
-        let inner = written
-            .strip_prefix(quote)
-            .and_then(|rest| rest.strip_suffix(quote))
-            .unwrap_or(written);
-        inner.replace(&format!("{quote}{quote}"), &quote.to_string())
+        unquoted(written, quote)
     }
 }
 

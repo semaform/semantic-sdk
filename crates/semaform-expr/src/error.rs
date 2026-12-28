@@ -1,9 +1,11 @@
-//! What a rejected expression reports.
+//! What is reported about expressions.
 
 use std::fmt;
 use std::ops::Range;
 
-use semaform_model::Span;
+use semaform_model::{Dataset, Field, Metric, Related, Severity, Span};
+
+use crate::names::shortened;
 
 macro_rules! codes {
     ($($(#[$doc:meta])* $name:ident = $text:literal,)*) => {
@@ -44,6 +46,32 @@ codes! {
     OverLimit = "EXP006",
     /// There is no expression, only spaces or comments.
     Empty = "EXP007",
+    /// The dataset has no field with this name.
+    UnknownField = "EXP020",
+    /// The model has no dataset with this name.
+    UnknownDataset = "EXP021",
+    /// The dataset has no metric with this name.
+    UnknownMetric = "EXP022",
+    /// A name has the wrong number of parts, or a qualifier that is not allowed.
+    WrongQualifier = "EXP023",
+    /// A metric is used without `AGG`, or where metrics cannot be used.
+    MisplacedMetric = "EXP024",
+    /// `AGG` is not allowed here, or its call has the wrong form.
+    MisplacedAgg = "EXP025",
+    /// `METRIC` cannot be called.
+    ReservedMetric = "EXP026",
+    /// SQL does not tell two declared names apart.
+    NamesCollide = "EXP027",
+    /// `source` names a field here, so source columns cannot be used.
+    SourceIsField = "EXP028",
+    /// Not a unit that `DATEADD` and `DATEDIFF` know.
+    UnknownDatePart = "EXP029",
+    /// A name is over 128 characters.
+    NameTooLong = "EXP030",
+    /// A warning: the name is a source column, though a field has the same name.
+    ShadowedField = "EXP031",
+    /// The expressions of the model are too long together.
+    ModelOverLimit = "EXP032",
 }
 
 impl fmt::Display for Code {
@@ -99,6 +127,70 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+/// What a diagnostic is about, by the names in the document. Names are cut at 128
+/// characters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Subject {
+    Dataset(String),
+    Field { dataset: String, name: String },
+    DatasetMetric { dataset: String, name: String },
+    ModelMetric(String),
+}
+
+impl Subject {
+    pub(crate) fn dataset(dataset: &Dataset) -> Self {
+        Self::Dataset(shortened(&dataset.name().value))
+    }
+
+    pub(crate) fn field(dataset: &Dataset, field: &Field) -> Self {
+        Self::Field {
+            dataset: shortened(&dataset.name().value),
+            name: shortened(&field.name().value),
+        }
+    }
+
+    pub(crate) fn dataset_metric(dataset: &Dataset, metric: &Metric) -> Self {
+        Self::DatasetMetric {
+            dataset: shortened(&dataset.name().value),
+            name: shortened(&metric.name().value),
+        }
+    }
+
+    pub(crate) fn model_metric(metric: &Metric) -> Self {
+        Self::ModelMetric(shortened(&metric.name().value))
+    }
+}
+
+/// One problem found while resolving a model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Diagnostic {
+    pub code: Code,
+    pub severity: Severity,
+    pub message: String,
+    pub subject: Subject,
+    /// The bytes of the expression text at fault. `None` for a declared name.
+    pub range: Option<Range<usize>>,
+    /// The place in the document.
+    pub span: Span,
+    /// False if `span` is the whole expression because nothing closer is known.
+    pub span_is_exact: bool,
+    pub related: Vec<Related>,
+    pub hint: Option<String>,
+}
+
+/// Everything found while resolving a model, by place in the document and then code.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Report {
+    pub diagnostics: Vec<Diagnostic>,
+    /// Errors found but left out because there were too many.
+    pub omitted_errors: usize,
+    /// Warnings found but left out because there were too many.
+    pub omitted_warnings: usize,
+}
 
 #[cfg(test)]
 mod tests {
