@@ -317,13 +317,14 @@ mod tests {
 
     /// Each token's kind and text, without the end.
     fn tokens(text: &str) -> Vec<(TokenKind, &str)> {
-        let mut found: Vec<_> = lex(text)
-            .expect("within the limits")
-            .into_iter()
-            .map(|token| (token.kind, &text[token.range]))
-            .collect();
-        assert_eq!(found.pop(), Some((TokenKind::End, "")));
-        found
+        let mut found = lex(text).expect("within the limits");
+        let end = found.pop().expect("an end");
+        assert_eq!(
+            (end.kind, end.range),
+            (TokenKind::End, text.len()..text.len())
+        );
+        let slice = |token: Token| (token.kind, &text[token.range]);
+        found.into_iter().map(slice).collect()
     }
 
     fn kinds(text: &str) -> Vec<TokenKind> {
@@ -376,6 +377,7 @@ mod tests {
         assert_eq!(tokens("a -- b\nc"), [(NAME, "a"), (NAME, "c")]);
         assert_eq!(tokens("a -- b\rc"), [(NAME, "a"), (NAME, "c")]);
         assert_eq!(tokens("-- a"), []);
+        assert_eq!(tokens("a /* gr\u{f6}\u{df}e */ "), [(NAME, "a")]);
         assert_eq!(tokens("/**/"), []);
         assert_eq!(kinds("/*/"), [TokenKind::Bad(Bad::Unterminated)]);
     }
