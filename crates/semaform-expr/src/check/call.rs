@@ -68,7 +68,14 @@ pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) 
     {
         walk.all(&what, Family::Number, &sort_items);
     }
-    if let Some(window) = &call.over {
+    let refuses_frame = matches!(
+        signature.kind,
+        Kind::Window {
+            takes_frame: false,
+            ..
+        }
+    );
+    if let (Some(window), false) = (&call.over, refuses_frame) {
         check_frame(
             walk,
             window,

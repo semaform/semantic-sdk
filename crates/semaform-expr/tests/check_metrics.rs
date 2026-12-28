@@ -162,6 +162,11 @@ fn clauses_belong_to_certain_functions() {
             "ROW_NUMBER() FILTER (WHERE active) OVER (ORDER BY SUM(amount))",
             "EXP041 FILTER (WHERE active)",
         ),
+        // Nothing else about a frame matters where none can be.
+        (
+            "RANK() OVER (ORDER BY MIN(day) RANGE 1 PRECEDING)",
+            "EXP041 RANGE 1 PRECEDING",
+        ),
         ("COUNT()", "EXP041 COUNT()"),
         ("COUNT(id, cost)", "EXP041 COUNT(id, cost)"),
         (
