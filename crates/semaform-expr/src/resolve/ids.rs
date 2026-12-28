@@ -66,6 +66,21 @@ pub struct RelationshipId {
     pub(crate) index: usize,
 }
 
+/// A key of a dataset in one [`ResolvedModel`](crate::ResolvedModel) and its clones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct KeyId {
+    pub(crate) dataset: DatasetId,
+    pub(crate) index: usize,
+}
+
+impl KeyId {
+    /// The dataset that declares the key.
+    #[must_use]
+    pub fn dataset(self) -> DatasetId {
+        self.dataset
+    }
+}
+
 /// A metric of a dataset or of the whole model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MetricId {

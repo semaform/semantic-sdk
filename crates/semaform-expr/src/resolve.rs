@@ -95,8 +95,9 @@ pub fn resolve_with(
     let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
     let symbols = Symbols::build(&model, id, &mut sink);
     let columns = Columns::resolve(&model, id, &symbols, &mut sink);
-    let links = columns.and_then(|columns| {
-        joins::links(&model, &columns, id, limits.max_key_lookups(), &mut sink)
+    let joins = columns.and_then(|columns| {
+        let links = joins::links(&model, &columns, id, limits.max_key_lookups(), &mut sink)?;
+        Some(Joins::new(links, columns.keys))
     });
     let mut reader = Reader {
         model: &model,
@@ -136,11 +137,10 @@ pub fn resolve_with(
     };
     let metrics = all(model.metrics().iter().map(read));
 
-    let dataset_count = model.datasets().len();
     let failed = reader.sink.failed();
     let report = reader.sink.finish();
-    let (Some(fields), Some(dataset_metrics), Some(metrics), Some(links), false) =
-        (all(fields), all(dataset_metrics), metrics, links, failed)
+    let (Some(fields), Some(dataset_metrics), Some(metrics), Some(joins), false) =
+        (all(fields), all(dataset_metrics), metrics, joins, failed)
     else {
         return Err(ResolveError { report });
     };
@@ -150,7 +150,7 @@ pub fn resolve_with(
         fields,
         dataset_metrics,
         metrics,
-        joins: Joins::new(links, dataset_count),
+        joins,
     });
     Ok(Resolved { model, report })
 }

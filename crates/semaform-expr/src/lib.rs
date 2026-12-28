@@ -213,13 +213,13 @@ mod tree;
 
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
 pub use resolve::ids::{
-    DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId, RelationshipId,
+    DatasetId, DatasetMetricId, FieldId, KeyId, MetricId, ModelMetricId, RelationshipId,
 };
 pub use resolve::limits::ResolveLimits;
 pub use resolve::path::{Ambiguity, Crossing, CrossingKind, JoinPath, PathError};
 pub use resolve::resolved::{
-    DatePart, FieldPair, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Step, Target,
-    UniqueBy,
+    DatePart, FieldPair, KeyKind, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Step,
+    Target, UniqueBy,
 };
 pub use resolve::{ResolveError, Resolved, resolve, resolve_with};
 pub use tree::{

@@ -126,11 +126,13 @@ pub(crate) struct Joins {
     pub(crate) links: Vec<Link>,
     /// For each dataset, in the order of the relationships.
     pub(crate) steps: Vec<Vec<Step>>,
+    /// For each dataset, the primary key and the unique keys.
+    pub(crate) keys: Vec<Vec<Vec<FieldId>>>,
 }
 
 impl Joins {
-    pub(crate) fn new(links: Vec<Link>, dataset_count: usize) -> Self {
-        let mut steps = vec![Vec::new(); dataset_count];
+    pub(crate) fn new(links: Vec<Link>, keys: Vec<Vec<Vec<FieldId>>>) -> Self {
+        let mut steps = vec![Vec::new(); keys.len()];
         for direction in links.iter().flat_map(Link::directions) {
             if let Some(steps) = steps.get_mut(direction.step.from.index)
                 && direction.is_allowed
@@ -138,7 +140,7 @@ impl Joins {
                 steps.push(direction.step.clone());
             }
         }
-        Self { links, steps }
+        Self { links, steps, keys }
     }
 }
 

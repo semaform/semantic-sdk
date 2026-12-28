@@ -5,7 +5,7 @@ use std::sync::Arc;
 use semaform_model::{Dataset, Field, Metric, Relationship, SemanticModel};
 
 use super::ids::{
-    DatasetId, DatasetMetricId, FieldId, MetricId, ModelId, ModelMetricId, RelationshipId,
+    DatasetId, DatasetMetricId, FieldId, KeyId, MetricId, ModelId, ModelMetricId, RelationshipId,
 };
 use super::joins::Joins;
 use crate::tree::{Expr, Ident};
@@ -109,6 +109,31 @@ impl ResolvedModel {
         }
     }
 
+    /// The primary key, if there is one, and then the unique keys. None for an id from
+    /// another resolved model.
+    pub fn keys(&self, id: DatasetId) -> impl Iterator<Item = KeyId> + use<> {
+        let keys = self.own(id).and_then(|index| self.0.joins.keys.get(index));
+        (0..keys.map_or(0, Vec::len)).map(move |index| KeyId { dataset: id, index })
+    }
+
+    /// `None` for an id from another resolved model.
+    #[must_use]
+    pub fn key_kind(&self, id: KeyId) -> Option<KeyKind> {
+        let has_primary = self.dataset(id.dataset)?.primary_key().is_some();
+        Some(match id.index {
+            0 if has_primary => KeyKind::Primary,
+            _ => KeyKind::Unique,
+        })
+    }
+
+    /// The fields of a key, in the order written. `None` for an id from another resolved
+    /// model.
+    #[must_use]
+    pub fn key_fields(&self, id: KeyId) -> Option<&[FieldId]> {
+        let keys = self.0.joins.keys.get(self.own(id.dataset)?)?;
+        keys.get(id.index).map(Vec::as_slice)
+    }
+
     /// The relationships, in the order declared.
     pub fn relationships(&self) -> impl Iterator<Item = RelationshipId> {
         let model = self.0.id;
@@ -149,6 +174,15 @@ impl ResolvedModel {
     fn own(&self, id: DatasetId) -> Option<usize> {
         (id.model == self.0.id).then_some(id.index)
     }
+}
+
+/// What a model claims about a key. Nothing is checked against data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyKind {
+    /// No two rows have the same values, and none of the fields is ever null.
+    Primary,
+    /// No two rows have the same values, but any number of rows can have nulls.
+    Unique,
 }
 
 /// Two fields that must be equal for rows to match.

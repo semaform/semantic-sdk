@@ -1296,3 +1296,53 @@ fn published_examples_have_their_paths() {
         &[("orders_to_customers", "orders", "customers")],
     );
 }
+
+/// The keys of a dataset, as `kind:fields`.
+fn keys(model: &ResolvedModel, dataset: &str) -> Vec<String> {
+    let id = find(model, dataset);
+    let keys = model.keys(id).map(|key| {
+        assert_eq!(key.dataset(), id);
+        let fields = model.key_fields(key).expect("its fields");
+        let names = fields.iter().map(|&field| {
+            assert_eq!(field.dataset(), id);
+            model.field(field).expect("a field").name().value.as_str()
+        });
+        let names: Vec<_> = names.collect();
+        format!(
+            "{:?}:{}",
+            model.key_kind(key).expect("its kind"),
+            names.join(",")
+        )
+    });
+    keys.collect()
+}
+
+#[test]
+fn keys_are_listed() {
+    let text = document(
+        &[
+            dataset(
+                "all",
+                &["a", "b", "c"],
+                ", primary_key: [b, a], unique_keys: [[c], [a, c]]",
+            ),
+            dataset("unique", &["a"], ", unique_keys: [[a]]"),
+            dataset("none", &["a"], ""),
+        ],
+        &[],
+    );
+    let model = resolved(&text);
+    assert_eq!(
+        keys(&model, "all"),
+        ["Primary:b,a", "Unique:c", "Unique:a,c"]
+    );
+    assert_eq!(keys(&model, "unique"), ["Unique:a"]);
+    assert_eq!(keys(&model, "none"), [""; 0]);
+
+    let other = resolved(&text);
+    let id = find(&model, "all");
+    assert_eq!(other.keys(id).count(), 0);
+    let key = model.keys(id).next().expect("a key");
+    assert!(other.key_kind(key).is_none() && other.key_fields(key).is_none());
+    assert!(model.clone().key_kind(key).is_some());
+}
