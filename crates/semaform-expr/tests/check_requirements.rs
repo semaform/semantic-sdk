@@ -303,6 +303,13 @@ fn keys_and_joins() {
         of_joins(&text_to_number),
         ["pair 0: r", "one from orders by DeclaredKey: r"]
     );
+    // One side only claims to be a number.
+    let claimed = by_id.replace("[customer]", "[untyped]");
+    let text = joined(&format!("relationships:\n{claimed}"))
+        .replace("{sql: o}}", "{sql: o}, datatype: Integer}");
+    let found = show(&text);
+    assert!(found.contains(&"declared Integer: untyped".to_owned()));
+    assert!(found.contains(&"pair 0: r".to_owned()));
     let composite = "  - {name: r, from: orders, to: customers, \
                      from_columns: [code, untyped], to_columns: [code, day]}\n";
     assert_eq!(
