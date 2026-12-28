@@ -2,7 +2,8 @@
 //!
 //! An Ossie field or metric is defined by an expression in a small SQL language that is
 //! the same for every warehouse. [`parse`] turns the expression of a loaded model into a
-//! tree, and [`parse_text`] does it for any text. An error says where it is.
+//! tree, and [`parse_text`] does it for any text. An error says where it is. [`resolve`]
+//! parses all expressions of a model and finds what their names refer to.
 //!
 //! ```
 //! use semaform_expr::{Code, ExprKind, parse_text};
@@ -17,9 +18,66 @@
 //! # Ok::<(), semaform_expr::ParseError>(())
 //! ```
 //!
+//! # Names
+//!
+//! What a name means depends on where it is written:
+//!
+//! | Where | Written | Refers to |
+//! |---|---|---|
+//! | Field | `column` | A column of the dataset's source |
+//! | Dataset's metric | `field` | A declared field of that dataset |
+//! | Dataset's metric | `source.column` | A column of the source |
+//! | Dataset's metric | `AGG(source.measure)` | A measure of the source |
+//! | Model's metric | `dataset.field` | A declared field |
+//! | Model's metric | `AGG(dataset.metric)` | A dataset's metric |
+//!
+//! Everything else is an error. Names compare as in SQL: `id` and `ID` are the same, and
+//! `"id"` is different from both. A declared name such as `Order Count` has to be written
+//! `"Order Count"`.
+//!
+//! ```
+//! use std::sync::Arc;
+//!
+//! use semaform_expr::{Code, ResolvedExpression, Target, resolve};
+//! use semaform_model::{Format, load_str};
+//!
+//! let text = r#"
+//! version: "0.3.0.dev0"
+//! name: shop
+//! datasets:
+//!   - name: orders
+//!     source: sales.public.orders
+//!     fields:
+//!       - {name: amount, expression: {sql: amount_cents / 100}}
+//! metrics:
+//!   - {name: revenue, expression: {sql: SUM(orders.amount)}}
+//! "#;
+//! let model = load_str("shop.yaml", text, Format::Yaml)?.model;
+//! let shop = resolve(Arc::new(model))?.model;
+//!
+//! let revenue = shop.metrics().next().expect("the metric");
+//! let Some(ResolvedExpression::Portable(sql)) = shop.metric_expression(revenue) else {
+//!     panic!("it has portable SQL");
+//! };
+//! let Target::Field(field) = sql.references()[0].target else {
+//!     panic!("it uses a field");
+//! };
+//! assert_eq!(shop.field(field).expect("a field").name().value, "amount");
+//!
+//! let wrong = text.replace("orders.amount", "orders.total");
+//! let model = load_str("shop.yaml", &wrong, Format::Yaml)?.model;
+//! let error = resolve(Arc::new(model)).unwrap_err();
+//! assert_eq!(error.report.diagnostics[0].code, Code::UnknownField);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Resolving does not check that source columns and measures exist, because the document
+//! does not list them. It does not check functions, types, or whether an aggregate makes
+//! sense where it is. It also accepts a `FILTER` on another dataset than its aggregate.
+//!
 //! # What a tree does not promise
 //!
-//! Only the syntax is checked. A tree can name fields, functions and types that do not
+//! Parsing checks only the syntax. A tree can name fields, functions and types that do not
 //! exist, give a function the wrong arguments, or compare a date with a number.
 //!
 //! The tree keeps the order of evaluation that the author wrote: `a + (b + c)` and
@@ -41,6 +99,8 @@
 //! `a + b + c` add none. Going over a limit is an error, and never a stack overflow on a thread with
 //! 1 MiB of stack. `POSITION(x IN y)` can be read in several ways, and reaching the limit
 //! in one of them is an error even if another would fit.
+//!
+//! [`resolve`] also limits the expressions of a model together. See [`ResolveLimits`].
 //!
 //! # Error codes
 //!

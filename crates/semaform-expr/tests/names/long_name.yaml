@@ -1,4 +1,5 @@
-#! EXP030 10:20
+#! EXP030 11:20
+#! differs: upstream does not check the limit of 128 characters
 version: "0.3.0.dev0"
 name: shop
 datasets:

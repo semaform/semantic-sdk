@@ -850,6 +850,8 @@ dependencies = [
  "icu_properties",
  "proptest",
  "semaform-model",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

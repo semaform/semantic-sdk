@@ -1,0 +1,10 @@
+#! EXP027 10:16
+#! differs: upstream compares names as the loader does, which finds no conflict
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - {name: i, expression: {sql: a}}
+      - {name: ı, expression: {sql: a}}

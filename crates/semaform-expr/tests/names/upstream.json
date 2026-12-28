@@ -1,0 +1,388 @@
+{
+  "recorded_with": {
+    "commit": "f04ba81e3ba6ada74d7f19208af8709bedb10252",
+    "python": "3.11.5",
+    "pyyaml": "6.0.5",
+    "sqlglot": "30.41.0"
+  },
+  "documents": {
+    "dataset_metric_agg_expression.yaml": {
+      "sha256": "2055ce5d5908864acc5d5c994c80867ceb56cbe3b4f1640efecf4f69c3bdf3a5",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_agg_field.yaml": {
+      "sha256": "bbd3c5f5c7cc75ad1cb08acb3ec586f84738943f4eea6127688dbd5fe432596d",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_agg_filter.yaml": {
+      "sha256": "22e61f9679163b70098960134687c222e41ab678638994d8e14cd57643886389",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_agg_sibling.yaml": {
+      "sha256": "6d7ce5e23395033f749f1329211e6dbf0928b5a43b5e3f03f3ae682a17c1002f",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_agg_window.yaml": {
+      "sha256": "6f75d1555f8a1cf99e53af80aebdfb22ef519d9e58cc5e6872749ec7c9158ee8",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_fields_and_source.yaml": {
+      "sha256": "de8bbf21ec7be33615be54a13d9f133dd2e8ae5770b1ab5c3aa83fa19788156e",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_other_dataset.yaml": {
+      "sha256": "29873f43784b46a83b394efdcf49d5475a4494407737c5374a34b4a6a0b2bf57",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "invalid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_own_qualifier.yaml": {
+      "sha256": "1a5ecc5e96da168b17640f05819bfe6dc838d62110f3ff54fde02665548007e7",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "invalid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_sibling_metric.yaml": {
+      "sha256": "df9f9c23062591f434046a8e9e62287ceca018edbe65b57be8f38d28d2d70eb3",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "invalid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_source_measure.yaml": {
+      "sha256": "de7d5f3a0a6408df018eaadb0e608e89d30a4644a759cf247fd427b80a7c84bf",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "dataset_metric_unknown_field.yaml": {
+      "sha256": "ff9239d87175aac4bb743e2fc7419476d9ef0e0ef8e5b59d23e3968c139ca66d",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "invalid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "date_unit_wrong.yaml": {
+      "sha256": "192b639c6ff80fdb9e68002b04376c549a76cbecdab682ac4504444bc93f8fd6",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "invalid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "date_units.yaml": {
+      "sha256": "b242a87cf7aa8768f4bf596e7bfceb258914d69e0f13a4b3eb61d47aec9add6c",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "declared_in_quotes.yaml": {
+      "sha256": "28dd3ac170fa673d787407875951061055a3cda855be8797058daa7ad402aded",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "field_calls_agg.yaml": {
+      "sha256": "025c669d0cf6ed08ecf678f03f3f780842176404234cbc768f0f85006f3302cc",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "invalid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "field_calls_metric.yaml": {
+      "sha256": "02aa1f348a5c353d18110f197eb3edc26ce25166ea8f29583bb837b995d4de09",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "invalid"
+    },
+    "field_named_source.yaml": {
+      "sha256": "8c11ba9a40555f6d35f79b5889dd147aa945ea850cb8eab0496a68acad0711d3",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "invalid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "field_qualified.yaml": {
+      "sha256": "1838a0694d049f713f33ae63c8c5a558c41236aa57634f0bedeaa24767919498",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "invalid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "field_shadow_passes_through.yaml": {
+      "sha256": "d8e7456b7b05046bcff2627b2a2a76a486f79c7eb5fbd983ca83036f876ac254",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "field_shadows.yaml": {
+      "sha256": "7be4ec97bd890a0934ad1d3d0d95e076c701f250e61410f102e1db2dd5e37235",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "warning",
+      "validate_sql": "valid"
+    },
+    "field_source_qualified.yaml": {
+      "sha256": "2512964caf8959eb6ec15b7d866c2995a189d3913e018d0b34036232bd8e51d0",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "folded_and_multibyte.yaml": {
+      "sha256": "e0d795f1faaa62bf7ff39233b7b67629cc05765fa3e296e737b0e0e5a9e688ed",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "invalid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "long_name.yaml": {
+      "sha256": "d480049c9c70b465da5b28f8d91f926953cc5f233e05f6f01f47656d468c8805",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_agg_field.yaml": {
+      "sha256": "fab3457a6e5a84f6ab12176ef4b2b4b1f6ec2a7930b089e0a2bd2c2005cbf462",
+      "validate_metric_references": "invalid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_agg_metric.yaml": {
+      "sha256": "8206ed51568b9793ff5f744eff6c9acb74dafba7d34c5bcee8cdc85e2177aeef",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_agg_other_metric.yaml": {
+      "sha256": "3d7ff800367a123b9ba19998e8def52cf671a0fea092372f6110ddfd7130e82d",
+      "validate_metric_references": "invalid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_date_unit.yaml": {
+      "sha256": "cb415345486e2368970c010fd3ef2e368b76c0d6cc4f6ea288fbe6da370179bf",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_fields.yaml": {
+      "sha256": "a3f764aacb58fcd2db5eaf9afe2b696d334a3cdfd8354663cb44195d4c2a1f6d",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_metric_call.yaml": {
+      "sha256": "c3105ad134520fc79ae8db6d4334d6c7baf4b2f5ac28727e5309e555d29908fe",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "invalid"
+    },
+    "model_metric_metric_without_agg.yaml": {
+      "sha256": "17668a028cf1c2494a2fe9f1494b6cd1c58c96479c72aaeae4190b5807f262fe",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_other_metric.yaml": {
+      "sha256": "e55572fa48bf8580967fef1e402bd9147527322413d0c9606a209c8c3db9cbb6",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_quoted.yaml": {
+      "sha256": "31dec3b33ddb9d57b5973f8ce3027d143c6a52aaa4cc6f4ef4332c91c0e4d2e6",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_quoted_lower_case.yaml": {
+      "sha256": "6c39e084954649200d0a770c3e58763e116012a66be27623611b1a4fe1a37ce9",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_source_qualifier.yaml": {
+      "sha256": "be3fcfdc790718d67cdd880c884586ebfcdccfc4e24f2d6793d4b7504c3b6073",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_syntax.yaml": {
+      "sha256": "7ad08c94292ed66e8caf2cae21866abf15aeefdaec0f73e354e62626c728ae49",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "invalid"
+    },
+    "model_metric_unknown_dataset.yaml": {
+      "sha256": "c9d0b3e117d999469f20fb4ec2e701555ba076b2ed097b6653c2fbedaaa716fd",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_unknown_field.yaml": {
+      "sha256": "77f84258302fa2d191d115a8d1533d3cd4324611fd834b53a6f494dc44db1205",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_unknown_metric.yaml": {
+      "sha256": "ffc4efe89643c9f80fda3c0cb72c217a2dd4918ccdc1bb40bb01e335f9c31c7b",
+      "validate_metric_references": "invalid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "model_metric_unqualified.yaml": {
+      "sha256": "aa61923c66d1adf009ac2e431bbeb63dd262c48dca00fa0d1a3ba30e07894c3b",
+      "validate_metric_references": "warning",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "names_collide.yaml": {
+      "sha256": "1c15f99fbef5f76c578a148cbbdcc8d1a3e79c8ccc2b3259faf162b7a3f08301",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "repeated.yaml": {
+      "sha256": "b2e6eab37d7c0cda8192d3007fe6bcc2712b746e447e0f0d872ba9fb8f3b0510",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "invalid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "valid"
+    },
+    "syntax_error.yaml": {
+      "sha256": "112786c8b860a45d9d178d3f1d51ddbfb8ce54a0918dd441818d664673eb8d6c",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "invalid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "invalid"
+    }
+  }
+}

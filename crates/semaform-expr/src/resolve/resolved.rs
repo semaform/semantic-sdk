@@ -111,6 +111,53 @@ impl ResolvedModel {
 }
 
 /// The expression of a field or metric.
+///
+/// A portable expression can use a field or metric that has only text for single dialects.
+/// Before translating one, check what it uses, and what that uses:
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use semaform_expr::{MetricId, ResolvedExpression, ResolvedModel, Target, resolve};
+/// use semaform_model::{Format, load_str};
+///
+/// fn is_portable(model: &ResolvedModel, expression: Option<&ResolvedExpression>) -> bool {
+///     let Some(ResolvedExpression::Portable(sql)) = expression else {
+///         return false;
+///     };
+///     // This ends, because fields use only source columns, a dataset's metrics only its
+///     // fields, and nothing can use the model's metrics.
+///     sql.references().iter().all(|reference| match &reference.target {
+///         Target::Field(id) => is_portable(model, model.field_expression(*id)),
+///         Target::DatasetMetric(id) => {
+///             is_portable(model, model.metric_expression(MetricId::Dataset(*id)))
+///         }
+///         Target::SourceColumn(_) | Target::SourceMeasure(_) | Target::DatePart(_) => true,
+///         _ => false,
+///     })
+/// }
+///
+/// let text = r#"
+/// version: "0.3.0.dev0"
+/// name: shop
+/// datasets:
+///   - name: orders
+///     source: sales.public.orders
+///     metrics:
+///       - name: revenue
+///         expression:
+///           nonportable_dialects: [{dialect: SNOWFLAKE, expression: "SUM(v:amount::int)"}]
+/// metrics:
+///   - {name: doubled, expression: {sql: AGG(orders.revenue) * 2}}
+/// "#;
+/// let model = load_str("shop.yaml", text, Format::Yaml)?.model;
+/// let shop = resolve(Arc::new(model))?.model;
+/// let doubled = shop.metrics().last().expect("the metric");
+/// let expression = shop.metric_expression(doubled);
+/// assert!(matches!(expression, Some(ResolvedExpression::Portable(_))));
+/// assert!(!is_portable(&shop, expression));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub enum ResolvedExpression {
     Portable(ResolvedSql),

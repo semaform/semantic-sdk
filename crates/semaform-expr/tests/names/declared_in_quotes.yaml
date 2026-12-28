@@ -1,0 +1,11 @@
+#! ok
+#! differs: upstream takes the quotes of `"id"` for a part of the name
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - {name: '"id"', expression: {sql: o_id}}
+metrics:
+  - {name: count, expression: {sql: 'COUNT(orders."id")'}}

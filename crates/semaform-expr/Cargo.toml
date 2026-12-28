@@ -1,6 +1,6 @@
 [package]
 name = "semaform-expr"
-description = "Parses portable Apache Ossie expressions"
+description = "Parses portable Apache Ossie expressions and finds what their names refer to"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,3 +12,5 @@ semaform-model = { path = "../semaform-model", version = "0.1.0" }
 
 [dev-dependencies]
 proptest = "1.12"
+serde_json = "1"
+sha2 = "0.11"

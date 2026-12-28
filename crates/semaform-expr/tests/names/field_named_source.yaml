@@ -1,0 +1,11 @@
+#! EXP028 11:45
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - {name: source, expression: {sql: channel}}
+    metrics:
+      - {name: channels, expression: {sql: COUNT(source)}}
+      - {name: sales, expression: {sql: SUM(source.amount)}}

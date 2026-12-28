@@ -6,8 +6,9 @@ Shared Rust libraries for semantic models, SQL, expressions, dialects and ADBC c
 models in YAML or JSON. It reads version `0.3.0.dev0` of the format. SQL expressions are kept
 as text and are not checked. Run `cargo doc -p semaform-model --open` for its documentation.
 
-`semaform-expr` parses the portable SQL expressions of those models and reports errors with
-their place in the document. It checks syntax only, and not whether names or functions exist.
+`semaform-expr` parses the portable SQL expressions of those models, finds which fields,
+metrics and source columns their names refer to, and reports errors with their place in the
+document. It does not check functions, types, or whether source columns exist.
 Run `cargo doc -p semaform-expr --open` for its documentation.
 
 The other crates are scaffolding only.
