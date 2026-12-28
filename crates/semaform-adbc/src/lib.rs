@@ -83,7 +83,9 @@
 //! | ADB022 | The driver failed to connect |
 //! | ADB023 | The connection is for another driver than the loaded one |
 
+mod connection;
 mod connections;
+mod driver;
 mod error;
 mod file;
 mod find;
@@ -92,9 +94,10 @@ mod pin;
 mod redact;
 mod reference;
 
+pub use connection::Connection;
 pub use connections::{ConnectionProfile, Connections};
 pub use error::{Code, DriverFailure, DriverStatus, Error, Location};
 pub use find::{FoundDriver, Manifest, SearchPaths, platform};
-pub use load::{Connection, LoadedDriver};
+pub use load::LoadedDriver;
 pub use pin::{DriverPin, DriverPins, PinnedDriver};
 pub use reference::{NotUnicode, ResolvedProfile, environment};

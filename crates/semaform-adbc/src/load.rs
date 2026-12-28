@@ -4,15 +4,15 @@
 
 use std::path::{Path, PathBuf};
 
-use adbc_core::constants::ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA;
-use adbc_core::error::Status;
 use adbc_core::options::{OptionDatabase, OptionValue};
 use adbc_core::{Database as _, Driver as _};
-use adbc_driver_manager::{ManagedConnection, ManagedDatabase, ManagedDriver};
+use adbc_driver_manager::ManagedDriver;
 
-use crate::error::{Code, DriverFailure, DriverStatus, Error, shown, shown_path};
+use crate::connection::Connection;
+use crate::driver::{driver_error, not_started};
+use crate::error::{Code, Error, shown, shown_path};
 use crate::pin::PinnedDriver;
-use crate::redact::{MESSAGE_LIMIT, Reason, Redacted, Secrets};
+use crate::redact::Secrets;
 use crate::reference::ResolvedProfile;
 
 /// A driver that runs. Its library stays loaded until the process ends.
@@ -59,7 +59,7 @@ impl LoadedDriver {
                 .with_hint("find, check and load the driver for this connection"));
         }
         let secrets = Secrets::new(profile.secrets.iter().cloned());
-        let failed = |code, error| driver_error(code, &profile.name, &error, &secrets);
+        let failed = |code, step, error| driver_error(code, &profile.name, step, &error, &secrets);
         let options = profile.options.iter().map(|(name, value)| {
             let value = OptionValue::String(value.clone());
             (OptionDatabase::from(name.as_str()), value)
@@ -68,13 +68,16 @@ impl LoadedDriver {
             .managed
             .clone()
             .new_database_with_opts(options)
-            .map_err(|error| failed(Code::DatabaseFailed, error))?;
+            .map_err(|error| {
+                failed(Code::DatabaseFailed, "failed to set up its database", error)
+            })?;
         let connection = database
             .new_connection()
-            .map_err(|error| failed(Code::ConnectionFailed, error))?;
+            .map_err(|error| failed(Code::ConnectionFailed, "failed to connect", error))?;
         Ok(Connection {
-            _connection: connection,
+            connection,
             _database: database,
+            secrets,
             name: profile.name.clone(),
             driver: self.driver.clone(),
         })
@@ -85,38 +88,6 @@ fn described(driver: &str, path: Option<&Path>) -> String {
     match path {
         Some(path) => format!("{} at {}", shown(driver), shown_path(path)),
         None => shown(driver),
-    }
-}
-
-/// An open connection. It is closed when it is dropped.
-pub struct Connection {
-    // Fields are dropped in this order.
-    _connection: ManagedConnection,
-    _database: ManagedDatabase,
-    name: String,
-    driver: String,
-}
-
-impl Connection {
-    /// The connection's name in the connections file.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The driver's name in the connections file.
-    #[must_use]
-    pub fn driver(&self) -> &str {
-        &self.driver
-    }
-}
-
-impl std::fmt::Debug for Connection {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Connection")
-            .field("name", &self.name)
-            .field("driver", &self.driver)
-            .finish_non_exhaustive()
     }
 }
 
@@ -170,101 +141,6 @@ impl PinnedDriver {
             path: self.found.path,
         })
     }
-}
-
-/// ADBC's status as ours. There is no arm for other ones, so that a new one is noticed.
-fn status(status: Status) -> DriverStatus {
-    match status {
-        // A failure cannot be `Ok`.
-        Status::Ok | Status::Unknown => DriverStatus::Unknown,
-        Status::NotImplemented => DriverStatus::NotImplemented,
-        Status::NotFound => DriverStatus::NotFound,
-        Status::AlreadyExists => DriverStatus::AlreadyExists,
-        Status::InvalidArguments => DriverStatus::InvalidArguments,
-        Status::InvalidState => DriverStatus::InvalidState,
-        Status::InvalidData => DriverStatus::InvalidData,
-        Status::Integrity => DriverStatus::Integrity,
-        Status::Internal => DriverStatus::Internal,
-        Status::IO => DriverStatus::Io,
-        Status::Cancelled => DriverStatus::Cancelled,
-        Status::Timeout => DriverStatus::Timeout,
-        Status::Unauthenticated => DriverStatus::Unauthenticated,
-        Status::Unauthorized => DriverStatus::Unauthorized,
-    }
-}
-
-/// What an ADBC error says beside its message.
-fn failure(error: &adbc_core::error::Error) -> DriverFailure {
-    let sqlstate = error.sqlstate.map(|c| char::from(c as u8));
-    let valid = |c: &char| c.is_ascii_uppercase() || c.is_ascii_digit();
-    DriverFailure {
-        status: status(error.status),
-        vendor_code: Some(error.vendor_code)
-            .filter(|code| *code != ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA),
-        sqlstate: sqlstate
-            .iter()
-            .all(valid)
-            .then(|| sqlstate.iter().collect()),
-    }
-}
-
-/// The error of a call to the driver. ADBC's details are dropped, because they can have
-/// anything in any encoding.
-fn driver_error(
-    code: Code,
-    connection: &str,
-    error: &adbc_core::error::Error,
-    secrets: &Secrets,
-) -> Error {
-    let step = match code {
-        Code::ConnectionFailed => "failed to connect",
-        _ => "failed to set up its database",
-    };
-    let start = format!("The driver of connection {} {step}", shown(connection));
-    let withheld = |why: &str| format!("{start}. Its message is withheld, because {why}");
-    let (message, hint) = match secrets.redact(&error.message) {
-        Redacted::Text(text) => match printable(&text) {
-            Some(text) => (format!("{start}: {text}"), None),
-            None => (withheld(TOO_LONG), None),
-        },
-        Redacted::Withheld(Reason::ShortSecret) => (
-            withheld("the connection has a secret that is too short to be found in it"),
-            Some("list options that are no secrets under `plain`"),
-        ),
-        Redacted::Withheld(Reason::TooLong) => (withheld(TOO_LONG), None),
-    };
-    let error = Error::new(code, message).with_driver(failure(error));
-    match hint {
-        Some(hint) => error.with_hint(hint),
-        None => error,
-    }
-}
-
-const TOO_LONG: &str = "it is longer than 64 KiB";
-
-/// The text with control characters escaped, except for line breaks and tabs. A terminal could
-/// take them as commands. `None` if that makes it too long.
-fn printable(text: &str) -> Option<String> {
-    let mut printable = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_control() && !matches!(c, '\n' | '\t') {
-            printable.extend(c.escape_default());
-        } else {
-            printable.push(c);
-        }
-    }
-    (printable.len() <= MESSAGE_LIMIT).then_some(printable)
-}
-
-/// The message is left out: no value has been looked up yet that it could be compared with,
-/// and the driver can read the same environment variables.
-fn not_started(driver: &str, error: &adbc_core::error::Error) -> Error {
-    let message = format!(
-        "The driver {} did not start: {}",
-        shown(driver),
-        status(error.status)
-    );
-    Error::new(Code::StartFailed, message).with_driver(failure(error))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -447,84 +323,5 @@ mod native {
     pub(super) unsafe fn start(_: &PinnedDriver) -> Result<ManagedDriver, Error> {
         let message = "Drivers can be loaded only on Linux and macOS";
         Err(Error::new(Code::LoadFailed, message))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use adbc_core::error::Error as AdbcError;
-
-    use super::*;
-
-    #[test]
-    fn every_status_has_its_own_name() {
-        for (theirs, ours, text) in [
-            (Status::Ok, DriverStatus::Unknown, "Unknown"),
-            (Status::Unknown, DriverStatus::Unknown, "Unknown"),
-            (
-                Status::NotImplemented,
-                DriverStatus::NotImplemented,
-                "NotImplemented",
-            ),
-            (Status::NotFound, DriverStatus::NotFound, "NotFound"),
-            (
-                Status::AlreadyExists,
-                DriverStatus::AlreadyExists,
-                "AlreadyExists",
-            ),
-            (
-                Status::InvalidArguments,
-                DriverStatus::InvalidArguments,
-                "InvalidArguments",
-            ),
-            (
-                Status::InvalidState,
-                DriverStatus::InvalidState,
-                "InvalidState",
-            ),
-            (
-                Status::InvalidData,
-                DriverStatus::InvalidData,
-                "InvalidData",
-            ),
-            (Status::Integrity, DriverStatus::Integrity, "Integrity"),
-            (Status::Internal, DriverStatus::Internal, "Internal"),
-            (Status::IO, DriverStatus::Io, "Io"),
-            (Status::Cancelled, DriverStatus::Cancelled, "Cancelled"),
-            (Status::Timeout, DriverStatus::Timeout, "Timeout"),
-            (
-                Status::Unauthenticated,
-                DriverStatus::Unauthenticated,
-                "Unauthenticated",
-            ),
-            (
-                Status::Unauthorized,
-                DriverStatus::Unauthorized,
-                "Unauthorized",
-            ),
-        ] {
-            assert_eq!(status(theirs), ours);
-            assert_eq!((ours.as_str(), ours.to_string().as_str()), (text, text));
-            let error = not_started("d", &AdbcError::with_message_and_status("", theirs));
-            assert!(error.message().ends_with(&format!(": {text}")), "{error}");
-        }
-    }
-
-    #[test]
-    fn what_a_driver_reports_is_checked() {
-        let mut error = AdbcError::with_message_and_status("SENTINEL", Status::Unauthenticated);
-        for (sqlstate, vendor_code, expected) in [
-            (b"28P01", 7, (Some("28P01"), Some(7))),
-            (b"ab\"c1", ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA, (None, None)),
-            (b"\0\0\0\0\0", 0, (None, Some(0))),
-            (b"\xff\xff000", -1, (None, Some(-1))),
-        ] {
-            error.sqlstate = sqlstate.map(|byte| byte as std::ffi::c_char);
-            error.vendor_code = vendor_code;
-            let failure = failure(&error);
-            assert_eq!(failure.status, DriverStatus::Unauthenticated);
-            assert_eq!((failure.sqlstate.as_deref(), failure.vendor_code), expected);
-            assert!(!format!("{:?}", not_started("d", &error)).contains("SENTINEL"));
-        }
     }
 }

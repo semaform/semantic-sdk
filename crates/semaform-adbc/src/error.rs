@@ -151,6 +151,10 @@ impl fmt::Display for DriverStatus {
 }
 
 /// What a driver reported beside its message.
+///
+/// The driver manager makes one up in a few cases: if the schema of an answer cannot be read, or
+/// if the driver does not have a function. The status is then `Internal` or `NotImplemented`.
+/// That cannot be told from a driver's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DriverFailure {
@@ -176,6 +180,7 @@ struct Inner {
     location: Option<Location>,
     hint: Option<String>,
     driver: Option<DriverFailure>,
+    may_have_run: bool,
 }
 
 impl Error {
@@ -208,6 +213,30 @@ impl Error {
     pub fn driver(&self) -> Option<&DriverFailure> {
         self.0.driver.as_ref()
     }
+
+    /// Whether a statement can have had an effect, now or later.
+    ///
+    /// It is false only if the driver was never given the SQL, and for everything that is not a
+    /// statement. It is true for every failure after that, also for a syntax error, because
+    /// neither a driver's status nor the step that failed is proof.
+    ///
+    /// **The statement may still be running.** An error says that the call has ended here, not
+    /// that the database has stopped. That holds for a time limit, for a cancelled statement,
+    /// for a lost connection and for any failure whose cause is not known.
+    ///
+    /// So after a change that failed with `true`, the order matters:
+    ///
+    /// 1. Make sure that the statement has ended, for example from the database's list of
+    ///    queries.
+    /// 2. Only then read the target, or the statement's outcome.
+    /// 3. Decide whether to repeat it.
+    ///
+    /// What was read before the end proves nothing. Only a change that does no harm when it is
+    /// repeated at any time needs none of this.
+    #[must_use]
+    pub fn may_have_run(&self) -> bool {
+        self.0.may_have_run
+    }
 }
 
 impl Error {
@@ -218,6 +247,7 @@ impl Error {
             location: None,
             hint: None,
             driver: None,
+            may_have_run: false,
         }))
     }
 
@@ -233,6 +263,12 @@ impl Error {
 
     pub(crate) fn with_driver(mut self, driver: DriverFailure) -> Self {
         self.0.driver = Some(driver);
+        self
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "used from Task 3 on"))]
+    pub(crate) fn with_may_have_run(mut self, may_have_run: bool) -> Self {
+        self.0.may_have_run = may_have_run;
         self
     }
 
@@ -300,5 +336,18 @@ pub(crate) fn list_shown(mut names: impl Iterator<Item = String>) -> String {
         (true, _) => "none".to_owned(),
         (false, 0) => first.join(", "),
         (false, more) => format!("{} and {more} more", first.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn may_have_run_is_false_by_default() {
+        let error = Error::new(Code::ConnectionFailed, "x");
+        assert!(!error.may_have_run());
+        let error = error.with_may_have_run(true).with_code(Code::StartFailed);
+        assert!(error.may_have_run());
     }
 }
