@@ -1,7 +1,7 @@
 //! Reads TOML files and gives errors their places, without quoting the file.
 #![forbid(unsafe_code)]
 
-use std::fs::{self, File};
+use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::ops::Range;
 use std::path::Path;
@@ -25,12 +25,12 @@ pub(crate) struct Document {
 pub(crate) fn read(path: &Path) -> Result<Document, Error> {
     let name = path.display().to_string();
     let failed = |why: &str| Error::new(Code::ReadFailed, format!("Cannot read `{name}`: {why}"));
-    let io = |error: std::io::Error| failed(&error.kind().to_string());
-    if !fs::metadata(path).map_err(io)?.is_file() {
-        return Err(failed("it is not a regular file"));
-    }
+    let io = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::Other => failed("it is not a regular file"),
+        kind => failed(&kind.to_string()),
+    };
     let mut bytes = Vec::new();
-    let file = File::open(path).map_err(io)?;
+    let file = open_regular(path).map_err(io)?;
     file.take(FILE_LIMIT + 1)
         .read_to_end(&mut bytes)
         .map_err(io)?;
@@ -40,6 +40,24 @@ pub(crate) fn read(path: &Path) -> Result<Document, Error> {
     match String::from_utf8(bytes) {
         Ok(text) => Document::from_text(&name, &text),
         Err(_) => Err(failed("it is not UTF-8")),
+    }
+}
+
+/// Opens a file for reading if it is a regular one. This never waits: a pipe is opened without
+/// blocking, and what was opened is checked, so that it cannot be exchanged in between.
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(std::io::Error::other("not a regular file"))
     }
 }
 

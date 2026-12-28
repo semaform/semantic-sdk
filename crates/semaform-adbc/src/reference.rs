@@ -109,6 +109,7 @@ fn is_name(name: &str) -> bool {
 
 /// An environment variable has a value that is not Unicode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NotUnicode;
 
 impl fmt::Display for NotUnicode {
@@ -172,8 +173,10 @@ impl Sizes {
                 "The option {name} of connection {connection} is larger than 256 KiB"
             ))
         } else if self.total > CONNECTION_LIMIT {
+            let name = shown(&profile.options[option].name);
             Some(format!(
-                "The options of connection {connection} are larger than 1 MiB together"
+                "The options of connection {connection} are larger than 1 MiB together, \
+                 counted up to {name}"
             ))
         } else {
             None
@@ -249,7 +252,8 @@ impl ConnectionProfile {
                 kept = 0;
             } else {
                 kept += value.len();
-                values.push(value);
+                // The caller's text can have a buffer that is much larger than itself.
+                values.push(value.into_boxed_str().into_string());
             }
         }
 
@@ -380,6 +384,32 @@ mod tests {
     }
 
     #[test]
+    fn each_reference_gets_its_own_value() {
+        let profile = profile("a = '${Z}-${A}-${Z}'\nb = '${M}${A}'").unwrap();
+        let lookup = |name: &str| Ok::<_, ()>(Some(name.to_ascii_lowercase()));
+        let resolved = profile.resolve(lookup).unwrap();
+        let expected = [("a", "z-a-z"), ("b", "ma")];
+        let expected = expected.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        assert_eq!(resolved.options, expected);
+    }
+
+    #[test]
+    fn values_do_not_keep_large_buffers() {
+        let lookup = |_: &str| {
+            let mut value = String::with_capacity(10 << 10);
+            value.push('x');
+            Ok::<_, ()>(Some(value))
+        };
+        let resolved = profile("a = '${A}${B}'").unwrap().resolve(lookup).unwrap();
+        assert!(
+            resolved
+                .secrets
+                .iter()
+                .all(|secret| secret.capacity() < 100)
+        );
+    }
+
+    #[test]
     fn numbers_and_booleans_are_text() {
         for (written, expected) in [
             ("443", "443"),
@@ -433,7 +463,12 @@ mod tests {
         assert_eq!(code_of(&profile(&fits).unwrap(), &"x".repeat(size)), None);
         let over = fits.replace("12345", "123456");
         let over = profile(&over).unwrap();
-        assert_eq!(code_of(&over, &"x".repeat(size)), Some(Code::TooLarge));
+        let value = "x".repeat(size);
+        let error = over
+            .resolve(|_| Ok::<_, ()>(Some(value.clone())))
+            .unwrap_err();
+        assert_eq!(error.code(), Code::TooLarge);
+        assert!(error.message().contains("1 MiB") && error.message().contains("`d`"));
         // Without any reference.
         let written = profile(&format!("a = '{}'", "x".repeat(262_145))).unwrap();
         assert_eq!(code_of(&written, ""), Some(Code::TooLarge));
