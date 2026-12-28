@@ -32,6 +32,17 @@ codes! {
     ReadFailed = "ADB001",
     /// A file is not TOML.
     Syntax = "ADB002",
+    /// A connections file has a wrong or missing key or value.
+    InvalidConnections = "ADB003",
+    /// There is no such connection.
+    UnknownConnection = "ADB005",
+    /// A reference has no value.
+    MissingValue = "ADB006",
+    /// A reference's value cannot be used: the lookup failed, or it is not Unicode or has a
+    /// NUL.
+    UnusableValue = "ADB007",
+    /// An option or a connection is too large after lookup.
+    TooLarge = "ADB008",
 }
 
 impl fmt::Display for Code {
@@ -112,7 +123,6 @@ impl Error {
     }
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "used from Task 2 on"))]
 impl Error {
     pub(crate) fn new(code: Code, message: impl Into<String>) -> Self {
         Self(Box::new(Inner {
@@ -126,6 +136,11 @@ impl Error {
 
     pub(crate) fn with_location(mut self, location: Location) -> Self {
         self.0.location = Some(location);
+        self
+    }
+
+    pub(crate) fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.0.hint = Some(hint.into());
         self
     }
 }
@@ -144,3 +159,36 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// The most names in one message.
+pub(crate) const NAMES_SHOWN: usize = 20;
+
+/// A name from a file as shown in a message: in backticks, without control characters and
+/// not longer than 100 characters.
+pub(crate) fn shown(name: &str) -> String {
+    let mut out = String::from("`");
+    for (i, c) in name.chars().enumerate() {
+        if i == 100 {
+            out.push('…');
+            break;
+        }
+        if c.is_control() {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out.push('`');
+    out
+}
+
+/// Names for a message, of which only the first are shown.
+pub(crate) fn list<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut names = names.into_iter();
+    let first: Vec<String> = names.by_ref().take(NAMES_SHOWN).map(shown).collect();
+    match (first.is_empty(), names.count()) {
+        (true, _) => "none".to_owned(),
+        (false, 0) => first.join(", "),
+        (false, more) => format!("{} and {more} more", first.join(", ")),
+    }
+}

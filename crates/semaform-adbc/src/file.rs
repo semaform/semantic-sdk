@@ -7,9 +7,9 @@ use std::ops::Range;
 use std::path::Path;
 
 use toml::Spanned;
-use toml::de::DeTable;
+use toml::de::{DeTable, DeValue};
 
-use crate::error::{Code, Error, Location};
+use crate::error::{Code, Error, Location, shown};
 
 /// The most bytes that a file may have.
 pub(crate) const FILE_LIMIT: u64 = 1 << 20;
@@ -69,6 +69,59 @@ impl Document {
         })
     }
 
+    /// Refuses keys other than these.
+    pub(crate) fn allow(
+        &self,
+        table: &DeTable<'_>,
+        keys: &[&str],
+        code: Code,
+    ) -> Result<(), Error> {
+        let unknown = |key: &&Spanned<_>| {
+            let key: &Spanned<toml::de::DeString<'_>> = key;
+            !keys.contains(&key.get_ref().as_ref())
+        };
+        // The first in the file, whatever the order of the table.
+        match table
+            .keys()
+            .filter(unknown)
+            .min_by_key(|key| key.span().start)
+        {
+            None => Ok(()),
+            Some(key) => {
+                let message = format!("The key {} is not known here", shown(key.get_ref()));
+                Err(self.error(code, key.span(), message))
+            }
+        }
+    }
+
+    /// The string of a key, which may be missing. It may not be empty or have a NUL.
+    pub(crate) fn string<'t>(
+        &self,
+        table: &'t DeTable<'_>,
+        key: &str,
+        code: Code,
+    ) -> Result<Option<Spanned<&'t str>>, Error> {
+        let Some(value) = table.get(key) else {
+            return Ok(None);
+        };
+        let wrong = |what: &str| Err(self.error(code, value.span(), format!("`{key}` {what}")));
+        match value.get_ref() {
+            DeValue::String(text) if text.is_empty() => wrong("must not be empty"),
+            DeValue::String(text) if text.contains('\0') => wrong("must not have a NUL"),
+            DeValue::String(text) => Ok(Some(Spanned::new(value.span(), text.as_ref()))),
+            other => wrong(&format!("must be a string, not {}", kind(other))),
+        }
+    }
+
+    /// Checks that `version` is 1.
+    pub(crate) fn version(&self, table: &Spanned<DeTable<'_>>, code: Code) -> Result<(), Error> {
+        match table.get_ref().get("version") {
+            None => Err(self.error(code, 0..0, "`version` is missing. It must be 1")),
+            Some(value) if integer(value.get_ref()) == Some(1) => Ok(()),
+            Some(value) => Err(self.error(code, value.span(), "Only `version = 1` is supported")),
+        }
+    }
+
     /// An error at a place in this file.
     pub(crate) fn error(
         &self,
@@ -85,6 +138,25 @@ impl Document {
             line: count(before.matches('\n').count()),
             column: count(line.chars().count()),
         })
+    }
+}
+
+/// A whole number in the range of TOML's.
+pub(crate) fn integer(value: &DeValue<'_>) -> Option<i64> {
+    let number = value.as_integer()?;
+    i64::from_str_radix(number.as_str(), number.radix()).ok()
+}
+
+/// What a value is, for messages.
+pub(crate) fn kind(value: &DeValue<'_>) -> &'static str {
+    match value {
+        DeValue::String(_) => "a string",
+        DeValue::Integer(_) => "a whole number",
+        DeValue::Float(_) => "a decimal number",
+        DeValue::Boolean(_) => "a boolean",
+        DeValue::Datetime(_) => "a date or time",
+        DeValue::Array(_) => "an array",
+        DeValue::Table(_) => "a table",
     }
 }
 
