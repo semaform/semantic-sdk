@@ -202,10 +202,14 @@
 //! | EXP036 | No relationships connect the datasets |
 //! | EXP037 | Finding which relationships have a key takes too many lookups |
 //! | EXP040 | Not a function of the portable language |
-//! | EXP041 | The function does not take these arguments |
+//! | EXP041 | The function does not take these arguments, this clause, or this frame |
+//! | EXP042 | An aggregate is not allowed here |
+//! | EXP043 | A window function is not allowed here, or needs `OVER` |
+//! | EXP044 | A dataset's metric uses a field or source column outside every aggregate, or has no aggregate |
+//! | EXP045 | A `FILTER` reads another dataset than its aggregate |
 //! | EXP046 | The value has the wrong type here |
 //! | EXP047 | The expression cannot have the declared type |
-//! | EXP048 | This constant is out of range |
+//! | EXP048 | A constant is needed here, or this one is out of range |
 //! | EXP049 | Not a type that `CAST` knows |
 
 mod check;
@@ -220,7 +224,9 @@ mod tree;
 
 pub use check::function::{Function, Level, ValueRule};
 pub use check::limits::CheckLimits;
-pub use check::model::{CheckedField, CheckedModel, ExprFacts, ExprId, Owner, Stage};
+pub use check::model::{
+    CheckedField, CheckedMetric, CheckedModel, ExprFacts, ExprId, Owner, Stage,
+};
 pub use check::types::{Basis, Family, Nullability, TypeEvidence, ValueType};
 pub use check::{CheckError, Checked, check, check_with};
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};

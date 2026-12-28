@@ -61,6 +61,22 @@ impl ResolvedModel {
         (0..fields.map_or(0, Vec::len)).map(move |index| FieldId { dataset, index })
     }
 
+    /// The metrics of one dataset.
+    pub(crate) fn metrics_of(
+        &self,
+        dataset: DatasetId,
+    ) -> impl Iterator<Item = DatasetMetricId> + use<> {
+        let metrics = self
+            .own(dataset)
+            .and_then(|it| self.0.dataset_metrics.get(it));
+        (0..metrics.map_or(0, Vec::len)).map(move |index| DatasetMetricId { dataset, index })
+    }
+
+    pub(crate) fn model_metrics(&self) -> impl Iterator<Item = ModelMetricId> + use<> {
+        let model = self.0.id;
+        (0..self.0.metrics.len()).map(move |index| ModelMetricId { model, index })
+    }
+
     /// The metrics of each dataset in turn, and then those of the model.
     pub fn metrics(&self) -> impl Iterator<Item = MetricId> {
         let model = self.0.id;

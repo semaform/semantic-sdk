@@ -1,18 +1,21 @@
 //! Works out the facts about each part of an expression, and what does not fit.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use semaform_model::{Related, Span};
 
 use super::call;
+use super::context::{CallKind, Context, InWindow, contexts};
 use super::function::{Function, PartsOf, ValueRule, is_zero_number};
-use super::model::{Checking, ExprFacts, Stage};
+use super::model::{Checking, ExprFacts, Known, Stage};
 use super::parts::{Part, Role, parts};
 use super::types::{Basis, Family, Nullability, Typed, ValueType};
 use crate::error::Code;
 use crate::names::excerpt;
-use crate::resolve::resolved::ResolvedSql;
-use crate::resolve::scope::Problem;
+use crate::resolve::ids::{DatasetId, MetricId};
+use crate::resolve::resolved::{ResolvedSql, Target};
+use crate::resolve::scope::{Problem, Scope};
 use crate::token::lex;
 use crate::tree::{
     ArithmeticOp, Case, Cast, Chain, ComparisonOp, DatetimeKind, Expr, ExprKind, Extract, Literal,
@@ -70,8 +73,13 @@ pub(super) enum Fit {
 }
 
 pub(super) struct Walk<'a> {
+    sql: &'a ResolvedSql,
     pub(super) text: &'a str,
+    known: &'a Known,
+    pub(super) scope: Scope,
     pub(super) parts: Vec<Part<'a>>,
+    /// For each part.
+    pub(super) contexts: Vec<Context>,
     /// For each part. Those not reached yet are unknown.
     facts: Vec<ExprFacts>,
     steps: Vec<ExprFacts>,
@@ -80,10 +88,19 @@ pub(super) struct Walk<'a> {
 }
 
 /// Checks an expression. The faults are in the order written.
-pub(super) fn walk(sql: &ResolvedSql, text: &str) -> (Checking, Vec<Fault>) {
+pub(super) fn walk(
+    sql: &ResolvedSql,
+    text: &str,
+    known: &Known,
+    scope: Scope,
+) -> (Checking, Vec<Fault>) {
     let parts = parts(sql.expr());
     let mut walk = Walk {
+        sql,
         text,
+        known,
+        scope,
+        contexts: contexts(&parts),
         facts: vec![facts(Typed::UNKNOWN, Nullability::Unknown, Stage::Constant); parts.len()],
         parts,
         steps: Vec::new(),
@@ -102,6 +119,7 @@ pub(super) fn walk(sql: &ResolvedSql, text: &str) -> (Checking, Vec<Fault>) {
             *facts = found;
         }
     }
+    walk.has_an_aggregate();
     walk.finish()
 }
 
@@ -237,6 +255,19 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Checks a value that must not depend on rows. `part` is the tree of the value.
+    pub(super) fn constant(&mut self, what: &str, rule: ValueRule, it: &Operand, part: &Expr) {
+        if it.facts.stage != Stage::Constant {
+            let message = format!("{what} needs a constant here, but this depends on rows");
+            self.fault(Code::WrongConstant, it.range.clone(), message, None);
+        } else if let Some((Literal::Null, _)) = literal(part) {
+            let message = format!("{what} needs {} here, not `NULL`", rule.a());
+            self.fault(Code::WrongConstant, it.range.clone(), message, None);
+        } else if self.need(what, Family::Number, it) {
+            self.keep(what, rule, it, part);
+        }
+    }
+
     /// Checks a number that has to be of a certain kind. `part` is the tree of the value.
     pub(super) fn keep(&mut self, what: &str, rule: ValueRule, it: &Operand, part: &Expr) {
         let Some((Literal::Number(number), negative)) = literal(part) else {
@@ -263,9 +294,7 @@ impl<'a> Walk<'a> {
             .iter()
             .fold(Stage::Constant, |stage, it| stage.with(it.facts.stage));
         let (typed, nullability) = match expr.kind() {
-            ExprKind::Name(_) => {
-                return facts(Typed::UNKNOWN, Nullability::Unknown, Stage::Row);
-            }
+            ExprKind::Name(_) => return self.name(index, expr),
             ExprKind::Literal(it) => of_literal(it),
             ExprKind::TypedLiteral(it) => {
                 let value_type = match it.literal_type {
@@ -341,8 +370,82 @@ impl<'a> Walk<'a> {
         facts(typed, nullability, stage)
     }
 
+    fn name(&mut self, index: usize, name: &Expr) -> ExprFacts {
+        let (typed, stage) = match self.sql.target(name) {
+            Some(Target::Field(id)) => {
+                let field = self.known.field(*id);
+                (field.map_or(Typed::UNKNOWN, |it| it.seen), Stage::Row)
+            }
+            Some(Target::DatasetMetric(id)) => {
+                let metric = self.known.metric(MetricId::Dataset(*id));
+                let seen = metric.map_or(Typed::UNKNOWN, |it| it.seen);
+                (seen, Stage::Aggregate)
+            }
+            Some(Target::SourceMeasure(_)) => (Typed::UNKNOWN, Stage::Aggregate),
+            Some(Target::SourceColumn(_) | Target::DatePart(_)) | None => {
+                (Typed::UNKNOWN, Stage::Row)
+            }
+        };
+        let context = self.context(index);
+        if stage == Stage::Row
+            && matches!(self.scope, Scope::DatasetMetric(_))
+            && !context.in_aggregate
+            && !context.is_excused
+            && context.in_window != Some(InWindow::Placement)
+        {
+            let message = match context.in_window {
+                None => {
+                    "a dataset's metric takes each value from an aggregate, but this is one \
+                     for each row"
+                }
+                Some(_) => {
+                    "a window in a dataset's metric computes on aggregates, but this is a \
+                     value for each row"
+                }
+            };
+            self.fault(Code::NotAggregated, name.range(), message, None);
+        }
+        facts(typed, Nullability::Unknown, stage)
+    }
+
+    pub(super) fn context(&self, index: usize) -> Context {
+        self.contexts.get(index).copied().unwrap_or_default()
+    }
+
+    /// Reports a dataset's metric that computes nothing from rows. If something else is
+    /// wrong, that can be the reason.
+    fn has_an_aggregate(&mut self) {
+        if !matches!(self.scope, Scope::DatasetMetric(_)) || !self.faults.is_empty() {
+            return;
+        }
+        let is_aggregate = |it: &Part<'_>| match it.expr.kind() {
+            ExprKind::Call(call) => {
+                matches!(CallKind::of(call), CallKind::Aggregate | CallKind::Agg)
+            }
+            _ => false,
+        };
+        if !self.parts.iter().any(is_aggregate) {
+            let message = "a dataset's metric needs an aggregate, such as `SUM`";
+            self.fault(Code::NotAggregated, self.sql.expr().range(), message, None);
+        }
+    }
+
+    /// The datasets that a name in these parts belongs to, each with its first name.
+    pub(super) fn datasets(&self, parts: Range<usize>) -> BTreeMap<DatasetId, &'a Expr> {
+        let mut found = BTreeMap::new();
+        for part in self.parts.get(parts).unwrap_or_default() {
+            let dataset = match self.sql.target(part.expr) {
+                Some(Target::Field(id)) => id.dataset(),
+                Some(Target::DatasetMetric(id)) => id.dataset(),
+                _ => continue,
+            };
+            found.entry(dataset).or_insert(part.expr);
+        }
+        found
+    }
+
     /// Checks that every operand can be in the family.
-    fn all(&mut self, what: &str, family: Family, operands: &[Operand]) {
+    pub(super) fn all(&mut self, what: &str, family: Family, operands: &[Operand]) {
         for it in operands {
             self.need(what, family, it);
         }

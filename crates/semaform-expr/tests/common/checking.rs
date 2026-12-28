@@ -103,3 +103,69 @@ pub fn field_problems(sql: &str) -> Vec<String> {
 pub fn field_faults(sql: &str) -> Vec<String> {
     faults(&with_fields(&[("f", sql, "")]))
 }
+
+/// Two datasets with fields of each kind, and metrics of the dataset `orders` and of the
+/// model, each a name, its SQL and more YAML.
+pub fn shop(of_orders: &[(&str, &str, &str)], of_model: &[(&str, &str, &str)]) -> String {
+    let metrics = |indent: &str, metrics: &[(&str, &str, &str)]| -> String {
+        if metrics.is_empty() {
+            return String::new();
+        }
+        let list = metrics.iter().map(|(name, sql, more)| {
+            format!("{indent}  - {{name: {name}, expression: {{sql: {sql:?}}}{more}}}\n")
+        });
+        format!("{indent}metrics:\n{}", list.collect::<String>())
+    };
+    format!(
+        "version: \"0.3.0.dev0\"
+name: shop
+datasets:
+  - name: orders
+    source: s.orders
+    fields:
+      - {{name: id, expression: {{sql: o_id}}, datatype: Integer}}
+      - {{name: amount, expression: {{sql: o_amount}}, datatype: Decimal}}
+      - {{name: cost, expression: {{sql: o_cost}}, datatype: Decimal}}
+      - {{name: rate, expression: {{sql: o_rate}}, datatype: Float}}
+      - {{name: active, expression: {{sql: o_active}}, datatype: Boolean}}
+      - {{name: day, expression: {{sql: o_day}}, datatype: Date}}
+      - {{name: status, expression: {{sql: o_status}}, datatype: String}}
+      - {{name: anything, expression: {{sql: o_anything}}}}
+      - {{name: share, expression: {{sql: o_amount / SUM(o_amount) OVER ()}}}}
+      - {{name: foreign, expression: {{nonportable_dialects: [{{dialect: SNOWFLAKE, expression: v}}]}}}}
+{}  - name: customers
+    source: s.customers
+    fields:
+      - {{name: id, expression: {{sql: c_id}}, datatype: Integer}}
+      - {{name: active, expression: {{sql: c_active}}, datatype: Boolean}}
+      - {{name: balance, expression: {{sql: c_balance}}, datatype: Decimal}}
+    metrics:
+      - {{name: headcount, expression: {{sql: COUNT(*)}}}}
+{}",
+        metrics("    ", of_orders),
+        metrics("", of_model)
+    )
+}
+
+/// The shop with this as a metric of `orders`.
+pub fn of_orders(sql: &str) -> String {
+    shop(&[("m", sql, "")], &[])
+}
+
+/// The shop with this as a metric of the model, which can use the metric `total`.
+pub fn of_model(sql: &str) -> String {
+    shop(&[("total", "SUM(amount)", "")], &[("m", sql, "")])
+}
+
+/// The metric `m`.
+pub fn metric_m(model: &CheckedModel) -> MetricId {
+    let resolved = model.resolved();
+    let is_m = |id: &MetricId| resolved.metric(*id).expect("a metric").name().value == "m";
+    resolved.metrics().find(is_m).expect("the metric m")
+}
+
+pub fn metric_facts(text: &str) -> String {
+    let model = checked(text);
+    let id = metric_m(&model);
+    show_facts(facts_of(&model, Owner::Metric(id)))
+}

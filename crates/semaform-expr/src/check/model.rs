@@ -19,8 +19,34 @@ pub struct CheckedModel(Arc<Inner>);
 #[derive(Debug)]
 pub(super) struct Inner {
     pub(super) resolved: ResolvedModel,
+    pub(super) known: Known,
+}
+
+/// What has been checked so far. Each kind of declaration uses only those before it.
+#[derive(Debug, Default)]
+pub(super) struct Known {
     /// For each dataset, one for each of its fields.
     pub(super) fields: Vec<Vec<CheckedField>>,
+    pub(super) dataset_metrics: Vec<Vec<CheckedMetric>>,
+    pub(super) metrics: Vec<CheckedMetric>,
+}
+
+impl Known {
+    /// The id must be from the same model.
+    pub(super) fn field(&self, id: FieldId) -> Option<&CheckedField> {
+        self.fields.get(id.dataset.index)?.get(id.index)
+    }
+
+    /// The id must be from the same model.
+    pub(super) fn metric(&self, id: MetricId) -> Option<&CheckedMetric> {
+        match id {
+            MetricId::Dataset(id) => {
+                let metrics = self.dataset_metrics.get(id.dataset.index)?;
+                metrics.get(id.index)
+            }
+            MetricId::Model(id) => self.metrics.get(id.index),
+        }
+    }
 }
 
 /// Whose expression it is.
@@ -101,6 +127,8 @@ impl Stage {
 #[derive(Debug)]
 pub struct CheckedField {
     pub(super) types: TypeEvidence,
+    /// What a use of the field sees.
+    pub(super) seen: Typed,
     /// `None` if there is only text for single dialects.
     pub(super) expression: Option<Checking>,
 }
@@ -117,6 +145,23 @@ impl CheckedField {
     #[must_use]
     pub fn stage(&self) -> Option<Stage> {
         self.expression.as_ref().map(Checking::stage)
+    }
+}
+
+/// A metric, and what its expression gives.
+#[derive(Debug)]
+pub struct CheckedMetric {
+    pub(super) types: TypeEvidence,
+    /// What a use of the metric sees.
+    pub(super) seen: Typed,
+    /// `None` if there is only text for single dialects.
+    pub(super) expression: Option<Checking>,
+}
+
+impl CheckedMetric {
+    #[must_use]
+    pub fn types(&self) -> &TypeEvidence {
+        &self.types
     }
 }
 
@@ -179,13 +224,20 @@ impl CheckedModel {
     #[must_use]
     pub fn field(&self, id: FieldId) -> Option<&CheckedField> {
         self.resolved().field(id)?;
-        self.0.fields.get(id.dataset.index)?.get(id.index)
+        self.0.known.field(id)
+    }
+
+    /// `None` for an id from another resolved model.
+    #[must_use]
+    pub fn metric(&self, id: MetricId) -> Option<&CheckedMetric> {
+        self.resolved().metric(id)?;
+        self.0.known.metric(id)
     }
 
     fn checking(&self, owner: Owner) -> Option<&Checking> {
         match owner {
             Owner::Field(id) => self.field(id)?.expression.as_ref(),
-            Owner::Metric(_) => None,
+            Owner::Metric(id) => self.metric(id)?.expression.as_ref(),
         }
     }
 

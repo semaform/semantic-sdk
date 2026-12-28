@@ -1,6 +1,7 @@
 //! Finds what a model's expressions mean, and whether they make sense.
 
 mod call;
+mod context;
 pub(crate) mod function;
 pub(crate) mod limits;
 pub(crate) mod model;
@@ -10,17 +11,18 @@ mod walk;
 
 use std::fmt;
 
-use semaform_model::{DataType, Severity, SourceText};
+use semaform_model::{DataType, Metric, Severity, SourceText};
 
 use crate::error::{Code, Report, Subject};
 use crate::place;
 use crate::resolve::diagnostic;
+use crate::resolve::ids::MetricId;
 use crate::resolve::resolved::{ResolvedExpression, ResolvedModel};
-use crate::resolve::scope::Problem;
+use crate::resolve::scope::{Problem, Scope};
 use crate::resolve::sink::Sink;
 use limits::CheckLimits;
-use model::{CheckedField, CheckedModel, Checking, Inner};
-use types::{TypeEvidence, ValueType};
+use model::{CheckedField, CheckedMetric, CheckedModel, Checking, Inner, Known};
+use types::{TypeEvidence, Typed, ValueType};
 use walk::walk;
 
 /// A checked model and any warnings about it.
@@ -48,10 +50,7 @@ impl fmt::Display for CheckError {
 
 impl std::error::Error for CheckError {}
 
-/// Finds the type of every part of the model's fields, and what does not fit.
-///
-/// Not everything is checked yet: metrics are not looked at, and in a field, aggregates and
-/// window functions have an unknown type.
+/// Finds the type of every part of the model's expressions, and what does not fit.
 ///
 /// # Errors
 ///
@@ -67,26 +66,53 @@ pub fn check(model: ResolvedModel) -> Result<Checked, CheckError> {
 /// Returns everything found, if any of it is an error.
 pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked, CheckError> {
     let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
-    let mut fields = Vec::new();
+    let mut known = Known::default();
     for id in model.datasets() {
         let Some(dataset) = model.dataset(id) else {
             continue;
         };
-        let of_dataset = model.fields_of(id).zip(dataset.fields());
-        let of_dataset = of_dataset.map(|(id, field)| {
-            let subject = Subject::field(dataset, field);
-            let source = field.expression().sql();
-            let mut reporter = Reporter {
+        let mut fields = Vec::new();
+        for (id, field) in model.fields_of(id).zip(dataset.fields()) {
+            let mut one = One {
+                known: &known,
                 sink: &mut sink,
-                source,
-                subject,
+                scope: Scope::Field(id.dataset()),
+                source: field.expression().sql(),
+                subject: Subject::field(dataset, field),
             };
-            let expression = reporter.expression(model.field_expression(id));
-            let types = reporter.types(field.datatype(), expression.as_ref());
-            CheckedField { types, expression }
-        });
-        fields.push(of_dataset.collect());
+            let expression = one.expression(model.field_expression(id));
+            let (types, seen) = one.types(field.datatype(), expression.as_ref());
+            fields.push(CheckedField {
+                types,
+                seen,
+                expression,
+            });
+        }
+        known.fields.push(fields);
     }
+    for id in model.datasets() {
+        let Some(dataset) = model.dataset(id) else {
+            continue;
+        };
+        let metrics = model.metrics_of(id).zip(dataset.metrics());
+        let metrics = metrics.map(|(id, metric)| {
+            let subject = Subject::dataset_metric(dataset, metric);
+            let expression = model.metric_expression(MetricId::Dataset(id));
+            let scope = Scope::DatasetMetric(id);
+            check_metric(&known, &mut sink, metric, expression, scope, subject)
+        });
+        let metrics = metrics.collect();
+        known.dataset_metrics.push(metrics);
+    }
+    let metrics = model.model_metrics().zip(model.model().metrics());
+    let metrics = metrics.map(|(id, metric)| {
+        let subject = Subject::model_metric(metric);
+        let expression = model.metric_expression(MetricId::Model(id));
+        check_metric(&known, &mut sink, metric, expression, Scope::Model, subject)
+    });
+    let metrics = metrics.collect();
+    known.metrics = metrics;
+
     let failed = sink.failed();
     let report = sink.finish();
     if failed {
@@ -94,20 +120,46 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
     }
     let model = CheckedModel::new(Inner {
         resolved: model,
-        fields,
+        known,
     });
     Ok(Checked { model, report })
 }
 
-/// Reports what is wrong with one expression.
-struct Reporter<'a> {
+/// Checks one expression.
+struct One<'a> {
+    known: &'a Known,
     sink: &'a mut Sink,
+    scope: Scope,
     /// `None` if there is only text for single dialects.
     source: Option<&'a SourceText>,
     subject: Subject,
 }
 
-impl Reporter<'_> {
+fn check_metric(
+    known: &Known,
+    sink: &mut Sink,
+    metric: &Metric,
+    expression: Option<&ResolvedExpression>,
+    scope: Scope,
+    subject: Subject,
+) -> CheckedMetric {
+    let mut one = One {
+        known,
+        sink,
+        scope,
+        source: metric.expression().sql(),
+        subject,
+    };
+    let expression = one.expression(expression);
+    let (types, seen) = one.types(metric.datatype(), expression.as_ref());
+    CheckedMetric {
+        types,
+        seen,
+        expression,
+    }
+}
+
+impl One<'_> {
     fn push(&mut self, source: &SourceText, problem: Problem) {
         let found = diagnostic(problem, Severity::Error, source, &self.subject);
         self.sink.push(found);
@@ -118,7 +170,7 @@ impl Reporter<'_> {
         let Some(ResolvedExpression::Portable(sql)) = expression else {
             return None;
         };
-        let (checking, faults) = walk(sql, source.as_str());
+        let (checking, faults) = walk(sql, source.as_str(), self.known, self.scope);
         for fault in faults {
             let problem = fault.into_problem(|range| place(source, range).0);
             self.push(source, problem);
@@ -126,9 +178,15 @@ impl Reporter<'_> {
         Some(checking)
     }
 
-    /// Compares the declared type with the one that the expression has.
-    fn types(&mut self, declared: Option<DataType>, checking: Option<&Checking>) -> TypeEvidence {
-        let inferred = checking.map_or(ValueType::Unknown, |it| it.typed().value_type);
+    /// Compares the declared type with the one that the expression has, and gives also what
+    /// a use of the declaration sees.
+    fn types(
+        &mut self,
+        declared: Option<DataType>,
+        checking: Option<&Checking>,
+    ) -> (TypeEvidence, Typed) {
+        let typed = checking.map_or(Typed::UNKNOWN, Checking::typed);
+        let inferred = typed.value_type;
         let families = (
             declared.and_then(|it| ValueType::declared(it).family()),
             inferred.family(),
@@ -147,6 +205,7 @@ impl Reporter<'_> {
                 Problem::new(Code::WrongDeclaredType, range, message),
             );
         }
-        TypeEvidence { declared, inferred }
+        let types = TypeEvidence { declared, inferred };
+        (types, typed.declared_as(declared))
     }
 }

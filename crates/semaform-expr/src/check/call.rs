@@ -1,7 +1,12 @@
 //! Checks calls against the signatures of their functions.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use super::context::{CallKind, InWindow};
 use super::function::{
-    Function, Gives, Kind, Need, Nulls, Parameter, Signature, TABLE, signature, signature_of,
+    Aggregate, Function, Gives, Kind, Need, Nulls, Parameter, Signature, TABLE, ValueRule,
+    signature, signature_of,
 };
 use super::model::{ExprFacts, Stage};
 use super::parts::Role;
@@ -9,7 +14,10 @@ use super::types::{Family, Nullability, Typed, ValueType};
 use super::walk::{Fit, Operand, Walk, divided, either, facts, holding, of_part};
 use crate::error::Code;
 use crate::names::{as_written, excerpt};
-use crate::tree::{Arguments, Call, Expr, ExprKind, Ident, Literal};
+use crate::resolve::scope::Scope;
+use crate::tree::{
+    Arguments, Call, Expr, ExprKind, FrameBound, FrameBoundKind, FrameUnit, Ident, Literal, Window,
+};
 
 /// The arguments of a call. One is missing if it is a unit of time, which has no value.
 struct Given<'a> {
@@ -18,39 +26,233 @@ struct Given<'a> {
     what: String,
     operands: Vec<Option<Operand>>,
     exprs: Vec<&'a Expr>,
+    /// The type of the item in `WITHIN GROUP`.
+    sort_item: Option<Typed>,
 }
 
 pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) -> ExprFacts {
     let children = walk.children(index);
-    let stage = children
-        .iter()
-        .fold(Stage::Constant, |stage, it| stage.with(it.1.facts.stage));
-    let unknown = facts(Typed::UNKNOWN, Nullability::Unknown, stage);
+    let kind = CallKind::of(call);
+    let of_scalar = || {
+        let stages = children.iter().map(|it| it.1.facts.stage);
+        stages.fold(Stage::Constant, Stage::with)
+    };
+    let stage = match kind {
+        CallKind::Aggregate | CallKind::Agg => Stage::Aggregate,
+        CallKind::Window | CallKind::WindowWithoutOver => Stage::Windowed,
+        CallKind::Unknown | CallKind::Scalar => of_scalar(),
+    };
     let Some(signature) = signature_of(&call.name) else {
         unknown_function(walk, &call.name);
-        return unknown;
+        return facts(Typed::UNKNOWN, Nullability::Unknown, stage);
     };
-    let unknown = ExprFacts {
-        function: Some(signature.function),
-        ..unknown
+    let what = format!("`{}`", signature.name);
+    check_place(walk, index, expr, kind, &what);
+    check_clauses(walk, signature, call, expr, &what);
+    let items = match &call.arguments {
+        Arguments::Star(_) => &[][..],
+        Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => items,
     };
-    let Arguments::Ordinary(items) = &call.arguments else {
-        return unknown;
-    };
-    if !matches!(signature.kind, Kind::Scalar) {
-        return unknown;
-    }
-    if !takes(signature, items.len()) {
+    let is_star = matches!(call.arguments, Arguments::Star(_));
+    if !is_star && !takes(signature, items.len()) {
         wrong_count(walk, signature, expr, items);
-        return unknown;
+        return ExprFacts {
+            function: Some(signature.function),
+            ..facts(Typed::UNKNOWN, Nullability::Unknown, stage)
+        };
+    }
+    let of_role = |role| -> Vec<Operand> {
+        let all = children.iter().filter(|it| it.0 == role);
+        all.map(|it| it.1.clone()).collect()
+    };
+    walk.all("`FILTER`", Family::Boolean, &of_role(Role::Filter));
+    check_filter(walk, index);
+    let sort_items = of_role(Role::WithinGroup);
+    if let Kind::Aggregate(Aggregate {
+        within_group: Some(Need::Number),
+        ..
+    }) = signature.kind
+    {
+        walk.all(&what, Family::Number, &sort_items);
+    }
+    if let Some(window) = &call.over {
+        check_frame(
+            walk,
+            window,
+            &of_role(Role::Offset),
+            &of_role(Role::OrderBy),
+        );
     }
     let given = Given {
         signature,
-        what: format!("`{}`", signature.name),
+        what,
         operands: arguments(items.len(), children),
         exprs: items.iter().collect(),
+        sort_item: sort_items.first().map(Operand::typed),
     };
     apply(walk, &given, stage)
+}
+
+/// Whether an aggregate or window can be where the call is.
+fn check_place(walk: &mut Walk<'_>, index: usize, expr: &Expr, kind: CallKind, what: &str) {
+    let context = walk.context(index);
+    let is_field = matches!(walk.scope, Scope::Field(_));
+    let (code, message) = match kind {
+        CallKind::Unknown | CallKind::Scalar => return,
+        CallKind::Aggregate | CallKind::Agg => {
+            let why = if context.in_aggregate {
+                "is inside another aggregate, which takes one value from each row"
+            } else if context.in_window == Some(InWindow::Filter) {
+                "is in a `FILTER`, which chooses rows before they are aggregated"
+            } else if is_field && context.in_window.is_none() {
+                "aggregates rows, but a field has one value for each row"
+            } else if is_field {
+                "aggregates rows, but in a field a window runs over single rows"
+            } else {
+                return;
+            };
+            (Code::MisplacedAggregate, format!("{what} {why}"))
+        }
+        CallKind::Window => {
+            let why = if context.in_aggregate {
+                "is a window function inside an aggregate"
+            } else if context.in_window.is_some() {
+                "is a window function inside another"
+            } else {
+                return;
+            };
+            (Code::MisplacedWindow, format!("{what} with `OVER` {why}"))
+        }
+        CallKind::WindowWithoutOver => (Code::MisplacedWindow, format!("{what} needs `OVER`")),
+    };
+    walk.fault(code, expr.range(), message, None);
+}
+
+fn check_clauses(walk: &mut Walk<'_>, signature: &Signature, call: &Call, expr: &Expr, what: &str) {
+    let aggregate = match signature.kind {
+        Kind::Aggregate(it) => Some(it),
+        // Checked while resolving.
+        Kind::Agg => return,
+        Kind::Scalar | Kind::Window => None,
+    };
+    let mut refuse = |clause: &str, range: Range<usize>| {
+        let message = format!("{what} does not take `{clause}`");
+        walk.fault(Code::WrongCall, range, message, None);
+    };
+    match &call.arguments {
+        Arguments::Star(range) if !aggregate.is_some_and(|it| it.takes_star) => {
+            refuse("*", range.clone());
+        }
+        Arguments::Distinct { keyword, .. } if !aggregate.is_some_and(|it| it.takes_distinct) => {
+            refuse("DISTINCT", keyword.clone());
+        }
+        _ => {}
+    }
+    if let (Some(filter), None) = (&call.filter, aggregate) {
+        refuse("FILTER", filter.range.clone());
+    }
+    if let (Some(window), Kind::Scalar) = (&call.over, signature.kind) {
+        refuse("OVER", window.range.clone());
+    }
+    let needs_group = aggregate.is_some_and(|it| it.within_group.is_some());
+    match &call.within_group {
+        Some(group) if !needs_group => refuse("WITHIN GROUP", group.range.clone()),
+        Some(group) if group.items.len() != 1 => {
+            let message = format!("{what} takes one item in `WITHIN GROUP`");
+            walk.fault(Code::WrongCall, group.range.clone(), message, None);
+        }
+        None if needs_group => {
+            let message = format!("{what} needs `WITHIN GROUP (ORDER BY …)`");
+            walk.fault(Code::WrongCall, expr.range(), message, None);
+        }
+        _ => {}
+    }
+}
+
+/// Reports a filter that reads another dataset than what is aggregated.
+fn check_filter(walk: &mut Walk<'_>, index: usize) {
+    let Some(end) = walk.parts.get(index).map(|it| it.end) else {
+        return;
+    };
+    let mut aggregated = BTreeMap::new();
+    let mut filtering = BTreeMap::new();
+    let mut next = index + 1;
+    while let Some(part) = walk.parts.get(next)
+        && next < end
+    {
+        let inside = next..part.end;
+        next = part.end;
+        match part.role {
+            Role::Argument(_) | Role::WithinGroup => aggregated.extend(walk.datasets(inside)),
+            Role::Filter => filtering = walk.datasets(inside),
+            _ => {}
+        }
+    }
+    if aggregated.is_empty() {
+        return;
+    }
+    let others = filtering.iter().filter(|it| !aggregated.contains_key(it.0));
+    let Some(name) = others.map(|it| it.1.range()).min_by_key(|it| it.start) else {
+        return;
+    };
+    let message = "a `FILTER` can read only the dataset whose values are aggregated";
+    walk.fault(Code::FilterOnOtherDataset, name, message, None);
+}
+
+/// `offsets` are those of the frame's start and end, if they have one.
+fn check_frame(walk: &mut Walk<'_>, window: &Window, offsets: &[Operand], sort_items: &[Operand]) {
+    let Some(frame) = &window.frame else {
+        return;
+    };
+    // Bounds of one kind can be in any order.
+    let place = |bound: &FrameBound| match bound.kind {
+        FrameBoundKind::UnboundedPreceding => 0,
+        FrameBoundKind::Preceding(_) => 1,
+        FrameBoundKind::CurrentRow => 2,
+        FrameBoundKind::Following(_) => 3,
+        FrameBoundKind::UnboundedFollowing => 4,
+    };
+    let start = place(&frame.start);
+    let wrong = match &frame.end {
+        _ if start == 4 => Some((&frame.start, "a frame cannot start at the last row")),
+        Some(end) if place(end) == 0 => Some((end, "a frame cannot end at the first row")),
+        Some(end) if place(end) < start => Some((end, "the frame ends before it starts")),
+        None if start > 2 => Some((
+            &frame.start,
+            "without `BETWEEN`, a frame ends at the current row, before this start",
+        )),
+        _ => None,
+    };
+    if let Some((bound, message)) = wrong {
+        walk.fault(Code::WrongCall, bound.range.clone(), message, None);
+        return;
+    }
+    let (what, rule) = match frame.unit {
+        FrameUnit::Rows => ("`ROWS`", ValueRule::WholeFromZero),
+        FrameUnit::Range => ("`RANGE`", ValueRule::FromZero),
+    };
+    let bounds = [Some(&frame.start), frame.end.as_ref()];
+    let exprs = bounds
+        .into_iter()
+        .flatten()
+        .filter_map(|it| match &it.kind {
+            FrameBoundKind::Preceding(offset) | FrameBoundKind::Following(offset) => Some(offset),
+            FrameBoundKind::UnboundedPreceding
+            | FrameBoundKind::UnboundedFollowing
+            | FrameBoundKind::CurrentRow => None,
+        });
+    for (offset, expr) in offsets.iter().zip(exprs) {
+        walk.constant(what, rule, offset, expr);
+    }
+    if frame.unit == FrameUnit::Range && !offsets.is_empty() {
+        if sort_items.len() == 1 {
+            // The language has no intervals, so there is no offset for a date.
+            walk.all(what, Family::Number, sort_items);
+        } else {
+            let message = "`RANGE` with an offset needs exactly one item in `ORDER BY`";
+            walk.fault(Code::WrongCall, frame.range.clone(), message, None);
+        }
+    }
 }
 
 /// `POSITION(a IN b)`, which has the same rules as `POSITION(a, b)`.
@@ -69,6 +271,7 @@ pub(super) fn position(walk: &mut Walk<'_>, index: usize) -> ExprFacts {
         what: "`POSITION`".to_owned(),
         operands: arguments(2, children),
         exprs: vec![&it.needle, &it.haystack],
+        sort_item: None,
     };
     apply(walk, &given, stage)
 }
@@ -163,7 +366,9 @@ fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) {
                 continue;
             }
         };
-        if walk.need(what, family, operand)
+        if let (true, Some(rule)) = (parameter.is_constant, parameter.rule) {
+            walk.constant(what, rule, operand, expr);
+        } else if walk.need(what, family, operand)
             && let Some(rule) = parameter.rule
         {
             walk.keep(what, rule, operand, expr);
@@ -190,7 +395,9 @@ fn result(given: &Given<'_>) -> Typed {
             given.typed(0).as_number().holding(integer)
         }
         Gives::Remainder => given.typed(0).arithmetic(given.typed(1)),
-        Gives::SortItem | Gives::Reference => Typed::UNKNOWN,
+        Gives::SortItem => given.sort_item.unwrap_or(Typed::UNKNOWN),
+        // `AGG` gives what its argument stands for.
+        Gives::Reference => given.typed(0),
     }
 }
 
@@ -201,7 +408,12 @@ fn nullability(given: &Given<'_>) -> Nullability {
         Nulls::Never => Nullability::NonNull,
         Nulls::Inputs => of_inputs,
         Nulls::Maybe => of_inputs.at_most_unknown(),
-        Nulls::Always | Nulls::Offset => Nullability::Nullable,
+        Nulls::Always => Nullability::Nullable,
+        // The value and the default. Between them is how many rows to go.
+        Nulls::Offset => match given.all(Need::Same).as_slice() {
+            both @ [_, _] if either(both) == Nullability::NonNull => Nullability::NonNull,
+            _ => Nullability::Nullable,
+        },
         Nulls::Concat if of_inputs == Nullability::NonNull => Nullability::NonNull,
         Nulls::Concat => Nullability::Unknown,
         Nulls::Choice => either(&given.all(Need::Same)),

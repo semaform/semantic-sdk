@@ -231,7 +231,6 @@ pub(crate) enum PartsOf {
 pub(crate) struct Parameter {
     pub(crate) need: Need,
     pub(crate) rule: Option<ValueRule>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "calls with clauses are next"))]
     /// Whether it must not read a row, and must not be null.
     pub(crate) is_constant: bool,
 }
@@ -293,19 +292,18 @@ pub(crate) enum Kind {
     /// Needs `OVER` and takes no other clause.
     Window,
     /// Takes `FILTER`, and with `OVER` it is a window function.
-    #[cfg_attr(not(test), expect(dead_code, reason = "calls with clauses are next"))]
     Aggregate(Aggregate),
     /// `AGG`. Resolving names has checked its form.
     Agg,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "calls with clauses are next"))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Aggregate {
     pub(crate) takes_distinct: bool,
     pub(crate) takes_star: bool,
     /// What the one item in `WITHIN GROUP` has to be, if the function needs that clause.
     pub(crate) within_group: Option<Need>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "values over no rows are next"))]
     pub(crate) over_no_rows: OverNoRows,
 }
 
@@ -320,7 +318,7 @@ pub(crate) struct Signature {
     /// Whether there may be more arguments, each like the last parameter.
     pub(crate) repeats_last: bool,
     pub(crate) result: Gives,
-    #[cfg_attr(not(test), expect(dead_code, reason = "calls with clauses are next"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "values over no rows are next"))]
     /// Whether the result is null if any argument is.
     pub(crate) null_for_null: bool,
     pub(crate) nulls: Nulls,

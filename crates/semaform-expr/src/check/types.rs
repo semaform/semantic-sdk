@@ -238,7 +238,6 @@ impl Typed {
     }
 
     /// What a use of a declaration sees, if this is the type of its expression.
-    #[expect(dead_code, reason = "metrics are next")]
     pub(crate) fn declared_as(self, declared: Option<DataType>) -> Self {
         let Some(declared) = declared.map(ValueType::declared) else {
             return self;

@@ -123,6 +123,64 @@ impl Writer {
         }
     }
 
+    /// A metric that computes numbers from `self.names`, which are values of single rows.
+    pub fn metric(&mut self, depth: usize) -> String {
+        let (a, b) = (self.aggregated(depth), self.aggregated(depth));
+        let operator = self.pick(&["+", "-", "*", "/"]);
+        match self.choose(5) {
+            0 => a,
+            1 => format!("{a} {operator} {b}"),
+            2 => format!("CASE WHEN {a} > {b} THEN {a} ELSE NULL END"),
+            3 => format!("COALESCE({a}, {b}, 0)"),
+            _ => self.window(&a, &b),
+        }
+    }
+
+    /// A window call over values that are aggregates already.
+    fn window(&mut self, a: &str, b: &str) -> String {
+        let call = match self.choose(4) {
+            0 => "RANK()".to_owned(),
+            1 => format!("SUM({a})"),
+            2 => format!("LAG({a}, 1, {b})"),
+            _ => "NTILE(4)".to_owned(),
+        };
+        let frame = self.pick(&["", " ROWS 2 PRECEDING", " RANGE UNBOUNDED PRECEDING"]);
+        let family = FAMILIES[self.choose(FAMILIES.len())];
+        let partition = self.scalar(family, 1);
+        format!("{call} OVER (PARTITION BY {partition} ORDER BY {b}{frame})")
+    }
+
+    /// A call of an aggregate that gives a number.
+    fn aggregated(&mut self, depth: usize) -> String {
+        let is_number = |row: &&Row| row.is_aggregate() && row.name != "AGG";
+        let options: Vec<Row> = self.rows.iter().filter(is_number).cloned().collect();
+        let mut row = options[self.choose(options.len())].clone();
+        // The result of some has the type of the argument.
+        for parameter in row.parameters.iter_mut().filter(|it| it.need == "any") {
+            parameter.need = "number";
+        }
+        let mut arguments = self.arguments(&row, "number", depth);
+        if arguments.is_empty() && !row.parameters.is_empty() {
+            arguments = self.scalar("number", depth);
+        }
+        let distinct = if row.takes("distinct") {
+            self.pick(&["", "DISTINCT "])
+        } else {
+            ""
+        };
+        let within = if row.sort_item.is_some() {
+            format!(" WITHIN GROUP (ORDER BY {})", self.scalar("number", depth))
+        } else {
+            String::new()
+        };
+        let filter = if self.choose(3) == 2 {
+            format!(" FILTER (WHERE {})", self.scalar("boolean", depth))
+        } else {
+            String::new()
+        };
+        format!("{}({distinct}{arguments}){within}{filter}", row.name)
+    }
+
     /// A call of a scalar function that gives the family.
     fn call(&mut self, family: &str, inner: usize) -> String {
         let can_give = |row: &&Row| {

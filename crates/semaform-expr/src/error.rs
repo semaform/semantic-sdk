@@ -84,13 +84,22 @@ codes! {
     KeysOverLimit = "EXP037",
     /// Not a function of the portable language.
     UnknownFunction = "EXP040",
-    /// The function does not take these arguments.
+    /// The function does not take these arguments, this clause, or this frame.
     WrongCall = "EXP041",
+    /// An aggregate is not allowed here.
+    MisplacedAggregate = "EXP042",
+    /// A window function is not allowed here, or needs `OVER`.
+    MisplacedWindow = "EXP043",
+    /// A dataset's metric uses a field or source column outside every aggregate, or has no
+    /// aggregate.
+    NotAggregated = "EXP044",
+    /// A `FILTER` reads another dataset than its aggregate.
+    FilterOnOtherDataset = "EXP045",
     /// The value has the wrong type here.
     WrongType = "EXP046",
     /// The expression cannot have the declared type.
     WrongDeclaredType = "EXP047",
-    /// This constant is out of range.
+    /// A constant is needed here, or this one is out of range.
     WrongConstant = "EXP048",
     /// Not a type that `CAST` knows.
     UnknownCastType = "EXP049",
