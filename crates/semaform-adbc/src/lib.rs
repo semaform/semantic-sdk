@@ -86,6 +86,7 @@
 //! | ADB031 | The statement failed |
 //! | ADB032 | The time limit was reached |
 //! | ADB033 | The call was cancelled |
+//! | ADB034 | A column has a type that is not supported |
 
 // The tests in `held_back` use the helpers of the tests outside the crate.
 #[cfg(test)]
@@ -105,6 +106,7 @@ mod pin;
 mod redact;
 mod reference;
 mod statement;
+mod types;
 
 pub use {arrow_array, arrow_schema};
 

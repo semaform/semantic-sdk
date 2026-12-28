@@ -241,3 +241,40 @@ fn dropping_rows_ends_the_statement() {
     drop(batch);
     query(&mut connection, "result batches").unwrap();
 }
+
+#[test]
+fn a_refused_type_gives_no_row() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "");
+    let result = connection.query("result union", &Control::default());
+    let error = result.err().unwrap();
+    assert_eq!(error.code(), Code::UnsupportedType);
+    assert_eq!(
+        error.message(),
+        "Column 2, `u`, is a union, which is not supported"
+    );
+    assert_eq!(error.hint(), Some("convert the column in the SQL"));
+    assert!(error.may_have_run());
+    let lines = lines(&log);
+    assert!(!lines.contains(&"batch 0".to_owned()));
+    let released = lines.iter().filter(|line| *line == "batch released");
+    assert_eq!(released.count(), 1);
+    assert_eq!(lines.last().unwrap(), "statement released");
+    query(&mut connection, "result values").unwrap();
+}
+
+#[test]
+fn a_secret_as_a_column_name() {
+    for (password, message) in [
+        (
+            "QXZQQXXZ",
+            "Column 1, `a ***`, is a union, which is not supported",
+        ),
+        ("QX", "Column 1 is a union, which is not supported"),
+    ] {
+        let (_folder, log) = log();
+        let mut connection = open(&log, &format!("password = '{password}'"));
+        let error = query(&mut connection, "result named a {password}").unwrap_err();
+        assert_eq!(error.message(), message);
+    }
+}

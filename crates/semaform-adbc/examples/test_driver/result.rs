@@ -6,6 +6,8 @@
 //! | `batches` | `n` in batches of 2, 0 and 1 rows: 1, 2, 3 |
 //! | `empty` | `n` and no batch |
 //! | `none` | No column and no batch. This is the default |
+//! | `union` | `n` and a column `u` of a type that is not supported |
+//! | `named NAME` | One such column with this name and no batch. `{OPTION}` stands for an option |
 //! | `unreadable` | Its schema cannot be read |
 //!
 //! `STEP` can be `batch N` in the commands of `statement.rs`.
@@ -14,17 +16,18 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
+use adbc_core::constants::ADBC_STATUS_CANCELLED;
 use arrow_array::builder::{Decimal128Builder, Int64Builder, StringBuilder};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use arrow_array::{
     Array, ArrayRef, Int64Array, RecordBatch, RecordBatchReader, TimestampMicrosecondArray,
-    TimestampNanosecondArray, make_array,
+    TimestampNanosecondArray, UnionArray, make_array,
 };
 use arrow_buffer::Buffer;
 use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 
 use crate::statement::Statement;
-use crate::{note, option};
+use crate::{filled, note, option};
 
 struct Rows {
     statement: Statement,
@@ -37,9 +40,10 @@ impl Iterator for Rows {
     type Item = Result<RecordBatch, ArrowError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.statement.note("batch");
-        if let Err((_, text)) = self.statement.step(&format!("batch {}", self.given)) {
-            if self.statement.command("cut").is_some() {
+        let step = format!("batch {}", self.given);
+        self.statement.note(&step);
+        if let Err((status, text)) = self.statement.step(&step) {
+            if status == ADBC_STATUS_CANCELLED && self.statement.command("cut").is_some() {
                 return None;
             }
             return Some(Err(ArrowError::ComputeError(text)));
@@ -128,6 +132,13 @@ fn values() -> RecordBatch {
     ])
 }
 
+fn union() -> ArrayRef {
+    let field = Arc::new(Field::new("a", DataType::Int64, true));
+    let fields = [(0, field)].into_iter().collect();
+    let values = Arc::new(Int64Array::from(vec![1]));
+    Arc::new(UnionArray::try_new(fields, vec![0].into(), None, vec![values]).unwrap())
+}
+
 /// The result that the SQL asks for.
 pub fn result(statement: &Statement) -> FFI_ArrowArrayStream {
     let numbers = |numbers: &[i64]| -> RecordBatch {
@@ -141,6 +152,17 @@ pub fn result(statement: &Statement) -> FFI_ArrowArrayStream {
         }
         "empty" => (numbers(&[]).schema(), Vec::new()),
         "none" => (Arc::new(Schema::empty()), Vec::new()),
+        "union" => {
+            let union = batch(vec![
+                ("n", Arc::new(Int64Array::from(vec![1]))),
+                ("u", union()),
+            ]);
+            (union.schema(), vec![union])
+        }
+        name if name.starts_with("named ") => {
+            let name = filled(&statement.options, &name["named ".len()..]);
+            (batch(vec![(name.as_str(), union())]).schema(), Vec::new())
+        }
         "unreadable" => return unreadable("no schema".to_owned()),
         other => panic!("there is no result {other}"),
     };

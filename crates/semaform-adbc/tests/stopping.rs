@@ -5,6 +5,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -198,7 +199,7 @@ fn a_limit_or_a_cancel_stops_query() {
             let (_folder, log) = log();
             let mut connection = open(&log, "");
             let sql = format!("result batches;wait {step} 10000");
-            let control = control(code, step.split(' ').next().unwrap(), &log);
+            let control = control(code, step, &log);
             let error = soon(|| query(&mut connection, &sql, &control));
             check(&error, code, true);
             assert_eq!(count(&log, "cancel"), 1);
@@ -219,7 +220,8 @@ fn the_time_between_batches_counts() {
     let error = rows.next().unwrap().unwrap_err();
     check(&error, Code::TimeLimit, true);
     assert!(rows.next().is_none());
-    assert_eq!(count(&log, "batch"), 1);
+    assert_eq!(count(&log, "batch 0"), 1);
+    assert_eq!(count(&log, "batch 1"), 0);
 }
 
 #[test]
@@ -277,21 +279,25 @@ fn a_forgotten_result_is_closed_with_the_connection() {
 
 #[test]
 fn dropping_rows_with_a_cancel_does_not_hang() {
-    let (_folder, log) = log();
-    let mut connection = open(&log, "");
-    let start = Instant::now();
-    for _ in 0..100 {
-        let cancel = Cancel::new();
-        let control = Control {
-            cancel: Some(cancel.clone()),
-            ..Control::default()
-        };
-        let rows = connection.query("result batches", &control).unwrap();
-        let cancels = thread::spawn(move || cancel.cancel());
-        drop(rows);
-        cancels.join().unwrap();
-    }
-    assert!(start.elapsed() < Duration::from_secs(30));
+    let (done, is_done) = channel();
+    thread::spawn(move || {
+        let (_folder, log) = log();
+        let mut connection = open(&log, "");
+        for _ in 0..100 {
+            let cancel = Cancel::new();
+            let control = Control {
+                cancel: Some(cancel.clone()),
+                ..Control::default()
+            };
+            let rows = connection.query("result batches", &control).unwrap();
+            let cancels = thread::spawn(move || cancel.cancel());
+            drop(rows);
+            cancels.join().unwrap();
+        }
+        done.send(()).unwrap();
+    });
+    let ended = is_done.recv_timeout(Duration::from_secs(30));
+    ended.expect("it hangs");
 }
 
 /// Runs a test of this file in a process in which no thread can be started. True in there.

@@ -12,6 +12,8 @@ use crate::connection::{Connection, Running, stopped_error};
 use crate::control::{Control, Stop};
 use crate::driver::{driver_error, text_error};
 use crate::error::{Code, Error, shown};
+use crate::redact::Redacted;
+use crate::types::{Refused, refused};
 
 impl Connection {
     /// Runs one statement that has no result, such as DDL, to its end. Gives how many rows it
@@ -46,7 +48,10 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// As for [`execute`](Self::execute). More errors can come while the result is read.
+    /// As for [`execute`](Self::execute), and ADB034 if a column has a type that is not
+    /// supported. These are unions, dictionaries, run-end encoded data, and what the driver marks
+    /// as having no Arrow type. The statement has run by then. More errors can come while the
+    /// result is read.
     pub fn query(&mut self, sql: &str, control: &Control) -> Result<Rows<'_>, Error> {
         let stop = control.start();
         let mut running = self.give(sql, &stop)?;
@@ -54,6 +59,9 @@ impl Connection {
         self.go_on(&stop, true)?;
         let result = result.map_err(|error| self.failed("run the statement", &error, true))?;
         let schema = result.schema();
+        if let Some(refused) = refused(&schema) {
+            return Err(self.unsupported(&refused));
+        }
         running.result = Some(result);
         self.running = Some(running);
         Ok(Rows {
@@ -101,6 +109,21 @@ impl Connection {
         self.go_on(stop, true)?;
         accepted.map_err(|error| self.failed("accept the statement", &error, true))?;
         Ok(running)
+    }
+
+    fn unsupported(&self, refused: &Refused) -> Error {
+        // Some databases take the name of a column from the SQL, so it can be a secret.
+        let name = match self.secrets.redact(&refused.path) {
+            Redacted::Text(path) => format!(", {},", shown(&path)),
+            Redacted::Withheld(_) => String::new(),
+        };
+        let message = format!(
+            "Column {}{name} is {}, which is not supported",
+            refused.position, refused.what
+        );
+        Error::new(Code::UnsupportedType, message)
+            .with_hint("convert the column in the SQL")
+            .with_may_have_run(true)
     }
 
     /// An error if the statement has to stop.

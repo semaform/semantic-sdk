@@ -78,6 +78,8 @@ codes! {
     TimeLimit = "ADB032",
     /// The call was cancelled.
     Cancelled = "ADB033",
+    /// A column has a type that is not supported.
+    UnsupportedType = "ADB034",
 }
 
 impl fmt::Display for Code {
