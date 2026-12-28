@@ -359,17 +359,38 @@ impl Rejection<'_> {
         }
         // An `OR` in `BETWEEN` more likely stands for the `AND`.
         let is_logic = (self.is_keyword(0, Keyword::And) || self.is_keyword(0, Keyword::Or))
-            && self.is_directly_in(Keyword::In);
+            && self.is_directly_in(Keyword::In)
+            && !self.wants_between_and();
         if (is_test && !is_stray_not || is_logic) && self.value_end == Some(self.at) {
             let hint = "write it in parentheses, as in `x IN ((a = b))`".to_owned();
             return Some(("a condition needs parentheses here", hint));
         }
-        let goes_on = self.kind(1) != TokenKind::End;
+        let goes_on = starts_operand(self.kind(1));
         if self.is_keyword(0, Keyword::Not) && self.at > 0 && goes_on && self.wants_value() {
             let hint = format!("write `(NOT {LEFT_OUT})`");
             return Some(("`NOT` needs parentheses here", hint));
         }
         None
+    }
+
+    /// Whether the token at fault is after `BETWEEN` and a value, where `AND` belongs.
+    fn wants_between_and(&self) -> bool {
+        let mut depth = 0_usize;
+        for token in self.tokens.iter().take(self.at).rev() {
+            match token.kind {
+                TokenKind::Symbol(Symbol::Close) => depth += 1,
+                TokenKind::Symbol(Symbol::Open) if depth == 0 => return false,
+                TokenKind::Symbol(Symbol::Open) => depth -= 1,
+                TokenKind::Word(Some(Keyword::Between)) if depth == 0 => return true,
+                TokenKind::Symbol(Symbol::Comma) | TokenKind::Word(Some(Keyword::And))
+                    if depth == 0 =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Whether the token before the one at fault has a value after it.
@@ -424,6 +445,30 @@ impl Rejection<'_> {
                 with_hint(error, hint.to_owned())
             }
         }
+    }
+}
+
+/// Whether `NOT` can stand before this token.
+fn starts_operand(kind: TokenKind) -> bool {
+    match kind {
+        TokenKind::Number | TokenKind::String => true,
+        TokenKind::Symbol(symbol) => {
+            matches!(symbol, Symbol::Open | Symbol::Plus | Symbol::Minus)
+        }
+        TokenKind::Word(Some(
+            Keyword::Not
+            | Keyword::Case
+            | Keyword::Cast
+            | Keyword::TryCast
+            | Keyword::Extract
+            | Keyword::True
+            | Keyword::False
+            | Keyword::Null
+            | Keyword::CurrentDate
+            | Keyword::CurrentTime
+            | Keyword::CurrentTimestamp,
+        )) => true,
+        _ => kind.is_name(),
     }
 }
 

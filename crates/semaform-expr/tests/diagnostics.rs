@@ -59,6 +59,10 @@ fn unexpected_text() {
             ("x BETWEEN 1 OR 2", "OR", ""),
             ("COUNT(* NOT a)", "NOT", ""),
             ("1 > NOT", "NOT", ""),
+            ("f(1 > NOT)", "NOT", ""),
+            ("x IN (NOT, 1)", "NOT", ""),
+            ("1 > NOT AND a", "NOT", ""),
+            ("x IN (CASE WHEN y BETWEEN 1 OR 2 THEN 3 END)", "OR", ""),
             ("CASE WHEN x IS NULL THEN 1 exclude", "exclude", ""),
         ],
     );
@@ -199,6 +203,11 @@ fn missing_parentheses() {
             ("x = NOT a", "NOT", "write `(NOT \u{2026})`"),
             ("1 + NOT a", "NOT", "write `(NOT \u{2026})`"),
             ("- NOT a", "NOT", "write `(NOT \u{2026})`"),
+            (
+                "1 > NOT CASE WHEN a THEN b END",
+                "NOT",
+                "write `(NOT \u{2026})`",
+            ),
             ("x IN (NOT a)", "NOT", "write `(NOT \u{2026})`"),
             ("x IN (1, NOT a)", "NOT", "write `(NOT \u{2026})`"),
             ("x BETWEEN NOT a AND b", "NOT", "write `(NOT \u{2026})`"),
