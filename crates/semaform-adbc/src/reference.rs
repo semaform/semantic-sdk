@@ -142,6 +142,20 @@ pub struct ResolvedProfile {
     pub(crate) secrets: Vec<String>,
 }
 
+impl ResolvedProfile {
+    /// The connection's name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The name of the driver's pin.
+    #[must_use]
+    pub fn driver(&self) -> &str {
+        &self.driver
+    }
+}
+
 impl fmt::Debug for ResolvedProfile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self.options.iter().map(|(name, _)| name.as_str()).collect();

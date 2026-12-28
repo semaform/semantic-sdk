@@ -243,3 +243,15 @@ fn environment_variables() {
         "{text}"
     );
 }
+
+#[test]
+fn a_resolved_connection_has_its_names() {
+    let text = "version = 1\n[connections.dev]\ndriver = 'd'\n\
+                [connections.dev.options]\npassword = '${P}'\n";
+    let connections = Connections::from_text("c.toml", text).unwrap();
+    let profile = connections.get("dev").unwrap();
+    let lookup = |_: &str| Ok::<_, ()>(Some("SENTINEL".to_owned()));
+    let resolved = profile.resolve(lookup).unwrap();
+    assert_eq!((resolved.name(), resolved.driver()), ("dev", "d"));
+    assert_eq!((profile.name(), profile.driver()), ("dev", "d"));
+}
