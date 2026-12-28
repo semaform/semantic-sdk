@@ -26,3 +26,4 @@ target/
 /perf.data.old
 # roborev snapshots
 /.roborev/
+.kata.local.toml
