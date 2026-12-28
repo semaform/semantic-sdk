@@ -1,0 +1,194 @@
+//! Reads TOML files and gives errors their places, without quoting the file.
+#![forbid(unsafe_code)]
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::ops::Range;
+use std::path::Path;
+
+use toml::Spanned;
+use toml::de::DeTable;
+
+use crate::error::{Code, Error, Location};
+
+/// The most bytes that a file may have.
+pub(crate) const FILE_LIMIT: u64 = 1 << 20;
+
+/// The text of a TOML file, without a byte order mark. It has no `Debug`, since the text can
+/// contain credentials.
+pub(crate) struct Document {
+    name: String,
+    text: String,
+}
+
+/// Reads a file. It has to be a regular one, so that this never waits for a pipe.
+pub(crate) fn read(path: &Path) -> Result<Document, Error> {
+    let name = path.display().to_string();
+    let failed = |why: &str| Error::new(Code::ReadFailed, format!("Cannot read `{name}`: {why}"));
+    let io = |error: std::io::Error| failed(&error.kind().to_string());
+    if !fs::metadata(path).map_err(io)?.is_file() {
+        return Err(failed("it is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    let file = File::open(path).map_err(io)?;
+    file.take(FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() as u64 > FILE_LIMIT {
+        return Err(too_large(&name));
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Document::from_text(&name, &text),
+        Err(_) => Err(failed("it is not UTF-8")),
+    }
+}
+
+fn too_large(name: &str) -> Error {
+    Error::new(
+        Code::ReadFailed,
+        format!("Cannot read `{name}`: it is larger than 1 MiB"),
+    )
+}
+
+impl Document {
+    pub(crate) fn from_text(name: &str, text: &str) -> Result<Self, Error> {
+        if text.len() as u64 > FILE_LIMIT {
+            return Err(too_large(name));
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            text: text.strip_prefix('\u{feff}').unwrap_or(text).to_owned(),
+        })
+    }
+
+    /// Parses the text. The parser's own message is dropped, since it can quote the file.
+    pub(crate) fn table(&self) -> Result<Spanned<DeTable<'_>>, Error> {
+        DeTable::parse(&self.text).map_err(|error| {
+            let span = error.span().unwrap_or(0..0);
+            self.error(Code::Syntax, span, "This is not valid TOML")
+        })
+    }
+
+    /// An error at a place in this file.
+    pub(crate) fn error(
+        &self,
+        code: Code,
+        span: Range<usize>,
+        message: impl Into<String>,
+    ) -> Error {
+        let before = self.text.get(..span.start).unwrap_or(&self.text);
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        // The file limit keeps both numbers far below the limit of the type.
+        let count = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
+        Error::new(code, message).with_location(Location {
+            file: self.name.clone(),
+            line: count(before.matches('\n').count()),
+            column: count(line.chars().count()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::error::{Code, Error};
+
+    fn syntax_error(text: &str) -> Error {
+        let document = Document::from_text("a.toml", text).unwrap();
+        document.table().unwrap_err()
+    }
+
+    #[test]
+    fn a_syntax_error_has_a_place_and_no_text() {
+        for (text, line) in [
+            ("a = 1\nb = SENTINEL-1 x\n", 2),
+            ("SENTINEL = 1\nSENTINEL = 2\n", 2),
+            ("a = 1\nb = \"SENTINEL\n", 2),
+            ("[SENTINEL\n", 1),
+        ] {
+            let error = syntax_error(text);
+            assert_eq!(error.code(), Code::Syntax);
+            assert_eq!(error.location().unwrap().line, line, "{text}");
+            assert!(!format!("{error} {error:?}").contains("SENT"), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn places_count_characters_after_a_mark_and_crlf() {
+        let error = syntax_error("\u{feff}= 1\r\n");
+        let place = error.location().unwrap();
+        assert_eq!((place.line, place.column), (1, 1));
+        let error = syntax_error("\u{feff}a = 1\r\n'ü' = x\r\n");
+        let place = error.location().unwrap();
+        assert_eq!((place.line, place.column), (2, 7));
+        assert!(error.to_string().starts_with("a.toml:2:7: error[ADB002]: "));
+    }
+
+    #[test]
+    fn a_file_at_the_limit_is_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.toml");
+        for (size, fits) in [(1_048_576, true), (1_048_577, false)] {
+            let text = format!("#{}", "x".repeat(size - 1));
+            fs::write(&path, &text).unwrap();
+            for result in [read(&path), Document::from_text("a.toml", &text)] {
+                match result {
+                    Ok(document) => {
+                        assert!(fits);
+                        document.table().unwrap();
+                    }
+                    Err(error) => {
+                        assert!(!fits);
+                        assert_eq!(error.code(), Code::ReadFailed);
+                        assert!(error.message().contains("1 MiB"), "{error}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_regular_files_are_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let pipe = folder.path().join("pipe");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let binary = folder.path().join("binary");
+        fs::write(&binary, [b'a', 0xff]).unwrap();
+        let start = Instant::now();
+        for path in [
+            &folder.path().join("missing"),
+            folder.path(),
+            &pipe,
+            &binary,
+        ] {
+            let error = read(path).err().unwrap();
+            assert_eq!(error.code(), Code::ReadFailed);
+            assert!(error.message().contains(path.to_str().unwrap()), "{error}");
+        }
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn codes_are_unique_and_listed() {
+        let docs = include_str!("lib.rs");
+        for (i, code) in Code::ALL.iter().enumerate() {
+            assert!(docs.contains(&format!("//! | {code} | ")), "{code}");
+            assert!(
+                Code::ALL[..i]
+                    .iter()
+                    .all(|other| other.as_str() < code.as_str())
+            );
+        }
+        assert_eq!(docs.matches("//! | ADB").count(), Code::ALL.len());
+    }
+}
