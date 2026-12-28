@@ -35,6 +35,10 @@ impl Sink {
         }
     }
 
+    pub(crate) fn extend(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
+        diagnostics.into_iter().for_each(|it| self.push(it));
+    }
+
     /// Whether any error was found, including omitted ones.
     pub(crate) fn failed(&self) -> bool {
         self.errors > 0

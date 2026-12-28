@@ -103,6 +103,10 @@ codes! {
     WrongConstant = "EXP048",
     /// Not a type that `CAST` knows.
     UnknownCastType = "EXP049",
+    /// A source column cannot have the types that its uses need.
+    ContradictingUses = "EXP050",
+    /// A name of the source is used both as a column and as a measure.
+    ColumnAndMeasure = "EXP051",
     /// No query can use the metric: it has a field outside every aggregate.
     UnaggregatedField = "EXP060",
     /// No query can use the metric: it has a window function.

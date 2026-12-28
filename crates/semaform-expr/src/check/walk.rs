@@ -1,5 +1,6 @@
 //! Works out the facts about each part of an expression, and what does not fit.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -10,11 +11,12 @@ use super::context::{CallKind, Context, InWindow, contexts};
 use super::empty::{self, Empty, Failure};
 use super::function::{Function, PartsOf, ValueRule, is_zero_number};
 use super::metric::Outcome;
-use super::model::{Checking, ExprFacts, Known, Owner, Stage};
+use super::model::{Checking, ExprFacts, ExprId, Known, Owner, Stage};
 use super::parts::{Part, Role, parts};
+use super::require::{Noted, RequirementKind, SourceName, Use};
 use super::types::{Basis, Family, Nullability, Typed, ValueType};
 use crate::error::Code;
-use crate::names::excerpt;
+use crate::names::{SqlName, excerpt};
 use crate::resolve::ids::{DatasetId, MetricId};
 use crate::resolve::resolved::{ResolvedSql, Target};
 use crate::resolve::scope::{Problem, Scope};
@@ -48,6 +50,8 @@ impl Fault {
 /// A part or the beginning of a chain, as an operand of what is around it.
 #[derive(Clone, Debug)]
 pub(super) struct Operand {
+    /// The position of the part, or of the beginning of a chain, among the facts.
+    pub(super) index: usize,
     pub(super) range: Range<usize>,
     pub(super) facts: ExprFacts,
 }
@@ -86,8 +90,11 @@ pub(super) struct Walk<'a> {
     /// For each part. Those not reached yet are unknown.
     facts: Vec<ExprFacts>,
     steps: Vec<ExprFacts>,
+    step_ranges: Vec<Range<usize>>,
     chains: Vec<(usize, usize)>,
     pub(super) faults: Vec<Fault>,
+    noted: Vec<Noted>,
+    uses: Vec<Use>,
 }
 
 /// What there is to know about an expression.
@@ -97,8 +104,14 @@ pub(super) struct Walked {
     pub(super) outcome: Option<Outcome>,
     /// Whether a constant in it can fail.
     pub(super) of_constants: Failure,
+    /// The source column that it is, if it is nothing else.
+    pub(super) column: Option<SqlName>,
     /// In the order written.
     pub(super) faults: Vec<Fault>,
+    /// What the warehouse must confirm, in the order written.
+    pub(super) noted: Vec<Noted>,
+    /// In the order written.
+    pub(super) uses: Vec<Use>,
 }
 
 /// Checks an expression.
@@ -114,8 +127,11 @@ pub(super) fn walk(sql: &ResolvedSql, text: &str, known: &Known, owner: Owner) -
         facts: vec![facts(Typed::UNKNOWN, Nullability::Unknown, Stage::Constant); parts.len()],
         parts,
         steps: Vec::new(),
+        step_ranges: Vec::new(),
         chains: Vec::new(),
         faults: Vec::new(),
+        noted: Vec::new(),
+        uses: Vec::new(),
     };
     // What a part contains comes after it, so this goes from the inside out.
     for index in (0..walk.parts.len()).rev() {
@@ -139,13 +155,7 @@ pub(super) fn walk(sql: &ResolvedSql, text: &str, known: &Known, owner: Owner) -
     let whole = empties.first().copied().unwrap_or(Empty::UNREAD);
     let is_metric = matches!(owner, Owner::Metric(_));
     let outcome = is_metric.then(|| Outcome::of(&walk, &empties));
-    let (checking, faults) = walk.finish();
-    Walked {
-        checking,
-        outcome,
-        of_constants: whole.of_constants(),
-        faults,
-    }
+    walk.finish(outcome, whole.of_constants())
 }
 
 pub(super) fn facts(typed: Typed, nullability: Nullability, stage: Stage) -> ExprFacts {
@@ -169,9 +179,15 @@ impl ExprFacts {
 }
 
 impl<'a> Walk<'a> {
-    fn finish(self) -> (Checking, Vec<Fault>) {
+    fn finish(self, outcome: Option<Outcome>, of_constants: Failure) -> Walked {
+        let column = self.column(0).map(|it| it.1);
         let mut faults = self.faults;
         faults.sort_by_key(|it| it.problem.range.start);
+        // An outer part before those in it. What one part needs stays in order.
+        let mut noted = self.noted;
+        noted.sort_by_key(|it| (it.range.start, Reverse(it.range.end)));
+        let mut uses = self.uses;
+        uses.sort_by_key(|it| it.range.start);
         let count = self.parts.len();
         let mut facts = self.facts;
         facts.extend(self.steps);
@@ -179,11 +195,20 @@ impl<'a> Walk<'a> {
         let checking = Checking {
             parts: self.parts.iter().map(|it| it.expr.clone()).collect(),
             facts,
+            step_ranges: self.step_ranges,
             chains: chains
                 .map(|(chain, first)| (chain, count + first))
                 .collect(),
         };
-        (checking, faults)
+        Walked {
+            checking,
+            outcome,
+            of_constants,
+            column,
+            faults,
+            noted,
+            uses,
+        }
     }
 
     /// What is directly inside a part, in the order written.
@@ -197,6 +222,7 @@ impl<'a> Walk<'a> {
             && next < end
         {
             let operand = Operand {
+                index: next,
                 range: part.expr.range(),
                 facts: *facts,
             };
@@ -225,6 +251,7 @@ impl<'a> Walk<'a> {
     /// reported.
     pub(super) fn need(&mut self, what: &str, family: Family, it: &Operand) -> bool {
         let Some(found) = it.family() else {
+            self.require_family(family, it);
             return true;
         };
         if family.contains(found) {
@@ -247,12 +274,86 @@ impl<'a> Walk<'a> {
         false
     }
 
+    fn note(&mut self, kind: RequirementKind, it: &Operand) {
+        self.noted.push(Noted {
+            kind,
+            index: it.index,
+            range: it.range.clone(),
+            name: None,
+        });
+    }
+
+    /// Asks for a family that is not known. `NULL` fits everywhere.
+    fn require_family(&mut self, family: Family, it: &Operand) {
+        if it.facts.value_type == ValueType::Null {
+            return;
+        }
+        self.note(RequirementKind::Family(family), it);
+        if let Some(column) = self.column(it.index) {
+            self.uses.push(Use {
+                column,
+                family,
+                range: it.range.clone(),
+            });
+        }
+    }
+
+    /// The source column that the part is, perhaps through a field that is nothing else.
+    pub(super) fn column(&self, index: usize) -> Option<SourceName> {
+        match self.target(self.parts.get(index)?.expr)? {
+            Target::SourceColumn(name) => Some((self.scope.dataset()?, SqlName::written(name))),
+            Target::Field(id) => {
+                let column = self.known.field(*id)?.column.clone()?;
+                Some((id.dataset(), column))
+            }
+            _ => None,
+        }
+    }
+
+    /// Asks for what is not known about values that have to fit. `known` is the one that the
+    /// others are compared with.
+    fn note_fit(&mut self, fit: Fit, known: Option<(&Operand, Family)>, items: &[Operand]) {
+        let is_open =
+            |it: &&Operand| it.family().is_none() && it.facts.value_type != ValueType::Null;
+        // All that are known can be strings.
+        let text = items.iter().find(|it| it.family().is_some());
+        let reference = known.map(|it| it.0).or(text);
+        let Some(reference) = reference.or_else(|| items.iter().find(is_open)) else {
+            return;
+        };
+        let other = ExprId::new(self.owner, reference.index);
+        for it in items.iter().filter(|it| it.index != reference.index) {
+            match (fit, known) {
+                (Fit::Same, Some((_, family))) if is_open(&it) => self.require_family(family, it),
+                (Fit::Same, None) if is_open(&it) => {
+                    self.note(RequirementKind::SameFamily(other), it);
+                }
+                (Fit::Comparable, _) if is_open(&it) => {
+                    self.note(RequirementKind::Comparable(other), it);
+                }
+                // `reference` is of another family then.
+                (Fit::Comparable, Some(_)) if it.family() == Some(Family::String) => {
+                    self.note(RequirementKind::Comparable(other), it);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Asks that a value beside `||` can be a string.
+    pub(super) fn text(&mut self, it: &Operand) {
+        if it.family() != Some(Family::String) && it.facts.value_type != ValueType::Null {
+            self.note(RequirementKind::Text, it);
+        }
+    }
+
     /// Reports each value that is known not to fit with the others.
     pub(super) fn fit(&mut self, what: &str, fit: Fit, items: &[Operand]) {
         let families = items.iter().map(|it| (it, it.family()));
         let first = families
             .filter_map(|(it, family)| Some((it, family?)))
             .find(|(_, family)| fit == Fit::Same || *family != Family::String);
+        self.note_fit(fit, first, items);
         let Some((first, expected)) = first else {
             return;
         };
@@ -295,8 +396,20 @@ impl<'a> Walk<'a> {
 
     /// Checks a number that has to be of a certain kind. `part` is the tree of the value.
     pub(super) fn keep(&mut self, what: &str, rule: ValueRule, it: &Operand, part: &Expr) {
-        let Some((Literal::Number(number), negative)) = literal(part) else {
-            return;
+        let (number, negative) = match literal(part) {
+            Some((Literal::Number(number), negative)) => (number, negative),
+            Some(_) => return,
+            None => {
+                let is_kept = match it.facts.value_type {
+                    ValueType::Null => true,
+                    ValueType::Integer => rule == ValueRule::Whole,
+                    _ => false,
+                };
+                if !is_kept {
+                    self.note(RequirementKind::Value(rule), it);
+                }
+                return;
+            }
         };
         if !rule.holds(number, negative) {
             let message = format!("{what} needs {} here", rule.a());
@@ -411,6 +524,20 @@ impl<'a> Walk<'a> {
                 (Typed::UNKNOWN, Stage::Row)
             }
         };
+        let source = match self.sql.target(name) {
+            Some(Target::SourceColumn(name)) => Some((RequirementKind::SourceColumn, name)),
+            Some(Target::SourceMeasure(name)) => Some((RequirementKind::SourceMeasure, name)),
+            _ => None,
+        };
+        if let Some((kind, written)) = source {
+            let dataset = self.scope.dataset();
+            self.noted.push(Noted {
+                kind,
+                index,
+                range: name.range(),
+                name: dataset.map(|it| (it, SqlName::written(written))),
+            });
+        }
         let context = self.context(index);
         if stage == Stage::Row
             && matches!(self.scope, Scope::DatasetMetric(_))
@@ -517,9 +644,11 @@ impl<'a> Walk<'a> {
             left.facts = found;
             if let Some((next, _)) = steps.peek() {
                 self.steps.push(found);
+                left.index = self.parts.len() + self.steps.len() - 1;
                 let start = self.parts.get(index).map(|it| it.expr.range().start);
                 let start = start.unwrap_or(left.range.start);
                 left.range = start..self.closed(right.range.end, next.op_range.start);
+                self.step_ranges.push(left.range.clone());
             }
         }
         left.facts
@@ -555,6 +684,8 @@ impl<'a> Walk<'a> {
             ArithmeticOp::Divide => "`/`",
             ArithmeticOp::Remainder => "`%`",
             ArithmeticOp::Concat => {
+                self.text(left);
+                self.text(right);
                 return facts(Typed::proven(ValueType::String), nullability, stage);
             }
         };

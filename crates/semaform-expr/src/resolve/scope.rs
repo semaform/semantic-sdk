@@ -20,6 +20,17 @@ pub(crate) enum Scope {
     Model,
 }
 
+impl Scope {
+    /// Whose source the expression can name.
+    pub(crate) fn dataset(self) -> Option<DatasetId> {
+        match self {
+            Self::Field(id) => Some(id),
+            Self::DatasetMetric(id) => Some(id.dataset()),
+            Self::Model => None,
+        }
+    }
+}
+
 /// What is wrong with part of an expression.
 #[derive(Debug)]
 pub(crate) struct Problem {

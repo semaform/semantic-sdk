@@ -329,7 +329,11 @@ fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) {
         };
         let family = match parameter.need {
             // The last two are checked together below, and `AGG` while resolving.
-            Need::Any | Need::Text | Need::Same | Need::Comparable | Need::Reference => continue,
+            Need::Text => {
+                walk.text(operand);
+                continue;
+            }
+            Need::Any | Need::Same | Need::Comparable | Need::Reference => continue,
             Need::Number => Family::Number,
             Need::String => Family::String,
             Need::Boolean => Family::Boolean,

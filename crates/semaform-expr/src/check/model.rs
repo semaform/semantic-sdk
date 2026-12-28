@@ -1,14 +1,22 @@
 //! A model whose expressions have been checked.
 
 use std::cmp::Reverse;
+use std::ops::Range;
 use std::sync::Arc;
 
+use semaform_model::{SourceText, Span};
+
+use super::depend::{self, Dependencies};
 use super::empty::Failure;
 use super::function::Function;
 use super::metric::{Blocker, EmptyInput, Outcome, Queryable};
+use super::require::Requirement;
 use super::types::{Basis, Nullability, TypeEvidence, Typed, ValueType};
-use crate::resolve::ids::{FieldId, MetricId};
-use crate::resolve::resolved::ResolvedModel;
+use crate::error::Subject;
+use crate::names::SqlName;
+use crate::place;
+use crate::resolve::ids::{DatasetId, FieldId, KeyId, MetricId};
+use crate::resolve::resolved::{KeyKind, ResolvedModel};
 use crate::resolve::scope::Scope;
 use crate::tree::{Expr, ExprKind};
 
@@ -23,6 +31,41 @@ pub struct CheckedModel(Arc<Inner>);
 pub(super) struct Inner {
     pub(super) resolved: ResolvedModel,
     pub(super) known: Known,
+    pub(super) requirements: Vec<Requirement>,
+}
+
+/// Where and how a field or metric is declared.
+pub(super) struct Declaration<'a> {
+    pub(super) subject: Subject,
+    pub(super) name: Span,
+    /// `None` if there is only text for single dialects.
+    pub(super) source: Option<&'a SourceText>,
+}
+
+/// `None` for an owner from another model.
+pub(super) fn declaration(model: &ResolvedModel, owner: Owner) -> Option<Declaration<'_>> {
+    let (subject, name, expression) = match owner {
+        Owner::Field(id) => {
+            let (dataset, field) = (model.dataset(id.dataset())?, model.field(id)?);
+            let subject = Subject::field(dataset, field);
+            (subject, field.name(), field.expression())
+        }
+        Owner::Metric(id) => {
+            let metric = model.metric(id)?;
+            let subject = match id {
+                MetricId::Dataset(id) => {
+                    Subject::dataset_metric(model.dataset(id.dataset())?, metric)
+                }
+                MetricId::Model(_) => Subject::model_metric(metric),
+            };
+            (subject, metric.name(), metric.expression())
+        }
+    };
+    Some(Declaration {
+        subject,
+        name: name.span,
+        source: expression.sql(),
+    })
 }
 
 /// What has been checked so far. Each kind of declaration uses only those before it.
@@ -150,6 +193,8 @@ pub struct CheckedField {
     pub(super) seen: Typed,
     /// Whether a constant in the expression can fail.
     pub(super) of_constants: Failure,
+    /// The source column, if the field is only that and declares no type.
+    pub(super) column: Option<SqlName>,
     /// `None` if there is only text for single dialects.
     pub(super) expression: Option<Checking>,
 }
@@ -207,6 +252,8 @@ pub(super) struct Checking {
     pub(super) parts: Vec<Expr>,
     /// For each part, and then for the beginnings of chains.
     pub(super) facts: Vec<ExprFacts>,
+    /// The place of each beginning of a chain.
+    pub(super) step_ranges: Vec<Range<usize>>,
     /// Each chain with several steps, and the position in `facts` of its first beginning.
     pub(super) chains: Vec<(usize, usize)>,
 }
@@ -223,6 +270,13 @@ impl Checking {
             value_type: it.value_type,
             basis: it.basis,
         })
+    }
+
+    fn range(&self, index: usize) -> Option<Range<usize>> {
+        match index.checked_sub(self.parts.len()) {
+            Some(step) => self.step_ranges.get(step).cloned(),
+            None => self.parts.get(index).map(Expr::range),
+        }
     }
 
     fn find(&self, part: &Expr) -> Option<usize> {
@@ -298,6 +352,40 @@ impl CheckedModel {
     #[must_use]
     pub fn facts(&self, id: ExprId) -> Option<&ExprFacts> {
         self.checking(id.owner)?.facts.get(id.index)
+    }
+
+    /// Where the part is in the document. That is the whole expression if nothing closer is
+    /// known. `None` for an id from another model.
+    #[must_use]
+    pub fn place(&self, id: ExprId) -> Option<Span> {
+        let range = self.checking(id.owner)?.range(id.index)?;
+        let source = declaration(self.resolved(), id.owner)?.source?;
+        Some(place(source, range).0)
+    }
+
+    /// Everything that the warehouse must confirm, in the order of the document.
+    #[must_use]
+    pub fn requirements(&self) -> &[Requirement] {
+        &self.0.requirements
+    }
+
+    /// The dataset's primary key, which tells all its rows apart once `RowIdentity` is
+    /// confirmed. `None` if it declares none, and for an id from another model.
+    ///
+    /// Do not remove repeated rows by a unique key instead. It allows several rows with
+    /// nulls, and those would become one.
+    #[must_use]
+    pub fn row_identity(&self, id: DatasetId) -> Option<KeyId> {
+        let key = self.resolved().keys(id).next()?;
+        let is_primary = self.resolved().key_kind(key) == Some(KeyKind::Primary);
+        is_primary.then_some(key)
+    }
+
+    /// What a field or metric reads, directly and through others. This is computed at each
+    /// call. `None` for an owner from another model.
+    #[must_use]
+    pub fn dependencies(&self, owner: Owner) -> Option<Dependencies> {
+        depend::of(self.resolved(), owner)
     }
 
     /// What an aggregate gives over no rows, also `AGG`. `None` for any other part, and for

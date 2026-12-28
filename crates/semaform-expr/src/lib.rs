@@ -211,6 +211,8 @@
 //! | EXP047 | The expression cannot have the declared type |
 //! | EXP048 | A constant is needed here, or this one is out of range |
 //! | EXP049 | Not a type that `CAST` knows |
+//! | EXP050 | A source column cannot have the types that its uses need |
+//! | EXP051 | A name of the source is used both as a column and as a measure |
 //! | EXP060 | No query can use the metric: it has a field outside every aggregate |
 //! | EXP061 | No query can use the metric: it has a window function |
 //! | EXP062 | No query can use the metric: the arguments of an aggregate read no dataset |
@@ -228,12 +230,14 @@ mod resolve;
 mod token;
 mod tree;
 
+pub use check::depend::Dependencies;
 pub use check::function::{Function, Level, ValueRule};
 pub use check::limits::CheckLimits;
 pub use check::metric::{Blocker, BlockerKind, Component, ComponentSource, EmptyInput, Queryable};
 pub use check::model::{
     CheckedField, CheckedMetric, CheckedModel, ExprFacts, ExprId, Owner, Stage,
 };
+pub use check::require::{Requirement, RequirementKind, RequirementSubject};
 pub use check::types::{Basis, Family, Nullability, TypeEvidence, ValueType};
 pub use check::{CheckError, Checked, check, check_with};
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};

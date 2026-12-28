@@ -7,11 +7,10 @@ use semaform_model::{Related, Severity};
 
 use super::context::CallKind;
 use super::empty::Empty;
-use super::model::{CheckedMetric, CheckedModel, ExprId, Owner, Stage};
+use super::model::{CheckedMetric, CheckedModel, ExprId, Owner, Stage, declaration};
 use super::parts::{Part, Role, parts};
 use super::walk::Walk;
-use crate::error::{Code, Diagnostic, Subject};
-use crate::place;
+use crate::error::{Code, Diagnostic};
 use crate::resolve::diagnostic;
 use crate::resolve::ids::{DatasetId, DatasetMetricId, FieldId, MetricId};
 use crate::resolve::resolved::{ResolvedExpression, Target};
@@ -173,25 +172,19 @@ impl Blocker {
     /// An error to show if something needs the metric. `None` for another model.
     #[must_use]
     pub fn diagnostic(&self, model: &CheckedModel) -> Option<Diagnostic> {
-        let Owner::Metric(id) = self.at.owner() else {
-            return None;
-        };
         let part = model.expr(self.at)?;
-        let resolved = model.resolved();
-        let metric = resolved.metric(id)?;
-        let subject = match id {
-            MetricId::Dataset(id) => {
-                Subject::dataset_metric(resolved.dataset(id.dataset())?, metric)
-            }
-            MetricId::Model(_) => Subject::model_metric(metric),
-        };
+        let metric = declaration(model.resolved(), self.at.owner())?;
         let mut problem = Problem::new(self.code(), part.range(), self.kind.message());
         if self.kind == BlockerKind::NoHomeDataset {
             problem.hint = Some(self.hint(model)?.to_owned());
         }
         problem.related.extend(self.reason(model));
-        let source = metric.expression().sql()?;
-        Some(diagnostic(problem, Severity::Error, source, &subject))
+        Some(diagnostic(
+            problem,
+            Severity::Error,
+            metric.source?,
+            &metric.subject,
+        ))
     }
 
     /// How to give an aggregate a home.
@@ -238,11 +231,9 @@ impl Blocker {
         };
         let id = MetricId::Dataset(*id);
         let blocker = model.metric(id)?.primary_blocker()?;
-        let source = resolved.metric(id)?.expression().sql()?;
-        let (span, _) = place(source, model.expr(blocker.at)?.range());
         Some(Related {
             message: "the reason is here".to_owned(),
-            span,
+            span: model.place(blocker.at)?,
         })
     }
 }

@@ -2,12 +2,14 @@
 
 mod call;
 mod context;
+pub(crate) mod depend;
 mod empty;
 pub(crate) mod function;
 pub(crate) mod limits;
 pub(crate) mod metric;
 pub(crate) mod model;
 mod parts;
+pub(crate) mod require;
 pub(crate) mod types;
 mod walk;
 
@@ -26,6 +28,7 @@ use empty::Failure;
 use limits::CheckLimits;
 use metric::Outcome;
 use model::{CheckedField, CheckedMetric, CheckedModel, Checking, Inner, Known, Owner};
+use require::{Group, Noted, Use};
 use types::{TypeEvidence, Typed, ValueType};
 use walk::{Walked, walk};
 
@@ -71,6 +74,7 @@ pub fn check(model: ResolvedModel) -> Result<Checked, CheckError> {
 pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked, CheckError> {
     let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
     let mut known = Known::default();
+    let mut groups = Vec::new();
     for id in model.datasets() {
         let Some(dataset) = model.dataset(id) else {
             continue;
@@ -85,16 +89,29 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
                 subject: Subject::field(dataset, field),
             };
             let found = one.expression(model.field_expression(id));
+            let (types, seen) = one.types(field.datatype(), found.as_ref());
+            let has_type = field.datatype().is_some();
+            let mut column = found.as_ref().and_then(|it| it.column.clone());
+            if has_type {
+                column = None;
+            }
             let of_constants = found
                 .as_ref()
                 .map_or(Failure::Unknown, |it| it.of_constants);
-            let expression = found.map(|it| it.checking);
-            let (types, seen) = one.types(field.datatype(), expression.as_ref());
+            let (expression, needs) = split(found);
+            groups.push(Group::of_owner(
+                Owner::Field(id),
+                field.name().span,
+                field.datatype(),
+                seen,
+                needs,
+            ));
             fields.push(CheckedField {
                 types,
                 seen,
                 of_constants,
-                expression,
+                column,
+                expression: expression.map(|it| it.0),
             });
         }
         known.fields.push(fields);
@@ -108,7 +125,9 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
             let subject = Subject::dataset_metric(dataset, metric);
             let id = MetricId::Dataset(id);
             let expression = model.metric_expression(id);
-            check_metric(&known, &mut sink, metric, expression, id, subject)
+            let (metric, group) = check_metric(&known, &mut sink, metric, expression, id, subject);
+            groups.push(group);
+            metric
         });
         let metrics = metrics.collect();
         known.dataset_metrics.push(metrics);
@@ -118,11 +137,14 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
         let subject = Subject::model_metric(metric);
         let id = MetricId::Model(id);
         let expression = model.metric_expression(id);
-        check_metric(&known, &mut sink, metric, expression, id, subject)
+        let (metric, group) = check_metric(&known, &mut sink, metric, expression, id, subject);
+        groups.push(group);
+        metric
     });
     let metrics = metrics.collect();
     known.metrics = metrics;
 
+    let requirements = require::all(&model, &known, groups, &mut sink);
     let failed = sink.failed();
     let report = sink.finish();
     if failed {
@@ -131,6 +153,7 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
     let model = CheckedModel::new(Inner {
         resolved: model,
         known,
+        requirements,
     });
     Ok(Checked { model, report })
 }
@@ -152,7 +175,7 @@ fn check_metric(
     expression: Option<&ResolvedExpression>,
     id: MetricId,
     subject: Subject,
-) -> CheckedMetric {
+) -> (CheckedMetric, Group) {
     let mut one = One {
         known,
         sink,
@@ -160,16 +183,34 @@ fn check_metric(
         source: metric.expression().sql(),
         subject,
     };
-    let (expression, outcome) = match one.expression(expression) {
-        Some(found) => (Some(found.checking), found.outcome),
-        None => (None, None),
-    };
-    let (types, seen) = one.types(metric.datatype(), expression.as_ref());
-    CheckedMetric {
+    let found = one.expression(expression);
+    let (types, seen) = one.types(metric.datatype(), found.as_ref());
+    let (expression, needs) = split(found);
+    let (expression, outcome) = expression.unzip();
+    let group = Group::of_owner(
+        Owner::Metric(id),
+        metric.name().span,
+        metric.datatype(),
+        seen,
+        needs,
+    );
+    let metric = CheckedMetric {
         types,
         seen,
         expression,
-        outcome: outcome.unwrap_or_else(Outcome::unread),
+        outcome: outcome.flatten().unwrap_or_else(Outcome::unread),
+    };
+    (metric, group)
+}
+
+/// What the parts of an expression need.
+type Needs = (Vec<Noted>, Vec<Use>);
+
+/// The expression and the outcome of a metric, and what its parts need.
+fn split(found: Option<Walked>) -> (Option<(Checking, Option<Outcome>)>, Option<Needs>) {
+    match found {
+        Some(it) => (Some((it.checking, it.outcome)), Some((it.noted, it.uses))),
+        None => (None, None),
     }
 }
 
@@ -197,9 +238,9 @@ impl One<'_> {
     fn types(
         &mut self,
         declared: Option<DataType>,
-        checking: Option<&Checking>,
+        found: Option<&Walked>,
     ) -> (TypeEvidence, Typed) {
-        let typed = checking.map_or(Typed::UNKNOWN, Checking::typed);
+        let typed = found.map_or(Typed::UNKNOWN, |it| it.checking.typed());
         let inferred = typed.value_type;
         let families = (
             declared.and_then(|it| ValueType::declared(it).family()),
