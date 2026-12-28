@@ -218,23 +218,21 @@ fn ambiguous_places(found: &Ambiguity, model: &ResolvedModel) -> Option<Vec<Rela
         .collect()
 }
 
-/// The crossings, those that change the most first.
-fn by_severity(route: &[Crossing]) -> Vec<&Crossing> {
-    let mut route: Vec<_> = route.iter().collect();
-    route.sort_by_key(|it| match it.kind {
-        CrossingKind::MayMatchSeveral => 0,
-        CrossingKind::OneByKey { .. } => 1,
-        CrossingKind::Step => 2,
-    });
-    route
+/// The crossings that are not steps, those that can match several rows first.
+fn wrong_crossings(route: &[Crossing]) -> impl Iterator<Item = &Crossing> {
+    let several = route
+        .iter()
+        .filter(|it| it.kind == CrossingKind::MayMatchSeveral);
+    let one = route
+        .iter()
+        .filter(|it| matches!(it.kind, CrossingKind::OneByKey { .. }));
+    several.chain(one)
 }
 
 fn wrong_direction(route: &[Crossing], model: &ResolvedModel) -> Option<String> {
     let (from, to) = (route.first()?.from, route.last()?.to);
-    let mut wrong = by_severity(route);
-    wrong.retain(|it| it.kind != CrossingKind::Step);
-    let more = wrong.len().saturating_sub(MAX_NAMED);
-    wrong.truncate(MAX_NAMED);
+    let wrong: Vec<_> = wrong_crossings(route).take(MAX_NAMED).collect();
+    let more = wrong_crossings(route).skip(MAX_NAMED).count();
 
     let mut datasets = vec![from, to];
     datasets.extend(wrong.iter().flat_map(|it| [it.from, it.to]));
@@ -271,9 +269,9 @@ fn wrong_crossing(crossing: &Crossing, names: &Names<'_>) -> String {
 }
 
 fn wrong_direction_places(route: &[Crossing], model: &ResolvedModel) -> Option<Vec<Related>> {
-    let mut route = by_severity(route);
-    route.truncate(MAX_RELATED);
-    let places = route.into_iter().map(|it| {
+    let steps = route.iter().filter(|it| it.kind == CrossingKind::Step);
+    let first = wrong_crossings(route).chain(steps).take(MAX_RELATED);
+    let places = first.map(|it| {
         let names = Names::of(model, &[it.from, it.to], &[])?;
         let (from, to) = (names.dataset(it.from), names.dataset(it.to));
         let what = match it.kind {

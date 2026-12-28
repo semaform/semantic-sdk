@@ -1,55 +1,14 @@
 //! How the datasets of a model join.
 
+mod common;
+
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use common::documents::*;
+use common::{assert_near_linear, on_a_small_stack};
 use semaform_expr::*;
-use semaform_model::{Format, SemanticModel, Span, load_str};
-
-fn load(text: &str) -> Arc<SemanticModel> {
-    let loaded = load_str("m", text, Format::Yaml);
-    Arc::new(
-        loaded
-            .unwrap_or_else(|error| panic!("{error}\n{text}"))
-            .model,
-    )
-}
-
-fn resolved(text: &str) -> ResolvedModel {
-    let resolved = resolve(load(text)).unwrap_or_else(|error| panic!("{error}\n{text}"));
-    resolved.model
-}
-
-/// A document from datasets and relationships, both in YAML's flow style.
-fn document(datasets: &[String], relationships: &[String]) -> String {
-    let list =
-        |items: &[String]| -> String { items.iter().map(|item| format!("  - {item}\n")).collect() };
-    let mut text = format!(
-        "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n{}",
-        list(datasets)
-    );
-    if !relationships.is_empty() {
-        text += &format!("relationships:\n{}", list(relationships));
-    }
-    text
-}
-
-/// A dataset with these fields and more YAML, such as its keys.
-fn dataset(name: &str, fields: &[&str], more: &str) -> String {
-    let fields: Vec<_> = fields
-        .iter()
-        .map(|field| format!("{{name: {field}, expression: {{sql: x}}}}"))
-        .collect();
-    let fields = fields.join(", ");
-    format!("{{name: {name}, source: s.t, fields: [{fields}]{more}}}")
-}
-
-/// A relationship over these columns, such as `a, b`.
-fn relationship(name: &str, from: (&str, &str), to: (&str, &str), more: &str) -> String {
-    format!(
-        "{{name: {name}, from: {}, to: {}, from_columns: [{}], to_columns: [{}]{more}}}",
-        from.0, to.0, from.1, to.1
-    )
-}
+use semaform_model::{Format, LoadLimits, LoadOptions, Span, load_path, load_str_with};
 
 /// The code, the text at fault and the hint of each diagnostic.
 fn problems(text: &str) -> Vec<(Code, &str, Option<String>)> {
@@ -230,11 +189,6 @@ fn steps(model: &ResolvedModel, from: &str) -> Vec<String> {
     let steps = model.steps_from(id).expect("its steps");
     assert!(steps.iter().all(|it| it.from == id));
     steps.iter().map(|it| show_step(model, it)).collect()
-}
-
-fn find(model: &ResolvedModel, name: &str) -> DatasetId {
-    let named = |id: &DatasetId| model.dataset(*id).expect("a dataset").name().value == name;
-    model.datasets().find(named).expect(name)
 }
 
 fn show_step(model: &ResolvedModel, step: &Step) -> String {
@@ -1153,4 +1107,177 @@ fn an_error_does_not_name_another_model() {
     assert_eq!(error.related(&model), []);
     let nothing = PathError::WrongDirection { route: Vec::new() };
     assert!(!nothing.message(&model).is_empty());
+}
+
+/// Datasets and relationships as [`graph`] takes them, and the ends of a question.
+type Question = (String, String, String, String);
+
+fn question(datasets: &[String], relationships: String, from: &str, to: &str) -> Question {
+    (datasets.join(" "), relationships, from.into(), to.into())
+}
+
+/// Checks the time of `path` alone, by the number of relationships.
+#[track_caller]
+fn assert_path_is_near_linear(expected: &str, ask_about: impl Fn(usize) -> Question) {
+    assert_near_linear(4_000, |count| {
+        let (datasets, relationships, from, to) = ask_about(count);
+        let model = resolved(&graph(&datasets, &relationships));
+        let (from, to) = (find(&model, &from), find(&model, &to));
+        let mut best = Duration::MAX;
+        for _ in 0..5 {
+            let start = Instant::now();
+            let result = model.path(from, to);
+            best = best.min(start.elapsed());
+            let kind = match result {
+                Ok(_) => "path",
+                Err(PathError::Ambiguous(_)) => "ambiguous",
+                Err(PathError::WrongDirection { .. }) => "wrong way",
+                Err(_) => "unconnected",
+            };
+            assert_eq!(kind, expected);
+        }
+        best
+    });
+}
+
+#[test]
+fn long_chains_take_linear_time() {
+    for (expected, is_reversed) in [("path", false), ("wrong way", true)] {
+        assert_path_is_near_linear(expected, |count| {
+            let datasets = numbered("d", count + 1);
+            let last = format!("d{count}");
+            let ends = if is_reversed {
+                (&*last, "d0")
+            } else {
+                ("d0", &*last)
+            };
+            question(&datasets, chain("r", &datasets), ends.0, ends.1)
+        });
+    }
+}
+
+#[test]
+fn wide_stars_take_linear_time() {
+    for (sign, from, to, expected) in [
+        (">", "hub", "d1", "path"),
+        (">", "d0", "d1", "wrong way"),
+        ("<", "d0", "hub", "path"),
+        ("<", "d0", "d1", "wrong way"),
+        (">", "hub", "alone", "unconnected"),
+    ] {
+        assert_path_is_near_linear(expected, |count| {
+            let mut datasets = numbered("d", count);
+            let links = datasets.iter().enumerate();
+            let links = links
+                .map(|(at, name)| format!("r{at}:hub{sign}{name} "))
+                .collect();
+            datasets.extend(["hub".to_owned(), "alone".to_owned()]);
+            question(&datasets, links, from, to)
+        });
+    }
+}
+
+#[test]
+fn dense_graphs_take_linear_time() {
+    // Every dataset of the cluster has a step to every other, and none leads out.
+    for (from, to, expected) in [
+        ("a", "b", "path"),
+        ("d0", "d1", "ambiguous"),
+        ("d0", "b", "wrong way"),
+        ("a", "alone", "unconnected"),
+    ] {
+        assert_path_is_near_linear(expected, |count| {
+            let mut datasets = numbered("d", count.isqrt());
+            let mut links = "into:a>d0 own:a>b ".to_owned();
+            for (at, start) in datasets.iter().enumerate() {
+                for end in datasets.iter().filter(|it| *it != start) {
+                    links += &format!("r{at}_{end}:{start}>{end} ");
+                }
+            }
+            datasets.extend(["a", "b", "alone"].map(str::to_owned));
+            question(&datasets, links, from, to)
+        });
+    }
+}
+
+#[test]
+fn a_shared_dead_end_is_searched_once() {
+    assert_path_is_near_linear("path", |count| {
+        let (main, dead) = (numbered("d", count / 3), numbered("x", count / 3));
+        let into = main.iter().map(|name| format!("to_{name}:{name}>x0 "));
+        let into: String = into.collect();
+        let links = chain("r", &main) + &chain("s", &dead) + &into;
+        let last = main.last().expect("a dataset").clone();
+        question(&[main, dead].concat(), links, "d0", &last)
+    });
+}
+
+#[test]
+fn a_very_long_chain_needs_little_stack() {
+    let datasets = numbered("d", 25_000);
+    let text = graph(&datasets.join(" "), &chain("r", &datasets));
+    let limits = LoadLimits::default()
+        .with_max_nodes(10_000_000)
+        .with_max_input_bytes(text.len());
+    let loaded = load_str_with("m", &text, Format::Yaml, &LoadOptions::with_limits(limits));
+    let source = Arc::new(loaded.expect("it loads").model);
+    on_a_small_stack(move || {
+        let model = resolve(source).expect("it resolves").model;
+        let (first, last) = (find(&model, "d0"), find(&model, "d24999"));
+        assert_eq!(
+            model.path(first, last).expect("a path").steps().len(),
+            24_999
+        );
+        let error = model.path(last, first).expect_err("it goes the other way");
+        assert!(error.message(&model).ends_with("; and 24996 more"));
+        assert_eq!(error.related(&model).len(), 16);
+    });
+}
+
+#[test]
+fn published_examples_have_their_paths() {
+    let check = |file: &str, relationships: &[(&str, &str, &str)]| {
+        let file = format!(
+            "{}/tests/fixtures/ossie-f04ba81/examples/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let source = load_path(file.as_ref()).expect("it loads").model;
+        let model = resolve(Arc::new(source)).expect("it resolves").model;
+        for from in model.datasets() {
+            for to in model.datasets() {
+                let names = (dataset_name(&model, from), dataset_name(&model, to));
+                let direct = |ends: (&str, &str)| {
+                    let mut all = relationships.iter();
+                    all.find(|it| (it.1, it.2) == ends).map(|it| it.0)
+                };
+                let found = model.path(from, to);
+                if from == to {
+                    assert_eq!(found.expect("an empty path").steps(), []);
+                } else if let Some(name) = direct(names) {
+                    let path = found.expect("a path");
+                    assert_eq!(show_path(&model, &path), name);
+                    assert_eq!(path.steps()[0].unique_by, UniqueBy::DeclaredKey);
+                } else {
+                    // Every other pair is connected through the one fact table.
+                    assert!(
+                        matches!(found, Err(PathError::WrongDirection { .. })),
+                        "{names:?}"
+                    );
+                }
+            }
+        }
+    };
+    check(
+        "tpcds_semantic_model.yaml",
+        &[
+            ("store_sales_to_date", "store_sales", "date_dim"),
+            ("store_sales_to_customer", "store_sales", "customer"),
+            ("store_sales_to_item", "store_sales", "item"),
+            ("store_sales_to_store", "store_sales", "store"),
+        ],
+    );
+    check(
+        "renamed_fields.yaml",
+        &[("orders_to_customers", "orders", "customers")],
+    );
 }

@@ -1,6 +1,8 @@
 //! Helpers shared by the tests.
 #![allow(dead_code)] // Each test file uses some of them.
 
+pub mod documents;
+
 use std::time::Duration;
 
 use semaform_expr::*;
