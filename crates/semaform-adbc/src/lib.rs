@@ -2,7 +2,8 @@
 //!
 //! So far this reads [`Connections`] and looks up what they refer to. It also
 //! finds drivers and compares them with their [pins](DriverPins). A driver
-//! runs only from [`PinnedDriver::load`] on, and connections follow.
+//! runs only from [`PinnedDriver::load`] on, which gives
+//! [connections](LoadedDriver::open).
 //!
 //! # Error codes
 //!
@@ -27,6 +28,9 @@
 //! | ADB016 | The library cannot be loaded, or not on this system |
 //! | ADB017 | The process already has a library from this path that may be another file. It has to be restarted |
 //! | ADB020 | The driver failed to start |
+//! | ADB021 | The driver failed to set up its database |
+//! | ADB022 | The driver failed to connect |
+//! | ADB023 | The connection is for another driver than the loaded one |
 
 mod connections;
 mod error;
@@ -34,13 +38,12 @@ mod file;
 mod find;
 mod load;
 mod pin;
-#[cfg_attr(not(test), expect(dead_code, reason = "used from Task 7 on"))]
 mod redact;
 mod reference;
 
 pub use connections::{ConnectionProfile, Connections};
 pub use error::{Code, DriverFailure, Error, Location};
 pub use find::{FoundDriver, Manifest, SearchPaths, platform};
-pub use load::LoadedDriver;
+pub use load::{Connection, LoadedDriver};
 pub use pin::{DriverPin, DriverPins, PinnedDriver};
 pub use reference::{NotUnicode, ResolvedProfile, environment};

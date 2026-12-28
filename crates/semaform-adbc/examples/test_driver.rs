@@ -1,0 +1,216 @@
+//! A driver for the tests of this crate. It connects to nothing.
+//!
+//! These options control it:
+//!
+//! | Option | Meaning |
+//! |---|---|
+//! | `test.fail` | Fails when the database starts (`init`) or a connection opens (`open`) |
+//! | `test.zz` | Fails when this option is set, which is after the others of `test.` |
+//! | `test.say` | The message of the error. `{NAME}` stands for an option, `{NAME\|percent}` and `{NAME\|quoted}` for the ways to write it |
+//! | `test.sqlstate` | The SQLSTATE of the error, `28000` if missing |
+//! | `test.details` | With `true`, the error has a detail with all options instead of a vendor code |
+//! | `test.seen` | A file that gets one line for each option |
+//!
+//! With the environment variable `TEST_DRIVER_FAIL_NEW` it fails before any option is set.
+//!
+//! It is written by hand, because the exporter of `adbc_ffi` does not pass options on when
+//! they are set.
+#![allow(
+    clippy::missing_safety_doc,
+    reason = "only ADBC's driver manager calls this"
+)]
+
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+
+use adbc_core::constants::{
+    ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA, ADBC_STATUS_OK, ADBC_STATUS_UNAUTHENTICATED,
+};
+use adbc_core::error::AdbcStatusCode;
+use adbc_ffi::{
+    FFI_AdbcConnection, FFI_AdbcDatabase, FFI_AdbcDriver, FFI_AdbcError, FFI_AdbcErrorDetail,
+};
+
+type Options = Vec<(String, String)>;
+
+fn option<'a>(options: &'a Options, name: &str) -> Option<&'a str> {
+    let found = options.iter().find(|(key, _)| key == name);
+    found.map(|(_, value)| value.as_str())
+}
+
+/// The message with its placeholders filled in.
+fn message(options: &Options) -> String {
+    let mut text = option(options, "test.say").unwrap_or("failed").to_owned();
+    for (name, value) in options
+        .iter()
+        .filter(|(name, _)| !name.starts_with("test."))
+    {
+        let percent: String = value
+            .bytes()
+            .map(|byte| match byte {
+                b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => char::from(byte).to_string(),
+                _ => format!("%{byte:02X}"),
+            })
+            .collect();
+        text = text
+            .replace(&format!("{{{name}|percent}}"), &percent)
+            .replace(&format!("{{{name}|quoted}}"), &format!("{value:?}"))
+            .replace(&format!("{{{name}}}"), value);
+    }
+    text
+}
+
+unsafe extern "C" fn release_error(error: *mut FFI_AdbcError) {
+    unsafe {
+        let error = &mut *error;
+        drop(CString::from_raw(error.message));
+        if !error.private_data.is_null() {
+            drop(Box::from_raw(error.private_data.cast::<Vec<u8>>()));
+        }
+        error.release = None;
+    }
+}
+
+unsafe fn fail(error: *mut FFI_AdbcError, options: &Options) -> AdbcStatusCode {
+    let error = unsafe { &mut *error };
+    error.message = CString::new(message(options)).unwrap().into_raw();
+    let sqlstate = option(options, "test.sqlstate")
+        .unwrap_or("28000")
+        .as_bytes();
+    error.sqlstate = std::array::from_fn(|i| sqlstate[i] as c_char);
+    error.release = Some(release_error);
+    // ADBC reads details only with this vendor code. It has set `private_driver`.
+    if option(options, "test.details") == Some("true") {
+        let mut detail = b"ONLY-IN-DETAIL".to_vec();
+        for (_, value) in options {
+            detail.extend(value.bytes());
+        }
+        error.vendor_code = ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA;
+        error.private_data = Box::into_raw(Box::new(detail)).cast();
+    } else {
+        error.vendor_code = 7;
+        error.private_data = std::ptr::null_mut();
+    }
+    ADBC_STATUS_UNAUTHENTICATED
+}
+
+unsafe extern "C" fn detail_count(error: *const FFI_AdbcError) -> c_int {
+    unsafe { (!(*error).private_data.is_null()).into() }
+}
+
+unsafe extern "C" fn detail(error: *const FFI_AdbcError, _: c_int) -> FFI_AdbcErrorDetail {
+    let detail = unsafe { &*(*error).private_data.cast::<Vec<u8>>() };
+    FFI_AdbcErrorDetail {
+        key: c"test".as_ptr(),
+        value: detail.as_ptr(),
+        value_length: detail.len(),
+    }
+}
+
+unsafe fn options<'a>(database: *mut FFI_AdbcDatabase) -> &'a mut Options {
+    unsafe { &mut *(*database).private_data.cast::<Options>() }
+}
+
+unsafe extern "C" fn database_new(
+    database: *mut FFI_AdbcDatabase,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    if std::env::var_os("TEST_DRIVER_FAIL_NEW").is_some() {
+        return unsafe { fail(error, &Options::new()) };
+    }
+    let options = Box::new(Options::new());
+    unsafe { (*database).private_data = Box::into_raw(options).cast() };
+    ADBC_STATUS_OK
+}
+
+unsafe extern "C" fn database_set_option(
+    database: *mut FFI_AdbcDatabase,
+    name: *const c_char,
+    value: *const c_char,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    unsafe {
+        let text = |text| CStr::from_ptr(text).to_str().unwrap().to_owned();
+        let options = options(database);
+        options.push((text(name), text(value)));
+        match option(options, "test.zz") {
+            Some(_) => fail(error, options),
+            None => ADBC_STATUS_OK,
+        }
+    }
+}
+
+unsafe extern "C" fn database_init(
+    database: *mut FFI_AdbcDatabase,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    let options = unsafe { options(database) };
+    if let Some(path) = option(options, "test.seen") {
+        let lines = options
+            .iter()
+            .map(|(name, value)| format!("{name}={value}\n"));
+        std::fs::write(path, lines.collect::<String>()).unwrap();
+    }
+    match option(options, "test.fail") {
+        Some("init") => unsafe { fail(error, options) },
+        _ => ADBC_STATUS_OK,
+    }
+}
+
+unsafe extern "C" fn database_release(
+    database: *mut FFI_AdbcDatabase,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    unsafe {
+        drop(Box::from_raw((*database).private_data.cast::<Options>()));
+        (*database).private_data = std::ptr::null_mut();
+    }
+    ADBC_STATUS_OK
+}
+
+unsafe extern "C" fn connection_ok(
+    _: *mut FFI_AdbcConnection,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    ADBC_STATUS_OK
+}
+
+unsafe extern "C" fn connection_init(
+    _: *mut FFI_AdbcConnection,
+    database: *mut FFI_AdbcDatabase,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    let options = unsafe { options(database) };
+    match option(options, "test.fail") {
+        Some("open") => unsafe { fail(error, options) },
+        _ => ADBC_STATUS_OK,
+    }
+}
+
+unsafe extern "C" fn release(_: *mut FFI_AdbcDriver, _: *mut FFI_AdbcError) -> AdbcStatusCode {
+    ADBC_STATUS_OK
+}
+
+/// Starts the driver.
+#[unsafe(no_mangle)]
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn AdbcDriverInit(
+    _: c_int,
+    driver: *mut c_void,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    let filled = FFI_AdbcDriver {
+        release: Some(release),
+        DatabaseNew: Some(database_new),
+        DatabaseSetOption: Some(database_set_option),
+        DatabaseInit: Some(database_init),
+        DatabaseRelease: Some(database_release),
+        ConnectionNew: Some(connection_ok),
+        ConnectionInit: Some(connection_init),
+        ConnectionRelease: Some(connection_ok),
+        ErrorGetDetailCount: Some(detail_count),
+        ErrorGetDetail: Some(detail),
+        ..FFI_AdbcDriver::default()
+    };
+    unsafe { driver.cast::<FFI_AdbcDriver>().write_unaligned(filled) };
+    ADBC_STATUS_OK
+}

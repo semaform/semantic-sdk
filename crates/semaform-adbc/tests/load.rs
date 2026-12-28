@@ -199,6 +199,26 @@ fn a_library_that_came_with_another_one() {
 }
 
 #[test]
+fn an_older_library_under_nearly_the_same_name() {
+    let folder = Folder::new();
+    let mark = define("INIT_MARK", &folder.at("started"));
+    // Loaded as `./d.so`, which is another name for the loader but an equal `Path`.
+    let odd = compile(&folder.path, "driver.c", "./d.so", &[&mark]);
+    let odd = odd.to_str().unwrap();
+    assert!(odd.ends_with("/./d.so"));
+    let first = compile(&folder.path, "depends.c", "first.so", &[odd]);
+    assert_eq!(code(load(pinned(&first, None))), Code::MissingInitializer);
+
+    let old = folder.at("old.so");
+    fs::rename(folder.at("d.so"), &old).unwrap();
+    let second = compile(&folder.path, "depends.c", "d.so", &[old.to_str().unwrap()]);
+    let result = code(load(pinned(&second, None)));
+    let refused = [Code::MissingInitializer, Code::RestartNeeded];
+    assert!(refused.contains(&result), "{result}");
+    assert_eq!(folder.count("started"), 0);
+}
+
+#[test]
 fn a_missing_initializer_in_the_pin_is_not_replaced() {
     let folder = Folder::new();
     let path = folder.build("d.so", "driver.c", 1, &[]);

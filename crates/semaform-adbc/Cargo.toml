@@ -18,3 +18,8 @@ toml = { version = "1", default-features = false, features = ["parse", "std"] }
 [dev-dependencies]
 proptest = "1.12"
 tempfile = "3"
+
+# The driver for the tests. It says and does what its options ask for.
+[[example]]
+name = "test_driver"
+crate-type = ["cdylib"]

@@ -64,6 +64,12 @@ codes! {
     RestartNeeded = "ADB017",
     /// The driver failed to start.
     StartFailed = "ADB020",
+    /// The driver failed to set up its database.
+    DatabaseFailed = "ADB021",
+    /// The driver failed to connect.
+    ConnectionFailed = "ADB022",
+    /// The connection is for another driver than the loaded one.
+    OtherDriver = "ADB023",
 }
 
 impl fmt::Display for Code {

@@ -136,11 +136,9 @@ pub fn environment(name: &str) -> Result<Option<String>, NotUnicode> {
 pub struct ResolvedProfile {
     pub(crate) name: String,
     pub(crate) driver: String,
-    #[cfg_attr(not(test), expect(dead_code, reason = "used from Task 7 on"))]
     pub(crate) path: Option<PathBuf>,
     pub(crate) options: Vec<(String, String)>,
     /// What must not be in a message.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used from Task 7 on"))]
     pub(crate) secrets: Vec<String>,
 }
 

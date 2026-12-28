@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use semaform_adbc::{ConnectionProfile, Connections};
+use semaform_adbc::{ConnectionProfile, Connections, DriverPins, Error, LoadedDriver, SearchPaths};
 
 /// `libNAME.so` or `libNAME.dylib`.
 pub fn library_name(name: &str) -> String {
@@ -38,13 +38,44 @@ pub fn define(name: &str, value: &Path) -> String {
     format!("-D{name}=\"{}\"", value.display())
 }
 
-/// A connection with this driver, `path` if there is one, and options as TOML.
+/// The library of `examples/test_driver.rs`.
+pub fn test_driver() -> PathBuf {
+    let name = format!("examples/{}", library_name("test_driver"));
+    let this = std::env::current_exe().unwrap();
+    let library = this
+        .ancestors()
+        .map(|folder| folder.join(&name))
+        .find(|path| path.is_file());
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver.rs");
+    let changed = |path: &Path| path.metadata().unwrap().modified().unwrap();
+    match library {
+        Some(library) if changed(&library) >= changed(&source) => library,
+        _ => panic!("run `cargo build -p semaform-adbc --example test_driver` first"),
+    }
+}
+
+/// Loads a driver of the tests with a pin of its own.
+pub fn load(profile: &ConnectionProfile) -> Result<LoadedDriver, Error> {
+    let found = profile.find_driver(&SearchPaths::new([])).unwrap();
+    let pins = DriverPins::new([found.to_pin()]).unwrap();
+    let pinned = found.check(&pins).unwrap();
+    // SAFETY: tests load only fixtures of this crate, which are drivers with the usual
+    // initializer, and do not change them meanwhile.
+    unsafe { pinned.load() }
+}
+
+/// A connection with this driver, `path` if there is one, and options as TOML, one in a line.
+/// Those that control the test driver are `plain`, so that nothing is redacted because of them.
 pub fn profile(driver: &str, path: Option<&Path>, options: &str) -> ConnectionProfile {
     let path = path.map_or(String::new(), |path| {
         format!("path = '{}'\n", path.display())
     });
+    let names = options.lines().filter_map(|line| line.split(" = ").next());
+    let plain: Vec<&str> = names.filter(|name| name.starts_with("'test.")).collect();
+    let plain = plain.join(", ");
     let text = format!(
-        "version = 1\n[connections.c]\ndriver = '{driver}'\n{path}[connections.c.options]\n{options}"
+        "version = 1\n[connections.c]\ndriver = '{driver}'\n{path}plain = [{plain}]\n\
+         [connections.c.options]\n{options}"
     );
     let connections = Connections::from_text("c.toml", &text).unwrap();
     connections.get("c").unwrap().clone()

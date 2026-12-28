@@ -5,18 +5,20 @@
 use std::path::{Path, PathBuf};
 
 use adbc_core::constants::ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA;
-use adbc_driver_manager::ManagedDriver;
+use adbc_core::options::{OptionDatabase, OptionValue};
+use adbc_core::{Database as _, Driver as _};
+use adbc_driver_manager::{ManagedConnection, ManagedDatabase, ManagedDriver};
 
 use crate::error::{Code, DriverFailure, Error, shown, shown_path};
 use crate::pin::PinnedDriver;
+use crate::redact::{Reason, Redacted, Secrets};
+use crate::reference::ResolvedProfile;
 
 /// A driver that runs. Its library stays loaded until the process ends.
 pub struct LoadedDriver {
-    #[expect(dead_code, reason = "used from Task 7 on")]
     managed: ManagedDriver,
     driver: String,
     /// The path as written in the profile with which the driver was found.
-    #[expect(dead_code, reason = "used from Task 7 on")]
     path: Option<PathBuf>,
     library: PathBuf,
 }
@@ -32,6 +34,86 @@ impl LoadedDriver {
     #[must_use]
     pub fn library(&self) -> &Path {
         &self.library
+    }
+
+    /// Opens a connection. All options go to the driver's database.
+    ///
+    /// # Errors
+    ///
+    /// ADB023 if the profile names another `driver` or `path` than the one with which this
+    /// driver was found. The driver then sees no option. ADB021 if the driver fails to set up
+    /// its database, and ADB022 if it fails to connect. The driver's message is included with
+    /// all secrets removed, or withheld if that is not possible.
+    pub fn open(&self, profile: &ResolvedProfile) -> Result<Connection, Error> {
+        if (&self.driver, &self.path) != (&profile.driver, &profile.path) {
+            let message = format!(
+                "The connection {} uses {}, but the loaded driver is {}",
+                shown(&profile.name),
+                described(&profile.driver, profile.path.as_deref()),
+                described(&self.driver, self.path.as_deref())
+            );
+            return Err(Error::new(Code::OtherDriver, message)
+                .with_hint("find, check and load the driver for this connection"));
+        }
+        let secrets = Secrets::new(profile.secrets.iter().cloned());
+        let failed = |code, error| driver_error(code, &profile.name, &error, &secrets);
+        let options = profile.options.iter().map(|(name, value)| {
+            let value = OptionValue::String(value.clone());
+            (OptionDatabase::from(name.as_str()), value)
+        });
+        let database = self
+            .managed
+            .clone()
+            .new_database_with_opts(options)
+            .map_err(|error| failed(Code::DatabaseFailed, error))?;
+        let connection = database
+            .new_connection()
+            .map_err(|error| failed(Code::ConnectionFailed, error))?;
+        Ok(Connection {
+            _connection: connection,
+            _database: database,
+            name: profile.name.clone(),
+            driver: self.driver.clone(),
+        })
+    }
+}
+
+fn described(driver: &str, path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!("{} at {}", shown(driver), shown_path(path)),
+        None => shown(driver),
+    }
+}
+
+/// An open connection. It is closed when it is dropped.
+pub struct Connection {
+    // Fields are dropped in this order.
+    _connection: ManagedConnection,
+    _database: ManagedDatabase,
+    name: String,
+    driver: String,
+}
+
+impl Connection {
+    /// The connection's name in the connections file.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The driver's name in the connections file.
+    #[must_use]
+    pub fn driver(&self) -> &str {
+        &self.driver
+    }
+}
+
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection")
+            .field("name", &self.name)
+            .field("driver", &self.driver)
+            .finish_non_exhaustive()
     }
 }
 
@@ -100,6 +182,49 @@ fn failure(error: &adbc_core::error::Error) -> DriverFailure {
             .all(valid)
             .then(|| sqlstate.iter().collect()),
     }
+}
+
+/// The error of a call to the driver. ADBC's details are dropped, because they can have
+/// anything in any encoding.
+fn driver_error(
+    code: Code,
+    connection: &str,
+    error: &adbc_core::error::Error,
+    secrets: &Secrets,
+) -> Error {
+    let step = match code {
+        Code::ConnectionFailed => "failed to connect",
+        _ => "failed to set up its database",
+    };
+    let start = format!("The driver of connection {} {step}", shown(connection));
+    let withheld = |why: &str| format!("{start}. Its message is withheld, because {why}");
+    let (message, hint) = match secrets.redact(&error.message) {
+        Redacted::Text(text) => (format!("{start}: {}", printable(&text)), None),
+        Redacted::Withheld(Reason::ShortSecret) => (
+            withheld("the connection has a secret that is too short to be found in it"),
+            Some("list options that are no secrets under `plain`"),
+        ),
+        Redacted::Withheld(Reason::TooLong) => (withheld("it is longer than 64 KiB"), None),
+    };
+    let error = Error::new(code, message).with_driver(failure(error));
+    match hint {
+        Some(hint) => error.with_hint(hint),
+        None => error,
+    }
+}
+
+/// The text with control characters escaped, except for line breaks and tabs. A terminal could
+/// take them as commands.
+fn printable(text: &str) -> String {
+    let mut printable = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() && !matches!(c, '\n' | '\t') {
+            printable.extend(c.escape_default());
+        } else {
+            printable.push(c);
+        }
+    }
+    printable
 }
 
 /// The message is left out: no value has been looked up yet that it could be compared with,
@@ -233,8 +358,9 @@ mod native {
         // The lookup also searches the libraries that this one depends on.
         match file_of(init) {
             // The loader's own record, which is the path that we gave it. The file system is not
-            // asked, because a name can mean another file by now.
-            Some(file) if file == path => Ok(init),
+            // asked, because a name can mean another file by now. `Path` would call `/a/./b` and
+            // `/a/b` equal, which are two names to the loader.
+            Some(file) if file.as_os_str() == path.as_os_str() => Ok(init),
             Some(file) => Err(missing(format!(
                 "has no function {} itself. There is one in {}, which is not pinned",
                 shown(name),
