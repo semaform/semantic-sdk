@@ -40,14 +40,16 @@ pub fn define(name: &str, value: &Path) -> String {
 
 /// The library of `examples/test_driver.rs`.
 pub fn test_driver() -> PathBuf {
-    let name = format!("examples/{}", library_name("test_driver"));
     let this = std::env::current_exe().unwrap();
-    let library = this
+    // Cargo puts tests somewhere in `deps` or `build` of the profile's folder, and examples in
+    // `examples`. No other folder is searched, since someone else might have put a file there.
+    let inner = this
         .ancestors()
-        // Not above Cargo's own folder, where someone else might have put a file.
-        .take_while(|folder| !folder.join("CACHEDIR.TAG").is_file())
-        .map(|folder| folder.join(&name))
-        .find(|path| path.is_file());
+        .find(|folder| folder.ends_with("deps") || folder.ends_with("build"));
+    let library = inner
+        .and_then(Path::parent)
+        .map(|folder| folder.join("examples").join(library_name("test_driver")))
+        .filter(|path| path.is_file());
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver.rs");
     let changed = |path: &Path| path.metadata().unwrap().modified().unwrap();
     match library {

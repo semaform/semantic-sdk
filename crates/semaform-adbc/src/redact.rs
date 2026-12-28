@@ -52,17 +52,20 @@ impl Secrets {
             return Redacted::Withheld(Reason::TooLong);
         }
         let forms: Vec<Vec<char>> = self.0.iter().flat_map(|secret| forms(secret)).collect();
-        let original = View::new(message);
-        let unescaped = original.undo(escape);
-        let views = [
-            original.undo(percent),
-            unescaped.as_ref().and_then(|view| view.undo(percent)),
-            unescaped,
-            Some(original),
-        ];
+        // One text is often put into another, as a URI into JSON. So up to two escapes are
+        // undone, in every order.
+        let mut views = vec![View::new(message)];
+        let mut last = 0..1;
+        for _ in 0..2 {
+            for i in last.clone() {
+                let undone = [views[i].undo(percent), views[i].undo(escape)];
+                views.extend(undone.into_iter().flatten());
+            }
+            last = last.end..views.len();
+        }
         // For each character of the message, whether it is part of a secret.
         let mut hidden = vec![false; message.chars().count()];
-        for view in views.iter().flatten() {
+        for view in &views {
             if !view.hide(&forms, &mut hidden) {
                 return Redacted::Withheld(Reason::ShortSecret);
             }
@@ -210,6 +213,10 @@ fn escape(chars: &[char]) -> Option<(Unit, usize)> {
             let c = char::decode_utf16(halves).next()?.ok()?;
             return Some((Unit::Char(c), 12));
         }
+        ['\\', 'U', digits @ ..] => {
+            let c = char::from_u32(hex(digits.get(..8)?)?)?;
+            return Some((Unit::Char(c), 10));
+        }
         ['\\', 'n', ..] => '\n',
         ['\\', 'r', ..] => '\r',
         ['\\', 't', ..] => '\t',
@@ -232,6 +239,8 @@ fn forms(secret: &str) -> Vec<Vec<char>> {
         secret.replace(' ', "+"),
         encoded(secret),
         decoded(secret),
+        // A `+` can be itself or a space.
+        decoded(&secret.replace('+', " ")),
         // JSON may leave some control characters as they are. Then as in Rust, in JSON, and
         // twice as in Go.
         quoted(secret, String::from),
@@ -358,15 +367,25 @@ mod tests {
             ("a\u{f6}'cd", r"a\xc3\xb6\'cd"),
             ("k=a&b=c", r"k=a\u0026b%3dc"),
             ("k=a&b=c", r"k%3Da%26b%3Dc"),
+            ("ab&c", r"ab%5Cu0026c"),
+            ("a@b@", "a%2540b%2540"),
+            ("a\"b\"", r#"a\\\"b\\\""#),
+            ("ab\u{1f600}c", r"ab\U0001F600c"),
+            ("abc+def+ghi", "abc def ghi"),
+            ("a+b%2Bc+d", "a b+c d"),
+            ("a+b%2Bc+d", "a+b+c+d"),
         ] {
             assert_eq!(text(&[secret], &format!("is {written}!")), "is ***!");
         }
         assert_eq!(redact(&["a-c"], "is a%2Dc"), SHORT);
+        assert_eq!(redact(&["a&c"], r"is a%5Cu0026c"), SHORT);
+        assert_eq!(redact(&["a+c"], "is a c"), SHORT);
         // What is not a secret stays as it is.
         for message in [
             r"50% \d \u12 \u{zz} \ud83d x \",
             "a%2Db",
             "%",
+            r"\U00110000 \U1",
             r"\u{110000}",
         ] {
             assert_eq!(text(&["secret"], message), message);
@@ -521,6 +540,7 @@ mod tests {
             percent in any::<bool>(),
         ) {
             let secret: String = chars.iter().map(|(c, _)| c).collect();
+            prop_assume!(super::forms(&secret).iter().all(|form| form.len() >= RUN));
             let mut written = String::new();
             for (c, how) in chars {
                 if percent {
@@ -576,23 +596,22 @@ mod tests {
                     }
                 }
                 Redacted::Withheld(_) => {
-                    // `\u{0}` stands for an escaped backslash meanwhile.
-                    let unquoted = message
-                        .to_ascii_lowercase()
-                        .replace(r"\\", "\0")
-                        .replace("\\\"", "\"")
-                        .replace(r"\n", "\n")
-                        .replace(r"\u{1}", "\u{1}")
-                        .replace(r"\u{7f}", "\u{7f}")
-                        .replace('\0', r"\");
                     let decoded = |text: &str| forms_again(text).pop().unwrap();
-                    let views = [
-                        message.clone(),
-                        decoded(&message),
-                        decoded(&unquoted),
-                        unquoted,
-                    ];
-                    let views = views.map(|view| view.to_ascii_lowercase());
+                    // `\u{0}` stands for an escaped backslash meanwhile.
+                    let unquoted = |text: &str| {
+                        text.replace(r"\\", "\0")
+                            .replace("\\\"", "\"")
+                            .replace(r"\n", "\n")
+                            .replace(r"\u{1}", "\u{1}")
+                            .replace(r"\u{7f}", "\u{7f}")
+                            .replace('\0', r"\")
+                    };
+                    let mut views = vec![message.to_ascii_lowercase()];
+                    for _ in 0..2 {
+                        let more = views.iter().flat_map(|view| [decoded(view), unquoted(view)]);
+                        let more: Vec<String> = more.map(|view| view.to_ascii_lowercase()).collect();
+                        views.extend(more);
+                    }
                     let short = |form: &&String| (1..4).contains(&form.chars().count());
                     let mut short = forms.iter().filter(short);
                     prop_assert!(short.any(|form| views.iter().any(|view| view.contains(form))));

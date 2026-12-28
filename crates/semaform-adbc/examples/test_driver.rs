@@ -42,12 +42,12 @@ fn option<'a>(options: &'a Options, name: &str) -> Option<&'a str> {
 fn closed(path: Option<&str>, what: &str) {
     use std::io::Write;
     if let Some(path) = path {
-        let mut file = std::fs::File::options()
+        // The test misses the line if this fails. A panic would end the whole process.
+        let file = std::fs::File::options()
             .create(true)
             .append(true)
-            .open(path)
-            .unwrap();
-        writeln!(file, "{what}").unwrap();
+            .open(path);
+        let _ = file.and_then(|mut file| writeln!(file, "{what}"));
     }
 }
 
