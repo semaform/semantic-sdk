@@ -14,7 +14,7 @@ use self::call::{Note, Remembered};
 use crate::error::{Code, ParseError};
 use crate::explain::Rejection;
 use crate::names::unquoted;
-use crate::token::{Keyword, Symbol, Token, TokenKind, lex};
+use crate::token::{Keyword, Symbol, Token, TokenKind};
 use crate::tree::{
     ArithmeticOp, Between, Chain, ChainStep, Comparison, ComparisonOp, DatetimeKind, Expr,
     ExprKind, Ident, InList, IsDistinctFrom, IsNull, Like, Literal, LiteralType, Logic, LogicOp,
@@ -37,8 +37,8 @@ type Parsed<T> = Result<T, Failure>;
 /// Where to note each `IN` of an expression that may be the one of a `POSITION`.
 type Notes<'a> = Option<&'a mut Vec<Note>>;
 
-pub(crate) fn parse(text: &str) -> Result<Expr, ParseError> {
-    let tokens = lex(text)?;
+/// Parses what [`lex`] made of `text`.
+pub(crate) fn parse(text: &str, tokens: Vec<Token>) -> Result<Expr, ParseError> {
     let mut parser = Parser {
         text,
         stop: tokens.len(),

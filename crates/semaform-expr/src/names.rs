@@ -98,6 +98,10 @@ pub(crate) fn as_written(ident: &Ident) -> String {
 
 /// How to write a declared name in an expression. `None` if it cannot be shown whole.
 pub(crate) fn reference_to(declared: &str) -> Option<String> {
+    // Not even read then, since this may be asked for each use of a name.
+    if declared.len() > EXCERPT_CHARACTERS * 4 {
+        return None;
+    }
     let written = match Declared::read(declared) {
         Declared::Word { is_reserved: false } | Declared::Quoted(_) => declared.to_owned(),
         Declared::Word { is_reserved: true } => quoted(&declared.to_uppercase()),

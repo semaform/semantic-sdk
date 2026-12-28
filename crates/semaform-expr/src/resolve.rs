@@ -1,6 +1,7 @@
 //! Finds what the names in a model's expressions refer to.
 
 pub(crate) mod ids;
+pub(crate) mod limits;
 pub(crate) mod resolved;
 mod scope;
 mod sink;
@@ -15,9 +16,12 @@ use semaform_model::{Expression, SemanticModel, Severity, SourceText};
 
 use crate::error::{Code, Diagnostic, ParseError, Report, Subject};
 use crate::names::SqlName;
+use crate::parser;
 use crate::place;
+use crate::token::lex;
 use crate::tree::{Expr, ExprKind};
 use ids::{DatasetId, FieldId, ModelId};
+use limits::ResolveLimits;
 use resolved::{Inner, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target};
 use scope::{Outcome, Problem, Resolver, Scope};
 use sink::Sink;
@@ -71,13 +75,27 @@ impl std::error::Error for ResolveError {}
 ///
 /// Returns everything found, if any of it is an error.
 pub fn resolve(model: Arc<SemanticModel>) -> Result<Resolved, ResolveError> {
+    resolve_with(model, &ResolveLimits::default())
+}
+
+/// Like [`resolve`], with other limits.
+///
+/// # Errors
+///
+/// Returns everything found, if any of it is an error.
+pub fn resolve_with(
+    model: Arc<SemanticModel>,
+    limits: &ResolveLimits,
+) -> Result<Resolved, ResolveError> {
     let id = ModelId::new();
-    let mut sink = Sink::new(1_000, 1_000);
+    let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
     let symbols = Symbols::build(&model, id, &mut sink);
     let mut reader = Reader {
         model: &model,
         symbols: &symbols,
         sink,
+        max_tokens: limits.max_tokens(),
+        tokens_left: Some(limits.max_tokens()),
     };
 
     let mut fields = Vec::new();
@@ -137,10 +155,13 @@ struct Reader<'a> {
     model: &'a SemanticModel,
     symbols: &'a Symbols,
     sink: Sink,
+    max_tokens: usize,
+    /// `None` once an expression had more. No other is read then.
+    tokens_left: Option<usize>,
 }
 
 impl Reader<'_> {
-    /// `None` if the expression does not parse. If a name has no target, that is reported,
+    /// `None` if the expression does not parse or the model is too long. If a name has no target, that is reported,
     /// and the name has no reference.
     fn read(
         &mut self,
@@ -151,10 +172,27 @@ impl Reader<'_> {
         let Some(source) = expression.sql() else {
             return Some(ResolvedExpression::DialectOnly);
         };
+        let left = self.tokens_left?;
         // Parsed for each use, even if a YAML alias repeats it, so that no two expressions
         // share a node.
-        let expr = match crate::parse_text(source.as_str()) {
-            Ok(expr) => expr,
+        let text = source.as_str();
+        let parsed = lex(text).and_then(|tokens| {
+            // The last one only marks the end.
+            let count = tokens.len().saturating_sub(1);
+            self.tokens_left = left.checked_sub(count);
+            match self.tokens_left {
+                Some(_) => parser::parse(text, tokens).map(Some),
+                None => Ok(None),
+            }
+        });
+        let expr = match parsed {
+            Ok(Some(expr)) => expr,
+            Ok(None) => {
+                let problem = Problem::over_limit(self.max_tokens, 0..text.len());
+                let diagnostic = diagnostic(problem, Severity::Error, source, subject);
+                self.sink.push(diagnostic);
+                return None;
+            }
             Err(error) => {
                 self.sink.push(syntax_error(error, source, subject));
                 return None;

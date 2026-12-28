@@ -3,12 +3,14 @@
 mod common;
 
 use std::fmt::Write;
+use std::sync::Arc;
 use std::time::Instant;
 
 use common::{assert_near_linear, children, live_through, on_a_small_stack, show, sql};
 use proptest::prelude::*;
 use proptest::sample::select;
-use semaform_expr::{Code, Expr, parse_text};
+use semaform_expr::{Code, Expr, parse_text, resolve};
+use semaform_model::{Format, load_str};
 
 /// Words and symbols, most of them with a meaning somewhere.
 const WORDS: &[&str] = &[
@@ -404,4 +406,30 @@ fn parsing_time_grows_linearly() {
     assert_near_linear(16_000, |n| {
         time(&format!("CASE {} END", list("WHEN a THEN b", " ", n)))
     });
+}
+
+#[test]
+fn deep_trees_resolve_on_a_small_stack() {
+    let model = |sql: &str, declared: &[&str]| {
+        let fields = declared
+            .iter()
+            .map(|name| format!("      - {{name: {name}, expression: {{sql: v}}}}\n"));
+        let text = format!(
+            "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: d\n    source: s.d\n    \
+             fields:\n{}    metrics:\n      - {{name: total, expression: {{sql: \"{sql}\"}}}}\n",
+            fields.collect::<String>()
+        );
+        let loaded = load_str("m", &text, Format::Yaml);
+        Arc::new(loaded.unwrap_or_else(|error| panic!("{error}")).model)
+    };
+    for at in 0..LEVELS.len() {
+        let sql = nest(&[at], 128);
+        let valid = model(&sql, &["a", "b", "c", "x"]);
+        let invalid = model(&sql, &["b", "c", "x"]);
+        on_a_small_stack(move || {
+            drop(resolve(valid).unwrap_or_else(|error| panic!("{error}")));
+            let report = resolve(invalid).expect_err("no field `a`").report;
+            assert_eq!(report.diagnostics[0].code, Code::UnknownField);
+        });
+    }
 }

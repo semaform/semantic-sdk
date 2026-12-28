@@ -80,10 +80,11 @@ mod tree;
 
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
 pub use resolve::ids::{DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId};
+pub use resolve::limits::ResolveLimits;
 pub use resolve::resolved::{
     DatePart, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target,
 };
-pub use resolve::{ResolveError, Resolved, resolve};
+pub use resolve::{ResolveError, Resolved, resolve, resolve_with};
 pub use tree::{
     Arguments, ArithmeticOp, Between, Call, Case, CaseBranch, Cast, CastTarget, Chain, ChainStep,
     Comparison, ComparisonOp, DatetimeKind, Direction, Expr, ExprKind, Extract, Filter, Frame,
@@ -143,5 +144,5 @@ fn place(source: &SourceText, range: Range<usize>) -> (Span, bool) {
 ///
 /// Returns the first problem if the text is not a portable expression.
 pub fn parse_text(sql: &str) -> Result<Expr, ParseError> {
-    parser::parse(sql)
+    parser::parse(sql, token::lex(sql)?)
 }

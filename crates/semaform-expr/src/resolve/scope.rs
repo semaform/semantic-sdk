@@ -50,6 +50,15 @@ impl Problem {
         Self::new(Code::ShadowedField, range, message)
     }
 
+    /// The expressions up to this one have too many tokens.
+    pub(crate) fn over_limit(max_tokens: usize, range: Range<usize>) -> Self {
+        let message = format!(
+            "with this expression, those of the model have over {max_tokens} tokens \
+             together, so it and the ones after it were not read"
+        );
+        Self::new(Code::ModelOverLimit, range, message)
+    }
+
     /// Suggests what to write instead, if that is known and can be shown whole.
     fn write(mut self, instead: Option<String>) -> Self {
         let instead = instead.filter(|it| excerpt(it) == *it);
@@ -131,8 +140,14 @@ impl Resolver<'_> {
 
     fn name(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Outcome {
         let outcome = self.meaning(name, range, inside_agg);
-        if matches!(outcome, Outcome::Nothing) {
-            return outcome;
+        match &outcome {
+            Outcome::Nothing => return outcome,
+            Outcome::Problem(it)
+                if matches!(it.code, Code::WrongQualifier | Code::SourceIsField) =>
+            {
+                return outcome;
+            }
+            Outcome::Problem(_) | Outcome::Target(_) => {}
         }
         // Even a match can be too long, since a letter can be several in upper case.
         name.parts
@@ -265,7 +280,7 @@ impl Resolver<'_> {
     fn in_model_metric(&self, name: &QualifiedName, range: Range<usize>) -> Outcome {
         let (dataset, field) = match name.parts.as_slice() {
             [name_alone] => return self.unqualified(name, name_alone, range),
-            [qualifier, field] => match self.qualifying(qualifier, field) {
+            [qualifier, field] => match self.qualifying(qualifier, field, false) {
                 Ok(dataset) => (dataset, field),
                 Err(outcome) => return outcome,
             },
@@ -316,7 +331,7 @@ impl Resolver<'_> {
                     .write(near.and_then(|it| self.reference(it)))
                     .into();
             }
-            [qualifier, metric] => match self.qualifying(qualifier, metric) {
+            [qualifier, metric] => match self.qualifying(qualifier, metric, true) {
                 Ok(dataset) => (dataset, metric),
                 Err(outcome) => return outcome,
             },
@@ -373,23 +388,30 @@ impl Resolver<'_> {
     }
 
     /// The dataset that a qualifier names, or what to say instead.
-    fn qualifying(&self, qualifier: &Ident, member: &Ident) -> Result<DatasetId, Outcome> {
+    fn qualifying(
+        &self,
+        qualifier: &Ident,
+        member: &Ident,
+        inside_agg: bool,
+    ) -> Result<DatasetId, Outcome> {
         let key = SqlName::written(qualifier);
         match self.symbols.dataset(&key) {
             Lookup::Found(dataset) => return Ok(dataset),
             Lookup::Reported => return Err(Outcome::Nothing),
             Lookup::Missing => {}
         }
-        let near = self.symbols.near_dataset(&key);
-        let near = near.and_then(|it| self.model.datasets().get(it.index));
-        let near = near.and_then(|it| reference_to(&it.name().value));
+        let near = self.symbols.near_dataset(&key).and_then(|dataset| {
+            let member = SqlName::written(member);
+            self.symbols.near_member(dataset, &member)
+        });
+        let near = near.filter(|it| matches!(it, Member::Metric(_)) == inside_agg);
         let range = qualifier.range.start..member.range.end;
         let message = format!(
             "the model declares no dataset `{}`",
             excerpt(&as_written(qualifier))
         );
         Err(Problem::new(Code::UnknownDataset, range, message)
-            .write(near.map(|it| format!("{it}.{}", as_written(member))))
+            .write(near.and_then(|it| self.reference(it)))
             .into())
     }
 

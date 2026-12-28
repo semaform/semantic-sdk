@@ -2,7 +2,10 @@
 
 mod common;
 
+use std::fmt::Write as _;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use semaform_expr::*;
 use semaform_model::{Format, SemanticModel, Span, load_str};
@@ -443,6 +446,9 @@ fn a_model_metric_uses_any_dataset() {
             ("SUM(orders.gross)", "EXP020"),
             ("SUM(orders.\"amount\")", "EXP020 -> orders.amount"),
             ("SUM(\"orders\".amount)", "EXP021 -> orders.amount"),
+            ("SUM(\"orders\".\"amount\")", "EXP021 -> orders.amount"),
+            ("SUM(\"orders\".total)", "EXP021"),
+            ("AGG(\"orders\".amount)", "EXP021"),
             ("SUM(nope.amount)", "EXP021"),
             ("AGG(nope.total)", "EXP021"),
             ("AGG(\"orders\".total)", "EXP021 -> orders.total"),
@@ -535,4 +541,107 @@ fn a_long_name_is_an_error_even_if_it_matches() {
         |sql: &str| as_model_metric(sql).replace("name: order,", &format!("name: {declared},"));
     check(in_model, &[(&format!("SUM(orders.{long})"), "EXP030")]);
     check(in_model, &[(&format!("SUM({long}.id)"), "EXP030")]);
+    // Other mistakes come first.
+    check(document, &[(&format!("SUM(customers.{long})"), "EXP023")]);
+    let hidden = |sql: &str| document(sql).replace("name: id,", "name: source,");
+    check(
+        hidden,
+        &[(&format!("SUM(source.{long})"), "EXP028, EXP020")],
+    );
+}
+
+fn error_with(text: &str, limits: &ResolveLimits) -> Report {
+    let error = resolve_with(load(text), limits);
+    error.expect_err("it is rejected").report
+}
+
+#[test]
+fn the_model_has_a_token_limit() {
+    let text = with_fields(&[("one", "a.b"), ("c", "c")])
+        + "    metrics:\n      - {name: total, expression: {sql: SUM(c)}}\n\
+           metrics:\n  - {name: grand, expression: {sql: nope}}\n";
+    let found = |tokens| {
+        let limits = ResolveLimits::default().with_max_tokens(tokens);
+        let report = error_with(&text, &limits);
+        let all = report.diagnostics.iter();
+        all.map(|it| (it.code, slice(&text, it.span).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let first = (Code::WrongQualifier, "a.b".to_owned());
+    let over = |sql: &str| (Code::ModelOverLimit, sql.to_owned());
+    assert_eq!(found(7), [first.clone(), over("SUM(c)")]);
+    assert_eq!(found(8), [first.clone(), over("nope")]);
+    let last = (Code::WrongQualifier, "nope".to_owned());
+    assert_eq!(found(9), [first, last]);
+}
+
+#[test]
+fn the_default_limit_holds_a_large_model() {
+    let sum = |terms: usize| format!("a{}", "+a".repeat(terms - 1));
+    let model = |count: usize, sql: &str| {
+        let names: Vec<_> = (0..count).map(|at| format!("f{at}")).collect();
+        let fields: Vec<_> = names.iter().map(|name| (name.as_str(), sql)).collect();
+        with_fields(&fields)
+    };
+    let large = resolved(&model(10_000, &(sum(10) + "+1")));
+    assert_eq!(large.fields().count(), 10_000);
+    let report = error_with(&model(11, &sum(50_000)), &ResolveLimits::default());
+    let codes: Vec<_> = report.diagnostics.iter().map(|it| it.code).collect();
+    assert_eq!(codes, [Code::ModelOverLimit]);
+}
+
+#[test]
+fn diagnostics_are_limited_and_sorted() {
+    let long = "n".repeat(1 << 20);
+    let wrong = format!("{}.x", &long[10..]);
+    let text = with_fields(&[
+        ("a", "b + 1"),
+        ("b", "a + 1"),
+        ("c", "a"),
+        ("d", &wrong),
+        ("e", "x.y"),
+        (&long, "z.y"),
+        ("f", "z.y"),
+    ]);
+    let two = NonZeroUsize::new(2).expect("not zero");
+    let limits = ResolveLimits::default().with_max_errors(two);
+    let limits = limits.with_max_warnings(1);
+    let report = error_with(&text, &limits);
+    let found: Vec<_> = report.diagnostics.iter().map(|it| it.code).collect();
+    let warning = Code::ShadowedField;
+    assert_eq!(found, [warning, Code::WrongQualifier, Code::NameTooLong]);
+    let omitted = (report.omitted_errors, report.omitted_warnings);
+    assert_eq!(omitted, (3, 2));
+    assert!(format!("{report:?}").len() < 10_000);
+}
+
+#[test]
+fn resolving_takes_linear_time() {
+    let time = |text: String| -> Duration {
+        let model = load(&text);
+        let start = Instant::now();
+        let _ = resolve(model);
+        start.elapsed()
+    };
+    let columns = |count: usize| {
+        let names: Vec<_> = (0..count).map(|at| format!("f{at}")).collect();
+        let fields: Vec<_> = names.iter().map(|it| (it.as_str(), "x")).collect();
+        (names.join(" + "), with_fields(&fields))
+    };
+    let metric = |sql: &str| format!("    metrics: [{{name: m, expression: {{sql: {sql}}}}}]\n");
+    common::assert_near_linear(8_000, |count| time(columns(count).1));
+    common::assert_near_linear(8_000, |count| {
+        let (sum, text) = columns(count);
+        time(text + &metric(&sum))
+    });
+    common::assert_near_linear(16_000, |count| {
+        time(columns(1).1 + &metric(&"nope + ".repeat(count)).replace("+ }", "+ 1}"))
+    });
+    // A long declared name must not be read again for each use.
+    common::assert_near_linear(16_000, |count| {
+        let mut text = columns(1).1.replace("orders", &"o".repeat(count * 8));
+        let sql = "f0 + ".repeat(count) + "1";
+        let _ = writeln!(text, "metrics: [{{name: m, expression: {{sql: {sql}}}}}]");
+        time(text)
+    });
 }
