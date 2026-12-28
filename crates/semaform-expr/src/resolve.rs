@@ -22,7 +22,7 @@ use crate::place;
 use crate::token::lex;
 use crate::tree::{Expr, ExprKind};
 use ids::{DatasetId, DatasetMetricId, FieldId, ModelId};
-use joins::Columns;
+use joins::{Columns, Joins};
 use limits::ResolveLimits;
 use resolved::{Inner, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target};
 use scope::{Outcome, Problem, Resolver, Scope};
@@ -93,6 +93,9 @@ pub fn resolve_with(
     let mut sink = Sink::new(limits.max_errors().get(), limits.max_warnings());
     let symbols = Symbols::build(&model, id, &mut sink);
     let columns = Columns::resolve(&model, id, &symbols, &mut sink);
+    let links = columns.and_then(|columns| {
+        joins::links(&model, &columns, id, limits.max_key_lookups(), &mut sink)
+    });
     let mut reader = Reader {
         model: &model,
         symbols: &symbols,
@@ -131,10 +134,11 @@ pub fn resolve_with(
     };
     let metrics = all(model.metrics().iter().map(read));
 
+    let dataset_count = model.datasets().len();
     let failed = reader.sink.failed();
     let report = reader.sink.finish();
-    let (Some(fields), Some(dataset_metrics), Some(metrics), Some(columns), false) =
-        (all(fields), all(dataset_metrics), metrics, columns, failed)
+    let (Some(fields), Some(dataset_metrics), Some(metrics), Some(links), false) =
+        (all(fields), all(dataset_metrics), metrics, links, failed)
     else {
         return Err(ResolveError { report });
     };
@@ -144,7 +148,7 @@ pub fn resolve_with(
         fields,
         dataset_metrics,
         metrics,
-        pairs: columns.pairs(),
+        joins: Joins::new(links, dataset_count),
     });
     Ok(Resolved { model, report })
 }

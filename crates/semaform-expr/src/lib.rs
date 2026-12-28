@@ -131,6 +131,7 @@
 //! | EXP031 | Warning: the name is a source column, though a field has the same name |
 //! | EXP032 | The expressions of the model are too long together |
 //! | EXP033 | In SQL, a key or relationship column names no field, or another one than the loader matched |
+//! | EXP037 | Finding which relationships have a key takes too many lookups |
 
 mod debug;
 mod error;
@@ -147,7 +148,8 @@ pub use resolve::ids::{
 };
 pub use resolve::limits::ResolveLimits;
 pub use resolve::resolved::{
-    DatePart, FieldPair, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target,
+    DatePart, FieldPair, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Step, Target,
+    UniqueBy,
 };
 pub use resolve::{ResolveError, Resolved, resolve, resolve_with};
 pub use tree::{

@@ -74,6 +74,8 @@ codes! {
     ModelOverLimit = "EXP032",
     /// In SQL, a key or relationship column names no field, or another one.
     ColumnMismatch = "EXP033",
+    /// Finding which relationships have a key takes too many lookups.
+    KeysOverLimit = "EXP037",
 }
 
 impl fmt::Display for Code {

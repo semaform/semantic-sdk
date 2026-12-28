@@ -7,6 +7,7 @@ use semaform_model::{Dataset, Field, Metric, Relationship, SemanticModel};
 use super::ids::{
     DatasetId, DatasetMetricId, FieldId, MetricId, ModelId, ModelMetricId, RelationshipId,
 };
+use super::joins::Joins;
 use crate::tree::{Expr, Ident};
 
 /// A model, and what every name in its portable expressions refers to.
@@ -26,8 +27,7 @@ pub(super) struct Inner {
     pub(super) fields: Vec<Vec<ResolvedExpression>>,
     pub(super) dataset_metrics: Vec<Vec<ResolvedExpression>>,
     pub(super) metrics: Vec<ResolvedExpression>,
-    /// For each relationship.
-    pub(super) pairs: Vec<Vec<FieldPair>>,
+    pub(super) joins: Joins,
 }
 
 impl ResolvedModel {
@@ -112,7 +112,7 @@ impl ResolvedModel {
     /// The relationships, in the order declared.
     pub fn relationships(&self) -> impl Iterator<Item = RelationshipId> {
         let model = self.0.id;
-        (0..self.0.pairs.len()).map(move |index| RelationshipId { model, index })
+        (0..self.0.joins.links.len()).map(move |index| RelationshipId { model, index })
     }
 
     /// `None` for an id from another resolved model.
@@ -126,8 +126,16 @@ impl ResolvedModel {
     /// another resolved model.
     #[must_use]
     pub fn field_pairs(&self, id: RelationshipId) -> Option<&[FieldPair]> {
-        let pairs = self.0.pairs.get(self.own_relationship(id)?)?;
-        Some(pairs)
+        let link = self.0.joins.links.get(self.own_relationship(id)?)?;
+        Some(link.forward.step.pairs())
+    }
+
+    /// The steps that start at a dataset, in the order of the relationships. `None` for an
+    /// id from another resolved model.
+    #[must_use]
+    pub fn steps_from(&self, id: DatasetId) -> Option<&[Step]> {
+        let steps = self.0.joins.steps.get(self.own(id)?)?;
+        Some(steps)
     }
 
     fn own_relationship(&self, id: RelationshipId) -> Option<usize> {
@@ -144,6 +152,40 @@ impl ResolvedModel {
 pub struct FieldPair {
     pub from: FieldId,
     pub to: FieldId,
+}
+
+/// A relationship in a direction in which each row matches at most one row, if the model
+/// is right about its data.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Step {
+    pub relationship: RelationshipId,
+    /// Where the step starts. For a relationship that is `OneToMany`, that is its `to`.
+    pub from: DatasetId,
+    pub to: DatasetId,
+    pub unique_by: UniqueBy,
+    pub(super) pairs: Arc<[FieldPair]>,
+}
+
+impl Step {
+    /// The fields that must be equal, from where the step starts to where it ends.
+    #[must_use]
+    pub fn pairs(&self) -> &[FieldPair] {
+        &self.pairs
+    }
+}
+
+/// The best reason to believe that a step matches at most one row. The model only claims
+/// it: nothing is checked against data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UniqueBy {
+    /// The columns where the step ends include all fields of a declared key.
+    DeclaredKey,
+    /// The relationship has a `cardinality`, but the columns include no declared key.
+    DeclaredCardinality,
+    /// Neither. The specification takes a relationship without `cardinality` for
+    /// `ManyToOne`, but its author has not said so.
+    DefaultCardinality,
 }
 
 /// The expression of a field or metric.
