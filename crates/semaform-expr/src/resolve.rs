@@ -1,5 +1,6 @@
 //! Finds what the names in a model's expressions refer to.
 
+mod explain_path;
 pub(crate) mod ids;
 mod joins;
 pub(crate) mod limits;

@@ -827,7 +827,7 @@ fn the_best_route_is_shown() {
     // Fewer crossings of a kind come before fewer relationships.
     check_paths(
         "s x y t*",
-        "a:t>s b:s>x c:x>y d:t>y",
+        "b:s>x c:x>y d:t>y a:t>s",
         &[("s", "t", "wrong way: a(one, DefaultCardinality)")],
     );
     check_paths(
@@ -874,4 +874,283 @@ fn datasets_without_a_connection_are_unconnected() {
             ("c", "c", ""),
         ],
     );
+}
+
+fn explain(text: &str, from: &str, to: &str) -> (Code, String, Vec<(String, String)>) {
+    let model = resolved(text);
+    let path = model.path(find(&model, from), find(&model, to));
+    let error = path.expect_err("there is not one path");
+    let related = error.related(&model).into_iter().map(|it| {
+        let at = &text[it.span.start.offset..it.span.end.offset];
+        (at.to_owned(), it.message)
+    });
+    let code = error.code().expect("a code");
+    assert!(
+        error.to_string().starts_with(&format!("{code}: ")),
+        "{error}"
+    );
+    (code, error.message(&model), related.collect())
+}
+
+fn strings(all: &[(&str, &str)]) -> Vec<(String, String)> {
+    let all = all.iter();
+    all.map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[test]
+fn several_paths_are_explained() {
+    let text = graph("z a b c d", "y:z>a r:a>b s:a>c t:b>d u:c>d");
+    let (code, message, related) = explain(&text, "z", "d");
+    assert_eq!(code, Code::AmbiguousPath);
+    assert_eq!(
+        message,
+        "several paths lead from `z` to `d`: from `a` to `d`, one goes over `r`, `t`, and \
+         another over `s`, `u`"
+    );
+    let expected = [
+        ("r", "one path leaves `a` here"),
+        ("s", "another path leaves `a` here"),
+        ("t", "one path reaches `d` here"),
+        ("u", "another path reaches `d` here"),
+        ("y", "on both paths"),
+    ];
+    assert_eq!(related, strings(&expected));
+
+    let (_, message, related) = explain(&graph("a b", "r:a>b s:a>b"), "a", "b");
+    assert_eq!(
+        message,
+        "several paths lead from `a` to `b`: from `a` to `b`, one goes over `r`, and another \
+         over `s`"
+    );
+    let expected = [
+        ("r", "one path goes from `a` to `b` here"),
+        ("s", "another path goes from `a` to `b` here"),
+    ];
+    assert_eq!(related, strings(&expected));
+}
+
+#[test]
+fn missing_paths_are_explained() {
+    let (code, message, related) = explain(&graph("a b", ""), "a", "b");
+    assert_eq!(code, Code::UnconnectedDatasets);
+    assert_eq!(message, "no relationships connect `a` and `b`");
+    assert_eq!(related, []);
+
+    let text = graph(
+        "customers* orders returns",
+        "o:orders>customers r:returns>customers",
+    );
+    let (code, message, related) = explain(&text, "orders", "returns");
+    assert_eq!(code, Code::WrongDirection);
+    assert_eq!(
+        message,
+        "no path leads from `orders` to `returns`: `r` goes only from `returns` to \
+         `customers`, and the other way a row can match several"
+    );
+    let expected = [
+        (
+            "r",
+            "from `customers` to `returns`, a row can match several",
+        ),
+        ("o", "from `orders` to `customers`, this is allowed"),
+    ];
+    assert_eq!(related, strings(&expected));
+}
+
+/// A chain of datasets from `d{from}` to `d{to}`, over relationships with this prefix.
+fn chain(prefix: &str, datasets: &[String]) -> String {
+    let links = datasets.windows(2).enumerate();
+    links
+        .map(|(at, ends)| format!("{prefix}{at}:{}>{} ", ends[0], ends[1]))
+        .collect()
+}
+
+fn numbered(prefix: &str, count: usize) -> Vec<String> {
+    (0..count).map(|at| format!("{prefix}{at}")).collect()
+}
+
+#[test]
+fn long_ambiguities_show_where_they_differ() {
+    // 30 relationships together, 30 apart on each side, and 30 together again.
+    let (main, side) = (numbered("d", 91), numbered("x", 29));
+    let mut detour = vec!["d30".to_owned()];
+    detour.extend(side.clone());
+    detour.push("d60".to_owned());
+    let datasets = format!("{} {}", main.join(" "), side.join(" "));
+    let text = graph(&datasets, &(chain("r", &main) + &chain("s", &detour)));
+    let (_, message, related) = explain(&text, "d0", "d90");
+    assert_eq!(
+        message,
+        "several paths lead from `d0` to `d90`: from `d30` to `d60`, one goes over `r30`, \
+         `r31`, `r32` and 27 more, and another over `s0`, `s1`, `s2` and 27 more"
+    );
+    let names: Vec<_> = related.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "r30", "s0", "r59", "s29", "r31", "s1", "r32", "s2", "r33", "s3", "r34", "s4", "r35",
+            "s5", "r36", "s6"
+        ]
+    );
+}
+
+#[test]
+fn equal_short_names_get_their_place() {
+    let long = "n".repeat(90);
+    let shown = format!("{}\u{2026}", "n".repeat(80));
+    let text = format!(
+        r#"{{"version": "0.3.0.dev0", "name": "m", "datasets": [
+{{"name": "a", "source": "s.t", "fields": [{{"name": "k", "expression": {{"sql": "x"}}}}]}},
+{{"name": "b", "source": "s.t", "fields": [{{"name": "k", "expression": {{"sql": "x"}}}}]}}],
+"relationships": [{0}1", {1}}}, {0}2", {1}}}]}}"#,
+        format_args!("{{\"name\": \"{long}"),
+        r#""from": "a", "to": "b", "from_columns": ["k"], "to_columns": ["k"]"#
+    );
+    let (_, message, _) = explain(&text, "a", "b");
+    let second = text
+        .lines()
+        .last()
+        .expect("a line")
+        .rfind(&long)
+        .expect("it");
+    assert_eq!(
+        message,
+        format!(
+            "several paths lead from `a` to `b`: from `a` to `b`, one goes over `{shown}` \
+             (line 4, column 28), and another over `{shown}` (line 4, column {second})"
+        )
+    );
+    // Datasets as well.
+    let text = graph(&format!("{long}1 {long}2"), "");
+    let (_, message, _) = explain(&text, &format!("{long}1"), &format!("{long}2"));
+    assert_eq!(
+        message,
+        format!(
+            "no relationships connect `{shown}` (line 4, column 12) and `{shown}` (line 5, \
+             column 12)"
+        )
+    );
+}
+
+#[test]
+fn one_to_one_is_suggested_only_with_two_keys() {
+    let suggestion = "`cardinality: OneToOne` would allow this crossing";
+    let explained =
+        |datasets, relationships, from, to| explain(&graph(datasets, relationships), from, to).1;
+    let message = explained("a* b*", "r:a>b", "b", "a");
+    assert_eq!(
+        message,
+        format!(
+            "no path leads from `b` to `a`: `r` goes only from `a` to `b`, but {suggestion}, \
+             since both ends have a declared key"
+        )
+    );
+    check_paths("a* b*", "r:a=b", &[("b", "a", "r")]);
+
+    // Two such crossings: allowing one is not enough.
+    let message = explained("a* b* c*", "r:a>b s:b>c", "c", "a");
+    assert_eq!(message.matches(suggestion).count(), 2, "{message}");
+    let fixed = "wrong way: s r(one, DeclaredKey)";
+    check_paths("a* b* c*", "r:a>b s:b=c", &[("c", "a", fixed)]);
+    check_paths("a* b* c*", "r:a=b s:b=c", &[("c", "a", "s r")]);
+
+    // The other way from `a` to `b` makes no difference to what is said, and allowing the
+    // crossings of both makes the pair ambiguous.
+    let message = explained("a* b* c*", "r:a>b s:a>c t:c>b", "b", "a");
+    assert!(
+        message.starts_with("no path leads from `b` to `a`: `r` goes only"),
+        "{message}"
+    );
+    assert_eq!(message.matches(suggestion).count(), 1, "{message}");
+    check_paths(
+        "a* b* c*",
+        "r:a=b s:a=c t:c=b",
+        &[("b", "a", "r | t s | b..a")],
+    );
+
+    let message = explained("a* b", "r:a>b", "b", "a");
+    assert_eq!(
+        message,
+        "no path leads from `b` to `a`: `r` goes only from `a` to `b`, and its columns in `b` \
+         include no declared key, so `OneToOne` is right only if each row of `a` matches at \
+         most one row of `b`"
+    );
+}
+
+#[test]
+fn the_worst_crossing_comes_first() {
+    let main = numbered("d", 31);
+    let datasets = main.join(" ");
+    let more = "one:p>d30 bad:q>p far:q>w two:v>w";
+    let text = graph(
+        &format!("{datasets} p* q w v*"),
+        &(chain("r", &main) + more),
+    );
+    let (_, message, related) = explain(&text, "d0", "v");
+    let bad = message.find("`bad`").expect("the worst");
+    let one = message.find("`one`").expect("one");
+    let two = message.find("`two`").expect("two");
+    assert!(bad < one && one < two, "{message}");
+    assert!(!message.contains("`r"), "{message}");
+    let names: Vec<_> = related.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(names[..5], ["bad", "one", "two", "r0", "r1"]);
+    assert_eq!(names.len(), 16);
+
+    // Three at most, and then their number.
+    let text = graph("a b c d e f", "r:b>a s:c>b t:d>c u:e>d v:f>e");
+    let (_, message, _) = explain(&text, "a", "f");
+    assert!(
+        message.contains("`t` goes only") && !message.contains("`u`"),
+        "{message}"
+    );
+    assert!(message.ends_with("; and 2 more"), "{message}");
+}
+
+#[test]
+fn repeated_rows_are_mentioned_only_if_possible() {
+    for (datasets, is_possible) in [
+        ("a* b*", false),
+        ("a* b", false),
+        ("a b*", true),
+        ("a b", true),
+    ] {
+        let (_, message, related) = explain(&graph(datasets, "r:a>b"), "b", "a");
+        assert_eq!(
+            message.contains("a row can match several"),
+            is_possible,
+            "{message}"
+        );
+        let related = &related[0].1;
+        assert_eq!(
+            related.contains("a row can match several"),
+            is_possible,
+            "{related}"
+        );
+    }
+}
+
+#[test]
+fn an_error_does_not_name_another_model() {
+    let model = resolved(&graph("a b c d", "r:a>b s:a>b t:c>b"));
+    let other = resolved(&graph("w x y z", "one:w>x two:w>x three:y>x"));
+    for (from, to) in [("a", "b"), ("b", "a"), ("a", "d")] {
+        let path = model.path(find(&model, from), find(&model, to));
+        let error = path.expect_err("there is not one path");
+        assert_eq!(
+            error.message(&other),
+            "the datasets are from another resolved model"
+        );
+        assert_eq!(error.related(&other), []);
+        assert!(!error.to_string().contains('`'), "{error}");
+    }
+    let error = PathError::UnknownId;
+    assert_eq!(error.code(), None);
+    assert_eq!(
+        error.message(&model),
+        "the datasets are from another resolved model"
+    );
+    assert_eq!(error.related(&model), []);
+    let nothing = PathError::WrongDirection { route: Vec::new() };
+    assert!(!nothing.message(&model).is_empty());
 }

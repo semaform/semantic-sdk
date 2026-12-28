@@ -74,6 +74,12 @@ codes! {
     ModelOverLimit = "EXP032",
     /// In SQL, a key or relationship column names no field, or another one.
     ColumnMismatch = "EXP033",
+    /// Several paths lead from one dataset to the other.
+    AmbiguousPath = "EXP034",
+    /// The datasets are connected only against the direction of a relationship.
+    WrongDirection = "EXP035",
+    /// No relationships connect the datasets.
+    UnconnectedDatasets = "EXP036",
     /// Finding which relationships have a key takes too many lookups.
     KeysOverLimit = "EXP037",
 }

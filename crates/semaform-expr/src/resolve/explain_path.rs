@@ -1,0 +1,296 @@
+//! What to tell people about a [`PathError`].
+
+use std::fmt;
+
+use semaform_model::{Related, Spanned};
+
+use super::ids::{DatasetId, RelationshipId};
+use super::path::{Ambiguity, Crossing, CrossingKind, PathError};
+use super::resolved::{ResolvedModel, Step, UniqueBy};
+use crate::error::Code;
+use crate::names::excerpt;
+
+/// Most relationships that a message names for one path.
+const MAX_NAMED: usize = 3;
+const MAX_RELATED: usize = 16;
+
+impl PathError {
+    /// The code for a diagnostic about this. `None` for [`PathError::UnknownId`], which is a
+    /// mistake of the caller and not of the document.
+    #[must_use]
+    pub fn code(&self) -> Option<Code> {
+        match self {
+            Self::UnknownId => None,
+            Self::Ambiguous(_) => Some(Code::AmbiguousPath),
+            Self::WrongDirection { .. } => Some(Code::WrongDirection),
+            Self::Unconnected { .. } => Some(Code::UnconnectedDatasets),
+        }
+    }
+
+    /// The message for a diagnostic about this. `model` is the one that gave the error.
+    #[must_use]
+    pub fn message(&self, model: &ResolvedModel) -> String {
+        let message = match self {
+            Self::UnknownId => None,
+            Self::Ambiguous(found) => ambiguous(found, model),
+            Self::WrongDirection { route } => wrong_direction(route, model),
+            Self::Unconnected { from, to } => Names::of(model, &[*from, *to], &[]).map(|names| {
+                let (from, to) = (names.dataset(*from), names.dataset(*to));
+                format!("no relationships connect {from} and {to}")
+            }),
+        };
+        message.unwrap_or_else(|| "the datasets are from another resolved model".to_owned())
+    }
+
+    /// The relationships that matter most, up to 16. `model` is the one that gave the error.
+    #[must_use]
+    pub fn related(&self, model: &ResolvedModel) -> Vec<Related> {
+        let related = match self {
+            Self::UnknownId | Self::Unconnected { .. } => None,
+            Self::Ambiguous(found) => ambiguous_places(found, model),
+            Self::WrongDirection { route } => wrong_direction_places(route, model),
+        };
+        related.unwrap_or_default()
+    }
+}
+
+impl fmt::Display for PathError {
+    /// Names no dataset, since that takes the model. See [`PathError::message`].
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(code) = self.code() {
+            write!(f, "{code}: ")?;
+        }
+        f.write_str(match self {
+            Self::UnknownId => "a dataset is from another resolved model",
+            Self::Ambiguous(_) => "several paths lead from one dataset to the other",
+            Self::WrongDirection { .. } => {
+                "the datasets are connected only against the direction of a relationship"
+            }
+            Self::Unconnected { .. } => "no relationships connect the datasets",
+        })
+    }
+}
+
+impl std::error::Error for PathError {}
+
+/// Names as a message shows them. Those that look the same get their place as well.
+struct Names<'a> {
+    datasets: Vec<(DatasetId, &'a Spanned<String>)>,
+    relationships: Vec<(RelationshipId, &'a Spanned<String>)>,
+}
+
+impl<'a> Names<'a> {
+    /// `None` if any is from another model.
+    fn of(
+        model: &'a ResolvedModel,
+        datasets: &[DatasetId],
+        relationships: &[RelationshipId],
+    ) -> Option<Self> {
+        let datasets = datasets
+            .iter()
+            .map(|&id| Some((id, model.dataset(id)?.name())));
+        let relationships = relationships
+            .iter()
+            .map(|&id| Some((id, model.relationship(id)?.name())));
+        Some(Self {
+            datasets: datasets.collect::<Option<_>>()?,
+            relationships: relationships.collect::<Option<_>>()?,
+        })
+    }
+
+    fn dataset(&self, id: DatasetId) -> String {
+        shown(&self.datasets, id)
+    }
+
+    fn relationship(&self, id: RelationshipId) -> String {
+        shown(&self.relationships, id)
+    }
+}
+
+fn shown<I: Copy + PartialEq>(names: &[(I, &Spanned<String>)], id: I) -> String {
+    let Some((_, name)) = names.iter().find(|it| it.0 == id) else {
+        return String::new();
+    };
+    let short = excerpt(&name.value);
+    let is_same =
+        |other: &&(I, &Spanned<String>)| other.0 != id && excerpt(&other.1.value) == short;
+    if names.iter().any(|other| is_same(&other)) {
+        let at = name.span.start;
+        format!("`{short}` (line {}, column {})", at.line, at.column)
+    } else {
+        format!("`{short}`")
+    }
+}
+
+/// An ambiguity in parts: what both paths share, and the stretch where each differs.
+struct Parts<'a> {
+    before: &'a [Step],
+    first: &'a [Step],
+    second: &'a [Step],
+    after: &'a [Step],
+}
+
+impl<'a> Parts<'a> {
+    fn of(found: &'a Ambiguity) -> Self {
+        let stretch = |steps: &'a [Step]| {
+            let start = steps.iter().position(|it| it.from == found.parts_at);
+            let end = steps.iter().position(|it| it.to == found.meets_at);
+            let start = start.unwrap_or_default();
+            let (before, rest) = steps.split_at_checked(start).unwrap_or((steps, &[]));
+            let length = end.map_or(0, |end| (end + 1).saturating_sub(start));
+            let (stretch, after) = rest.split_at_checked(length).unwrap_or((rest, &[]));
+            (before, stretch, after)
+        };
+        let (before, first, after) = stretch(found.first.steps());
+        let (_, second, _) = stretch(found.second.steps());
+        Self {
+            before,
+            first,
+            second,
+            after,
+        }
+    }
+}
+
+fn ambiguous(found: &Ambiguity, model: &ResolvedModel) -> Option<String> {
+    let parts = Parts::of(found);
+    let (from, to) = (found.first.from(), found.first.to());
+    let (parts_at, meets_at) = (found.parts_at, found.meets_at);
+    let named = |steps: &[Step]| -> Vec<_> {
+        let steps = steps.iter().take(MAX_NAMED);
+        steps.map(|step| step.relationship).collect()
+    };
+    let (first, second) = (named(parts.first), named(parts.second));
+    let all = [first.as_slice(), &second].concat();
+    let names = Names::of(model, &[from, to, parts_at, meets_at], &all)?;
+    let list = |ids: &[RelationshipId], steps: &[Step]| {
+        let shown: Vec<_> = ids.iter().map(|&id| names.relationship(id)).collect();
+        let more = steps.len() - ids.len();
+        let more = (more > 0).then(|| format!(" and {more} more"));
+        shown.join(", ") + &more.unwrap_or_default()
+    };
+    Some(format!(
+        "several paths lead from {} to {}: from {} to {}, one goes over {}, and another over {}",
+        names.dataset(from),
+        names.dataset(to),
+        names.dataset(parts_at),
+        names.dataset(meets_at),
+        list(&first, parts.first),
+        list(&second, parts.second),
+    ))
+}
+
+fn ambiguous_places(found: &Ambiguity, model: &ResolvedModel) -> Option<Vec<Related>> {
+    let parts = Parts::of(found);
+    let names = Names::of(model, &[found.parts_at, found.meets_at], &[])?;
+    let (parts_at, meets_at) = (names.dataset(found.parts_at), names.dataset(found.meets_at));
+    let both = [("one path", parts.first), ("another path", parts.second)];
+
+    let mut places = Vec::new();
+    for (path, steps) in both {
+        if let [only] = steps {
+            let message = format!("{path} goes from {parts_at} to {meets_at} here");
+            places.push((only, message));
+        } else if let Some(step) = steps.first() {
+            places.push((step, format!("{path} leaves {parts_at} here")));
+        }
+    }
+    for (path, steps) in both {
+        if let [_, .., last] = steps {
+            places.push((last, format!("{path} reaches {meets_at} here")));
+        }
+    }
+    for at in 1..MAX_RELATED {
+        for (path, steps) in both {
+            if let Some(step) = steps.get(at)
+                && at + 1 < steps.len()
+            {
+                places.push((step, format!("on {path}")));
+            }
+        }
+    }
+    let shared = parts.before.iter().chain(parts.after).take(MAX_RELATED);
+    places.extend(shared.map(|step| (step, "on both paths".to_owned())));
+
+    let places = places.into_iter().take(MAX_RELATED);
+    places
+        .map(|(step, message)| place(model, step.relationship, message))
+        .collect()
+}
+
+/// The crossings, those that change the most first.
+fn by_severity(route: &[Crossing]) -> Vec<&Crossing> {
+    let mut route: Vec<_> = route.iter().collect();
+    route.sort_by_key(|it| match it.kind {
+        CrossingKind::MayMatchSeveral => 0,
+        CrossingKind::OneByKey { .. } => 1,
+        CrossingKind::Step => 2,
+    });
+    route
+}
+
+fn wrong_direction(route: &[Crossing], model: &ResolvedModel) -> Option<String> {
+    let (from, to) = (route.first()?.from, route.last()?.to);
+    let mut wrong = by_severity(route);
+    wrong.retain(|it| it.kind != CrossingKind::Step);
+    let more = wrong.len().saturating_sub(MAX_NAMED);
+    wrong.truncate(MAX_NAMED);
+
+    let mut datasets = vec![from, to];
+    datasets.extend(wrong.iter().flat_map(|it| [it.from, it.to]));
+    let relationships: Vec<_> = wrong.iter().map(|it| it.relationship).collect();
+    let names = Names::of(model, &datasets, &relationships)?;
+    let mut parts: Vec<_> = wrong.iter().map(|it| wrong_crossing(it, &names)).collect();
+    if more > 0 {
+        parts.push(format!("and {more} more"));
+    }
+    let (from, to) = (names.dataset(from), names.dataset(to));
+    let parts = parts.join("; ");
+    Some(format!("no path leads from {from} to {to}: {parts}"))
+}
+
+fn wrong_crossing(crossing: &Crossing, names: &Names<'_>) -> String {
+    let name = names.relationship(crossing.relationship);
+    // The direction that is allowed.
+    let (start, end) = (names.dataset(crossing.to), names.dataset(crossing.from));
+    let rest = match crossing.kind {
+        CrossingKind::OneByKey {
+            opposite: UniqueBy::DeclaredKey,
+        } => "but `cardinality: OneToOne` would allow this crossing, since both ends have a \
+              declared key"
+            .to_owned(),
+        CrossingKind::OneByKey { .. } => format!(
+            "and its columns in {end} include no declared key, so `OneToOne` is right only if \
+             each row of {start} matches at most one row of {end}"
+        ),
+        CrossingKind::Step | CrossingKind::MayMatchSeveral => {
+            "and the other way a row can match several".to_owned()
+        }
+    };
+    format!("{name} goes only from {start} to {end}, {rest}")
+}
+
+fn wrong_direction_places(route: &[Crossing], model: &ResolvedModel) -> Option<Vec<Related>> {
+    let mut route = by_severity(route);
+    route.truncate(MAX_RELATED);
+    let places = route.into_iter().map(|it| {
+        let names = Names::of(model, &[it.from, it.to], &[])?;
+        let (from, to) = (names.dataset(it.from), names.dataset(it.to));
+        let what = match it.kind {
+            CrossingKind::Step => "this is allowed",
+            CrossingKind::OneByKey { .. } => "a row matches at most one, but this is not allowed",
+            CrossingKind::MayMatchSeveral => "a row can match several",
+        };
+        place(
+            model,
+            it.relationship,
+            format!("from {from} to {to}, {what}"),
+        )
+    });
+    places.collect()
+}
+
+fn place(model: &ResolvedModel, id: RelationshipId, message: String) -> Option<Related> {
+    let span = model.relationship(id)?.name().span;
+    Some(Related { message, span })
+}

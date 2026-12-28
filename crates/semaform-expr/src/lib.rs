@@ -131,6 +131,9 @@
 //! | EXP031 | Warning: the name is a source column, though a field has the same name |
 //! | EXP032 | The expressions of the model are too long together |
 //! | EXP033 | In SQL, a key or relationship column names no field, or another one than the loader matched |
+//! | EXP034 | Several paths lead from one dataset to the other |
+//! | EXP035 | The datasets are connected only against the direction of a relationship |
+//! | EXP036 | No relationships connect the datasets |
 //! | EXP037 | Finding which relationships have a key takes too many lookups |
 
 mod debug;
