@@ -5,7 +5,7 @@ use adbc_core::Connection as _;
 use adbc_core::options::ObjectDepth;
 use arrow_array::cast::AsArray;
 use arrow_array::{Array, RecordBatchReader, StringArray, StructArray};
-use arrow_schema::SchemaRef;
+use arrow_schema::{DataType, Fields, SchemaRef};
 
 use crate::connection::{Connection, stopped_error};
 use crate::control::{Control, Helper, Stop};
@@ -26,6 +26,8 @@ pub struct ObjectFilter {
 }
 
 /// A table, a view or another object that the driver knows.
+///
+/// This is what was asked for, like the rows of a query, so nothing in it is redacted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CatalogObject {
@@ -87,23 +89,31 @@ impl Connection {
         let answer = answer.map(|answer| lookup.answer = Some(answer));
         self.look_on(&stop)?;
         answer.map_err(|error| self.not_found("list objects", &error))?;
+        let strange = || {
+            let message = format!(
+                "The driver of connection {} did not answer in the form of ADBC",
+                shown(&self.name)
+            );
+            Error::new(Code::LookupFailed, message)
+        };
         let mut objects = Vec::new();
-        while let Some(batch) = lookup.answer.as_mut().and_then(Iterator::next) {
+        // An answer without a batch has to have the right form too.
+        let form = lookup.answer.as_ref().map(|answer| answer.schema());
+        if !form.is_some_and(|form| is_catalog(form.fields())) {
+            return Err(strange());
+        }
+        loop {
             self.look_on(&stop)?;
+            let batch = lookup.answer.as_mut().and_then(Iterator::next);
+            self.look_on(&stop)?;
+            let Some(batch) = batch else { break };
             let batch = batch.map_err(|error| {
                 let step = "failed to list objects";
                 let text = error.to_string();
                 text_error(Code::LookupFailed, &self.name, step, &text, &self.secrets)
             })?;
-            read(&batch.into(), filter, &mut objects).ok_or_else(|| {
-                let message = format!(
-                    "The driver of connection {} did not answer in the form of ADBC",
-                    shown(&self.name)
-                );
-                Error::new(Code::LookupFailed, message)
-            })?;
+            read(&batch.into(), filter, &mut objects).ok_or_else(strange)?;
         }
-        self.look_on(&stop)?;
         Ok(objects)
     }
 
@@ -169,8 +179,31 @@ impl Connection {
     }
 }
 
-/// Reads the objects that are looked for from an answer. `None` if it is not in the form that
-/// ADBC prescribes: catalogs with lists of schemas with lists of tables.
+/// Whether these columns are what ADBC prescribes: catalogs with lists of schemas with lists of
+/// tables. Others are allowed beside them.
+fn is_catalog(fields: &Fields) -> bool {
+    let has_text = |fields: &Fields, name| {
+        let field = fields.find(name);
+        field.is_some_and(|(_, field)| *field.data_type() == DataType::Utf8)
+    };
+    let records = |fields: &Fields, name| match fields.find(name)?.1.data_type() {
+        DataType::List(item) => match item.data_type() {
+            DataType::Struct(fields) => Some(fields.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    has_text(fields, "catalog_name")
+        && records(fields, "catalog_db_schemas").is_some_and(|schemas| {
+            has_text(&schemas, "db_schema_name")
+                && records(&schemas, "db_schema_tables").is_some_and(|tables| {
+                    has_text(&tables, "table_name") && has_text(&tables, "table_type")
+                })
+        })
+}
+
+/// Reads the objects that are looked for from an answer. `None` if a record is null or has no
+/// name where ADBC prescribes one.
 fn read(
     catalogs: &StructArray,
     filter: &ObjectFilter,
@@ -224,7 +257,9 @@ fn list(records: &StructArray, name: &str, i: usize) -> Option<Option<StructArra
     if lists.is_null(i) {
         return Some(None);
     }
-    lists.value(i).as_struct_opt().cloned().map(Some)
+    let records = lists.value(i).as_struct_opt()?.clone();
+    // The columns can have values even where the whole record is null.
+    (records.null_count() == 0).then_some(Some(records))
 }
 
 /// The text, if there is one that is not empty. Drivers say in both ways that there is none.

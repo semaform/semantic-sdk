@@ -352,6 +352,13 @@ fn lookups_stop_too() {
             let start = "The lookup on connection `c` ";
             assert!(error.message().starts_with(start), "{error}");
             assert_eq!(lines(&log), [line, "cancel connection"]);
+            // It has to be cancelled again, and is.
+            check(
+                &soon(|| lookup(&mut connection, &limit(100))),
+                Code::TimeLimit,
+                false,
+            );
+            assert_eq!(count(&log, "cancel connection"), 2);
             let rest = query(&mut connection, "result batches", &limit(10_000));
             assert_eq!(rest.unwrap().len(), 3);
         }

@@ -36,6 +36,10 @@ impl Cancels {
         self.changed.notify_all();
     }
 
+    pub fn count(&self) -> u64 {
+        *self.count.lock().unwrap()
+    }
+
     /// Waits for more cancels than this. False if the time is over before.
     pub fn wait(&self, more_than: u64, time: Duration) -> bool {
         let count = self.count.lock().unwrap();

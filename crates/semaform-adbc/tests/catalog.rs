@@ -160,7 +160,14 @@ fn names_that_cannot_be() {
 
 #[test]
 fn answers_with_a_wrong_structure() {
-    for form in ["untyped", "unnamed", "short"] {
+    for form in [
+        "untyped",
+        "unnamed",
+        "short",
+        "empty short",
+        "no table",
+        "no schema",
+    ] {
         let (_folder, log) = log();
         let mut connection = open(&log, &format!("'test.catalog' = '{form}'"));
         let error = objects(&mut connection, &ObjectFilter::default()).unwrap_err();
@@ -168,6 +175,24 @@ fn answers_with_a_wrong_structure() {
         let says = "did not answer in the form of ADBC";
         assert!(error.message().contains(says), "{error}");
     }
+}
+
+#[test]
+fn an_answer_without_a_batch() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "'test.catalog' = 'empty'");
+    assert!(names(&mut connection, &ObjectFilter::default()).is_empty());
+}
+
+#[test]
+fn an_answer_that_breaks_off() {
+    let (_folder, log) = log();
+    let options = "password = 'QXZQQXXZ'\n'test.catalog' = 'partial'\n'test.say' = 'x {password}'";
+    let error = objects(&mut open(&log, options), &ObjectFilter::default()).unwrap_err();
+    assert_eq!(error.code(), Code::LookupFailed);
+    assert!(error.message().ends_with("x ***"), "{error}");
+    assert_eq!(error.driver(), None);
+    assert!(!error.may_have_run());
 }
 
 #[test]

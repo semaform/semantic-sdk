@@ -7,6 +7,9 @@
 //! | `wait` | Not before it is cancelled, and then with an error |
 //! | `late` | After 300 ms, cancelled or not |
 //! | `untyped`, `unnamed`, `short` | With a name that is a number, no name, or no list of schemas |
+//! | `no table`, `no schema` | With a record that is null |
+//! | `empty`, `empty short` | Without a batch |
+//! | `partial` | With one batch and then an error |
 
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::Arc;
@@ -24,7 +27,7 @@ use arrow_array::{
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::ffi::FFI_ArrowSchema;
-use arrow_schema::{DataType, Field, Fields, Schema, UnionFields, UnionMode};
+use arrow_schema::{ArrowError, DataType, Field, Fields, Schema, UnionFields, UnionMode};
 
 use crate::statement::{Failure, answer};
 use crate::{Connected, connected, message, note, option};
@@ -41,7 +44,10 @@ impl Connected {
     fn look_up(&self) -> Result<(), Failure> {
         match self.catalog() {
             "fail" => Err((ADBC_STATUS_INTERNAL, message(&self.options))),
-            "wait" => match self.cancels.wait(0, Duration::from_secs(10)) {
+            "wait" => match self
+                .cancels
+                .wait(self.cancels.count(), Duration::from_secs(10))
+            {
                 true => Err((ADBC_STATUS_CANCELLED, "cancelled".to_owned())),
                 false => Ok(()),
             },
@@ -68,6 +74,14 @@ fn records(columns: Vec<(&str, ArrayRef)>) -> StructArray {
     let fields: Fields = columns.iter().map(field).collect();
     let columns = columns.into_iter().map(|(_, column)| column).collect();
     StructArray::new(fields, columns, None)
+}
+
+/// The records, of which the first is null if `without`. Its columns keep their values.
+fn without_first(records: StructArray, without: bool) -> StructArray {
+    let (fields, columns, _) = records.into_parts();
+    let count = columns[0].len();
+    let nulls = NullBuffer::from_iter((0..count).map(|i| i > 0 || !without));
+    StructArray::new(fields, columns, Some(nulls))
 }
 
 /// Lists with these lengths, of which `None` is null.
@@ -102,6 +116,7 @@ fn tree(form: &str) -> RecordBatch {
             names(&[table, view, table, table, None, table, table, view]),
         ),
     ]);
+    let objects = without_first(objects, form == "no table");
     let schemas = records(vec![
         (
             "db_schema_name",
@@ -112,6 +127,7 @@ fn tree(form: &str) -> RecordBatch {
             lists(objects, [Some(5), Some(1), Some(1), Some(1)]),
         ),
     ]);
+    let schemas = without_first(schemas, form == "no schema");
     let catalogs = names(&[Some("db"), Some(""), None, Some("hollow")]);
     let numbers = Arc::new(Int64Array::from(vec![1, 2, 3, 4]));
     let mut columns = vec![
@@ -124,7 +140,7 @@ fn tree(form: &str) -> RecordBatch {
             lists(schemas, [Some(2), Some(1), Some(1), None]),
         ),
     ];
-    if form == "short" {
+    if form.ends_with("short") {
         columns.pop();
     }
     records(columns).into()
@@ -151,7 +167,15 @@ pub unsafe extern "C" fn get_objects(
         let batch = tree(connected.catalog());
         let schema = batch.schema();
         // In two parts, because a driver may do that.
-        let batches = [batch.slice(0, 1), batch.slice(1, 3)].map(Ok);
+        let mut batches = vec![Ok(batch.slice(0, 1)), Ok(batch.slice(1, 3))];
+        match connected.catalog() {
+            "partial" => {
+                let text = message(&connected.options);
+                batches[1] = Err(ArrowError::ComputeError(text));
+            }
+            form if form.starts_with("empty") => batches.clear(),
+            _ => {}
+        }
         let batches = RecordBatchIterator::new(batches, schema);
         result.write_unaligned(FFI_ArrowArrayStream::new(Box::new(batches)));
     }

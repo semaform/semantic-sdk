@@ -43,6 +43,9 @@
 //! secret of 1 to 3 characters is withheld. The written text of `plain` options can be shown,
 //! but not the values that they refer to.
 //!
+//! What a database returns is given as it is: rows, names of columns, tables and other objects.
+//! It is not searched for secrets, also not when it is printed with `Debug`.
+//!
 //! This has limits. Up to 3 characters of a longer secret can be left, and a driver can show
 //! one in an unknown form such as Base64, print it itself, or use credentials from elsewhere.
 //! Memory is not wiped.
