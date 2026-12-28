@@ -92,7 +92,8 @@ pub struct Location {
 
 macro_rules! statuses {
     ($($(#[$doc:meta])* $name:ident,)*) => {
-        /// What kind of failure a driver reported. These are the statuses of ADBC.
+        /// What kind of failure a driver reported. These are the statuses of ADBC without `Ok`,
+        /// and with `Io` for `IO`.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[non_exhaustive]
         pub enum DriverStatus {
@@ -112,7 +113,7 @@ macro_rules! statuses {
 }
 
 statuses! {
-    /// The driver does not say what kind it is.
+    /// The driver does not say what kind it is, or reports a failure with the status `Ok`.
     Unknown,
     /// The driver does not support this.
     NotImplemented,
@@ -124,7 +125,8 @@ statuses! {
     InvalidArguments,
     /// The call is not possible now, for example because something is not set up yet.
     InvalidState,
-    /// The data is wrong, for example a division by zero in a query.
+    /// The data is wrong, for example a division by zero in a query. It is also used if a driver
+    /// reports a status that ADBC does not have. The driver's own message is lost then.
     InvalidData,
     /// A constraint of the database would be violated, such as a foreign key.
     Integrity,
@@ -136,9 +138,9 @@ statuses! {
     Cancelled,
     /// The call took too long.
     Timeout,
-    /// The database does not know who is connecting.
+    /// The login failed, for example because of a wrong password or an expired token.
     Unauthenticated,
-    /// The database does not allow this to whoever is connected.
+    /// The login worked, but this user is not allowed to do it.
     Unauthorized,
 }
 
