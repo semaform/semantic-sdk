@@ -155,6 +155,7 @@ fn what_can_fail_is_never_certain() {
         let text = of_orders(sql).replace(
             "      - {name: foreign,",
             "      - {name: broken, expression: {sql: 1 / 0}}
+      - {name: nothing, expression: {sql: '0'}}
       - {name: partly_broken, expression: {sql: o_amount + LN(0)}}
       - {name: broken_window, expression: {sql: SUM(o_amount + 1 / 0) OVER ()}}
       - {name: foreign,",
@@ -186,6 +187,9 @@ fn what_can_fail_is_never_certain() {
         ("SUM(1 / 2 * amount / 0)", Null),
         // So can it if a field has the constant.
         ("SUM(broken)", Evaluate),
+        ("SUM(1 / nothing)", Evaluate),
+        ("SUM(1 / nothing * amount)", Evaluate),
+        ("SUM(amount / nothing)", Null),
         ("SUM(partly_broken)", Evaluate),
         ("SUM(broken_window)", Evaluate),
         ("SUM(foreign)", Unknown),

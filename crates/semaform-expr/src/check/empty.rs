@@ -33,6 +33,8 @@ pub(super) struct Empty {
     /// Of the constants in it. A warehouse can compute those before it reads any row, even
     /// inside an aggregate.
     of_constants: Failure,
+    /// Whether no row is read, also not by a field in it that has no window.
+    is_constant: bool,
     is_literal: bool,
 }
 
@@ -42,6 +44,7 @@ impl Empty {
         value: EmptyInput::Unknown,
         failure: Failure::Unknown,
         of_constants: Failure::Never,
+        is_constant: false,
         is_literal: false,
     };
 
@@ -50,6 +53,7 @@ impl Empty {
             value,
             failure: Failure::Never,
             of_constants: Failure::Never,
+            is_constant: false,
             is_literal: false,
         }
     }
@@ -164,12 +168,14 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
             return Empty {
                 failure: Failure::Never,
                 of_constants: field.map_or(Failure::Never, |it| it.of_constants),
+                is_constant: field.is_some_and(|it| it.stage() == Some(Stage::Constant)),
                 ..Empty::UNREAD
             };
         }
         ExprKind::Literal(literal) => {
             return Empty {
                 is_literal: true,
+                is_constant: true,
                 ..Empty::certain(match literal {
                     Literal::Null => EmptyInput::Null,
                     Literal::Number(number) if is_zero_number(number.as_ref()) => EmptyInput::Zero,
@@ -187,8 +193,7 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         ExprKind::Chain(chain) => {
             let ops = || chain.rest.iter().map(|it| it.op);
             // `1 / 0` in `1 / 0 * amount` is a constant too.
-            let stages = inside.iter().map(|it| walk.stage(it.1));
-            let constants = stages.take_while(|it| *it == Stage::Constant).count();
+            let constants = items.iter().take_while(|it| it.is_constant).count();
             if let Some(start @ [_, _, ..]) = items.get(..constants) {
                 of_constants = of_constants.max(of_chain(ops(), start).1);
             }
@@ -236,11 +241,12 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         _ => (any_of(&items), Failure::Never),
     };
     let failure = own.max(worst(|it| it.failure));
-    let is_constant = walk.stage(index) == Stage::Constant;
+    let is_constant = items.iter().all(|it| it.is_constant);
     Empty {
         value,
         failure,
         of_constants: if is_constant { failure } else { of_constants },
+        is_constant,
         is_literal: false,
     }
 }
