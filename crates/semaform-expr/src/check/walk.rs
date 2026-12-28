@@ -326,17 +326,24 @@ impl<'a> Walk<'a> {
 
     /// Asks that the first value can be compared with each of the others, if their families
     /// do not already say so. A warehouse that can convert one string may fail on another.
-    fn note_comparable(&mut self, items: &[Operand]) {
+    ///
+    /// `known` is the first that is known not to be a string. If that is another value, the
+    /// others have to fit it too: `'1'` may be comparable with both `1` and `TRUE`.
+    fn note_comparable(&mut self, known: Option<&Operand>, items: &[Operand]) {
         let mut items = items
             .iter()
             .filter(|it| it.facts.value_type != ValueType::Null);
         let Some(first) = items.next() else {
             return;
         };
-        let other = ExprId::new(self.owner, first.index);
+        let known = known.filter(|it| it.index != first.index);
         for it in items {
-            if it.family().is_none() || it.family() != first.family() {
-                self.note(RequirementKind::Comparable(other), it);
+            for other in [Some(first), known].into_iter().flatten() {
+                let is_known = it.family().is_some() && it.family() == other.family();
+                if !is_known && it.index != other.index {
+                    let other = ExprId::new(self.owner, other.index);
+                    self.note(RequirementKind::Comparable(other), it);
+                }
             }
         }
     }
@@ -356,7 +363,7 @@ impl<'a> Walk<'a> {
             .find(|(_, family)| fit == Fit::Same || *family != Family::String);
         match fit {
             Fit::Same => self.note_same(first, items),
-            Fit::Comparable => self.note_comparable(items),
+            Fit::Comparable => self.note_comparable(first.map(|it| it.0), items),
         }
         let Some((first, expected)) = first else {
             return;
@@ -390,7 +397,9 @@ impl<'a> Walk<'a> {
         if it.facts.stage != Stage::Constant {
             let message = format!("{what} needs a constant here, but this depends on rows");
             self.fault(Code::WrongConstant, it.range.clone(), message, None);
-        } else if it.facts.value_type == ValueType::Null {
+        } else if it.facts.value_type == ValueType::Null
+            || matches!(literal(part), Some((Literal::Null, _)))
+        {
             let message = format!("{what} needs {} here, not `NULL`", rule.a());
             self.fault(Code::WrongConstant, it.range.clone(), message, None);
         } else if self.need(what, Family::Number, it) {

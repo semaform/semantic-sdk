@@ -80,6 +80,7 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
             continue;
         };
         let mut fields = Vec::new();
+        let start = groups.len();
         for (id, field) in model.fields_of(id).zip(dataset.fields()) {
             let mut one = One {
                 known: &known,
@@ -114,12 +115,14 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
                 expression: expression.map(|it| it.0),
             });
         }
+        require::keep_order(&mut groups[start..], dataset.span().start.offset);
         known.fields.push(fields);
     }
     for id in model.datasets() {
         let Some(dataset) = model.dataset(id) else {
             continue;
         };
+        let start = groups.len();
         let metrics = model.metrics_of(id).zip(dataset.metrics());
         let metrics = metrics.map(|(id, metric)| {
             let subject = Subject::dataset_metric(dataset, metric);
@@ -130,8 +133,10 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
             metric
         });
         let metrics = metrics.collect();
+        require::keep_order(&mut groups[start..], dataset.span().start.offset);
         known.dataset_metrics.push(metrics);
     }
+    let start = groups.len();
     let metrics = model.model_metrics().zip(model.model().metrics());
     let metrics = metrics.map(|(id, metric)| {
         let subject = Subject::model_metric(metric);
@@ -142,6 +147,7 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
         metric
     });
     let metrics = metrics.collect();
+    require::keep_order(&mut groups[start..], 0);
     known.metrics = metrics;
 
     let requirements = require::all(&model, &known, groups, &mut sink);

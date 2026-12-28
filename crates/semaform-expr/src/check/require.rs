@@ -180,6 +180,16 @@ impl Group {
     }
 }
 
+/// Puts groups of one list in its order. An alias has the place of what it stands for, which
+/// is always before it. `start` is where the list can start at the earliest.
+pub(super) fn keep_order(groups: &mut [Group], start: usize) {
+    let mut last = start;
+    for it in groups {
+        it.offset = it.offset.max(last);
+        last = it.offset;
+    }
+}
+
 /// A part of an expression, as the place of an error.
 #[derive(Clone, Debug)]
 struct Place {
@@ -349,6 +359,7 @@ fn report(
 fn of_keys(model: &ResolvedModel) -> Vec<Group> {
     let keys = model.datasets().flat_map(|id| model.keys(id));
     keys.filter_map(|id| {
+        let start = model.dataset(id.dataset)?.span().start.offset;
         let kinds = match model.key_kind(id)? {
             KeyKind::Primary => &[RequirementKind::UniqueValues, RequirementKind::RowIdentity][..],
             KeyKind::Unique => &[RequirementKind::UniqueValues],
@@ -358,7 +369,7 @@ fn of_keys(model: &ResolvedModel) -> Vec<Group> {
             subject: RequirementSubject::Key(id),
         });
         Some(Group {
-            offset: key(model, id)?.span().start.offset,
+            offset: key(model, id)?.span().start.offset.max(start),
             requirements: requirements.collect(),
             of_parts: None,
         })

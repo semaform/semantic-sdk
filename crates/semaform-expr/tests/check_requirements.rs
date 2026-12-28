@@ -105,7 +105,22 @@ fn values_beside_others() {
     );
     of_fields(
         &[("f", "a IN (NULL, 'x', 5)", "")],
-        &["SourceColumn: a", "beside a: 'x'", "beside a: 5"],
+        &[
+            "SourceColumn: a",
+            "beside a: 'x'",
+            "beside 5: 'x'",
+            "beside a: 5",
+        ],
+    );
+    // A string may be converted to either, but then the others still have to fit.
+    of_fields(
+        &[("f", "'1' IN (1, flag)", "")],
+        &[
+            "beside '1': 1",
+            "SourceColumn: flag",
+            "beside '1': flag",
+            "beside 1: flag",
+        ],
     );
     of_fields(&[("f", "'a' = 'b'", "")], &[]);
     of_fields(
@@ -479,6 +494,32 @@ datasets:
         (Code::ContradictingUses, 9)
     );
     assert_eq!(found.related[0].span.start.line, 8);
+}
+
+#[test]
+fn an_aliased_field_does_not_change_the_order() {
+    let text = "version: \"0.3.0.dev0\"
+name: m
+datasets:
+  - name: s
+    source: s.s
+    fields:
+      - &shared {name: lower, expression: {sql: LOWER(x)}}
+  - name: t
+    source: s.t
+    fields:
+      - {name: first, expression: {sql: x + 1}}
+      - *shared
+";
+    let report = report(text);
+    let [found] = &report.diagnostics[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(
+        (found.code, found.span.start.line),
+        (Code::ContradictingUses, 7)
+    );
+    assert_eq!(found.related[0].span.start.line, 11);
 }
 
 #[test]

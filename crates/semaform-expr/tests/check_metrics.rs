@@ -279,6 +279,7 @@ fn constants_read_no_rows() {
         ),
         ("NTILE(NULL) OVER (ORDER BY SUM(amount))", "EXP048 NULL"),
         ("NTILE(0) OVER (ORDER BY SUM(amount))", "EXP048 0"),
+        ("NTILE(-NULL) OVER (ORDER BY SUM(amount))", "EXP048 -NULL"),
         (
             "NTILE(COALESCE(NULL, NULL)) OVER (ORDER BY SUM(amount))",
             "EXP048 COALESCE(NULL, NULL)",
