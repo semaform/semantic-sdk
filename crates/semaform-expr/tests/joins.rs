@@ -1022,14 +1022,29 @@ fn one_to_one_is_suggested_only_with_two_keys() {
         "r:a=b s:a=c t:c=b",
         &[("b", "a", "r | t s | b..a")],
     );
+}
 
-    let message = explained("a* b", "r:a>b", "b", "a");
-    assert_eq!(
-        message,
-        "no path leads from `b` to `a`: `r` goes only from `a` to `b`, and its columns in `b` \
-         include no declared key, so `OneToOne` is right only if each row of `a` matches at \
-         most one row of `b`"
-    );
+#[test]
+fn a_relationship_written_backwards_is_explained() {
+    // Only `customers` has a key, so an order has one customer, but not the reverse.
+    for (written, fixed, cardinality) in [
+        ("r:customers>orders", "r:customers<orders", "OneToMany"),
+        ("r:customers>>orders", "r:customers<orders", "OneToMany"),
+        ("r:orders<customers", "r:orders>>customers", "ManyToOne"),
+    ] {
+        let datasets = "customers* orders";
+        let (_, message, _) = explain(&graph(datasets, written), "orders", "customers");
+        assert_eq!(
+            message,
+            format!(
+                "no path leads from `orders` to `customers`: `r` goes only from `customers` to \
+                 `orders`, but its columns in `orders` include no declared key, so if a row of \
+                 `customers` can match several of `orders`, the cardinality is `{cardinality}`, \
+                 and only otherwise `OneToOne`"
+            )
+        );
+        check_paths(datasets, fixed, &[("orders", "customers", "r")]);
+    }
 }
 
 #[test]

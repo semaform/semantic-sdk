@@ -238,7 +238,10 @@ fn wrong_direction(route: &[Crossing], model: &ResolvedModel) -> Option<String> 
     datasets.extend(wrong.iter().flat_map(|it| [it.from, it.to]));
     let relationships: Vec<_> = wrong.iter().map(|it| it.relationship).collect();
     let names = Names::of(model, &datasets, &relationships)?;
-    let mut parts: Vec<_> = wrong.iter().map(|it| wrong_crossing(it, &names)).collect();
+    let mut parts: Vec<_> = wrong
+        .iter()
+        .map(|it| wrong_crossing(it, &names, model))
+        .collect();
     if more > 0 {
         parts.push(format!("and {more} more"));
     }
@@ -247,7 +250,7 @@ fn wrong_direction(route: &[Crossing], model: &ResolvedModel) -> Option<String> 
     Some(format!("no path leads from {from} to {to}: {parts}"))
 }
 
-fn wrong_crossing(crossing: &Crossing, names: &Names<'_>) -> String {
+fn wrong_crossing(crossing: &Crossing, names: &Names<'_>, model: &ResolvedModel) -> String {
     let name = names.relationship(crossing.relationship);
     // The direction that is allowed.
     let (start, end) = (names.dataset(crossing.to), names.dataset(crossing.from));
@@ -257,10 +260,22 @@ fn wrong_crossing(crossing: &Crossing, names: &Names<'_>) -> String {
         } => "but `cardinality: OneToOne` would allow this crossing, since both ends have a \
               declared key"
             .to_owned(),
-        CrossingKind::OneByKey { .. } => format!(
-            "and its columns in {end} include no declared key, so `OneToOne` is right only if \
-             each row of {start} matches at most one row of {end}"
-        ),
+        // The model may well have the relationship the wrong way around.
+        CrossingKind::OneByKey { .. } => {
+            let relationship = model.relationship(crossing.relationship);
+            let from = relationship.map(|it| &it.from().value);
+            let starts_at_from = from == model.dataset(crossing.to).map(|it| &it.name().value);
+            let reversed = if starts_at_from {
+                "OneToMany"
+            } else {
+                "ManyToOne"
+            };
+            format!(
+                "but its columns in {end} include no declared key, so if a row of {start} can \
+                 match several of {end}, the cardinality is `{reversed}`, and only otherwise \
+                 `OneToOne`"
+            )
+        }
         CrossingKind::Step | CrossingKind::MayMatchSeveral => {
             "and the other way a row can match several".to_owned()
         }
