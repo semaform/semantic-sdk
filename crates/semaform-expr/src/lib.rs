@@ -31,7 +31,9 @@
 //! | Model's metric | `dataset.field` | A declared field |
 //! | Model's metric | `AGG(dataset.metric)` | A dataset's metric |
 //!
-//! Everything else is an error. Names compare as in SQL: `id` and `ID` are the same, and
+//! Every other reference is an error. If the dataset has a field named `source`, its
+//! metrics cannot use the two forms with `source.`. The unit in `DATEADD(day, …)` and
+//! `DATEDIFF(day, …)` is not a reference. Names compare as in SQL: `id` and `ID` are the same, and
 //! `"id"` is different from both. A declared name such as `Order Count` has to be written
 //! `"Order Count"`.
 //!

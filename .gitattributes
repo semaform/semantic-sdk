@@ -3,3 +3,4 @@ crates/semaform-model/tests/cases/** -text
 crates/semaform-model/tests/fixtures/** -text
 crates/semaform-expr/tests/fixtures/** -text
 crates/semaform-expr/tests/reference.tsv -text
+crates/semaform-expr/tests/names/** -text

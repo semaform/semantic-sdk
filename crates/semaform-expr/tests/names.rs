@@ -27,8 +27,7 @@ fn documents() -> Vec<PathBuf> {
 }
 
 fn examples() -> PathBuf {
-    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../semaform-model");
-    models.join("tests/fixtures/ossie-f04ba81/examples")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ossie-f04ba81/examples")
 }
 
 /// The `#!` lines, without the mark.
