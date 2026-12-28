@@ -1,229 +1,13 @@
 //! Helpers shared by the tests.
 #![allow(dead_code)] // Each test file uses some of them.
 
+use std::time::Duration;
+
 use semaform_expr::*;
-
-/// Text with expressions in it that are still to be written.
-///
-/// Printing works through a list, so that it needs little stack for a deep tree.
-#[derive(Default)]
-struct Pieces<'a>(Vec<Piece<'a>>);
-
-enum Piece<'a> {
-    Text(String),
-    Expr(&'a Expr),
-}
-
-impl<'a> Pieces<'a> {
-    fn text(&mut self, text: impl Into<String>) {
-        self.0.push(Piece::Text(text.into()));
-    }
-
-    /// Writes each item after a space.
-    fn exprs(&mut self, items: impl IntoIterator<Item = &'a Expr>) {
-        for item in items {
-            self.text(" ");
-            self.0.push(Piece::Expr(item));
-        }
-    }
-
-    fn list(&mut self, name: &str, items: impl IntoIterator<Item = &'a Expr>) {
-        self.text(format!("({name}"));
-        self.exprs(items);
-        self.text(")");
-    }
-}
 
 /// The tree without ranges. `reference.tsv` uses the same form.
 pub fn show(expr: &Expr) -> String {
-    let mut text = String::new();
-    let mut left = vec![Piece::Expr(expr)];
-    while let Some(piece) = left.pop() {
-        match piece {
-            Piece::Text(piece) => text += &piece,
-            Piece::Expr(expr) => {
-                let mut pieces = Pieces::default();
-                show_expr(expr, &mut pieces);
-                left.extend(pieces.0.into_iter().rev());
-            }
-        }
-    }
-    text
-}
-
-fn show_expr<'a>(expr: &'a Expr, out: &mut Pieces<'a>) {
-    match expr.kind() {
-        ExprKind::Name(name) => {
-            let parts: Vec<_> = name.parts.iter().map(show_ident).collect();
-            out.text(parts.join("."));
-        }
-        ExprKind::Literal(literal) => out.text(match literal {
-            Literal::Number(text) => text.clone(),
-            Literal::String(value) => quote(value, '\''),
-            Literal::Boolean(true) => "TRUE".to_owned(),
-            Literal::Boolean(false) => "FALSE".to_owned(),
-            Literal::Null => "NULL".to_owned(),
-        }),
-        ExprKind::TypedLiteral(typed) => {
-            let name = match typed.literal_type {
-                LiteralType::Date => "date",
-                LiteralType::Time => "time",
-                LiteralType::Timestamp => "timestamp",
-                LiteralType::TimestampNtz => "timestamp_ntz",
-            };
-            out.text(format!("({name} {})", quote(&typed.value, '\'')));
-        }
-        ExprKind::CurrentDatetime(kind) => out.text(match kind {
-            DatetimeKind::Date => "(current_date)",
-            DatetimeKind::Time => "(current_time)",
-            DatetimeKind::Timestamp => "(current_timestamp)",
-        }),
-        ExprKind::Sign(sign) => {
-            let name = if sign.negative { "minus" } else { "plus" };
-            out.list(name, [&sign.operand]);
-        }
-        ExprKind::Chain(chain) => {
-            out.text("(chain");
-            out.exprs([&chain.first]);
-            for step in &chain.rest {
-                out.text(" ");
-                out.list(arithmetic(step.op), [&step.operand]);
-            }
-            out.text(")");
-        }
-        ExprKind::Not(not) => out.list("not", [&not.operand]),
-        ExprKind::Logic(logic) => match logic.op {
-            LogicOp::And => out.list("and", &logic.operands),
-            LogicOp::Or => out.list("or", &logic.operands),
-        },
-        ExprKind::Comparison(it) => out.list(comparison(it.op), [&it.left, &it.right]),
-        ExprKind::Between(it) => {
-            out.list(
-                &not(it.negated, "between"),
-                [&it.operand, &it.low, &it.high],
-            );
-        }
-        ExprKind::InList(it) => {
-            let items = std::iter::once(&it.operand).chain(&it.items);
-            out.list(&not(it.negated, "in"), items);
-        }
-        ExprKind::Like(it) => {
-            let name = if it.ignores_case { "ilike" } else { "like" };
-            out.list(&not(it.negated, name), [&it.operand, &it.pattern]);
-        }
-        ExprKind::IsNull(it) => out.list(&not(it.negated, "null"), [&it.operand]),
-        ExprKind::IsDistinctFrom(it) => {
-            out.list(&not(it.negated, "distinct"), [&it.left, &it.right]);
-        }
-        ExprKind::Case(case) => {
-            out.text("(case");
-            if let Some(operand) = &case.operand {
-                out.text(" ");
-                out.list("of", [operand]);
-            }
-            for branch in &case.branches {
-                out.text(" ");
-                out.list("when", [&branch.condition, &branch.result]);
-            }
-            if let Some(otherwise) = &case.otherwise {
-                out.text(" ");
-                out.list("else", [otherwise]);
-            }
-            out.text(")");
-        }
-        ExprKind::Cast(cast) => {
-            out.text(if cast.null_on_failure {
-                "(try_cast"
-            } else {
-                "(cast"
-            });
-            out.exprs([&cast.operand]);
-            out.text(format!(" (type {}", show_ident(&cast.target.name)));
-            for argument in &cast.target.arguments {
-                out.text(format!(" {}", argument.text));
-            }
-            out.text("))");
-        }
-        ExprKind::Extract(it) => {
-            out.list(&format!("extract {}", show_ident(&it.field)), [&it.operand]);
-        }
-        ExprKind::Position(it) => out.list("position", [&it.needle, &it.haystack]),
-        ExprKind::Call(call) => show_call(call, out),
-        other => panic!("no form for {other:?}"),
-    }
-}
-
-fn show_call<'a>(call: &'a Call, out: &mut Pieces<'a>) {
-    out.text(format!("(call {}", show_ident(&call.name)));
-    match &call.arguments {
-        Arguments::Star(_) => out.text(" *"),
-        Arguments::Ordinary(items) => out.exprs(items),
-        Arguments::Distinct { items, .. } => {
-            out.text(" DISTINCT");
-            out.exprs(items);
-        }
-    }
-    if let Some(order) = &call.within_group {
-        out.text(" (within_group");
-        show_sort(order, out);
-        out.text(")");
-    }
-    if let Some(filter) = &call.filter {
-        out.text(" ");
-        out.list("filter", [&filter.predicate]);
-    }
-    if let Some(window) = &call.over {
-        out.text(" (over");
-        if let Some(partition) = &window.partition_by {
-            out.text(" ");
-            out.list("partition_by", &partition.items);
-        }
-        if let Some(order) = &window.order_by {
-            out.text(" (order_by");
-            show_sort(order, out);
-            out.text(")");
-        }
-        if let Some(frame) = &window.frame {
-            out.text(match frame.unit {
-                FrameUnit::Rows => " (rows",
-                FrameUnit::Range => " (range",
-            });
-            for bound in std::iter::once(&frame.start).chain(&frame.end) {
-                out.text(" ");
-                show_bound(bound, out);
-            }
-            out.text(")");
-        }
-        out.text(")");
-    }
-    out.text(")");
-}
-
-fn show_sort<'a>(order: &'a OrderBy, out: &mut Pieces<'a>) {
-    for item in &order.items {
-        out.text(" (sort");
-        out.exprs([&item.expr]);
-        out.text(match item.direction {
-            None => "",
-            Some(Direction::Ascending) => " asc",
-            Some(Direction::Descending) => " desc",
-        });
-        out.text(match item.nulls {
-            None => ")",
-            Some(NullPlacement::First) => " nulls_first)",
-            Some(NullPlacement::Last) => " nulls_last)",
-        });
-    }
-}
-
-fn show_bound<'a>(bound: &'a FrameBound, out: &mut Pieces<'a>) {
-    match &bound.kind {
-        FrameBoundKind::UnboundedPreceding => out.text("(unbounded_preceding)"),
-        FrameBoundKind::UnboundedFollowing => out.text("(unbounded_following)"),
-        FrameBoundKind::CurrentRow => out.text("(current_row)"),
-        FrameBoundKind::Preceding(offset) => out.list("preceding", [offset]),
-        FrameBoundKind::Following(offset) => out.list("following", [offset]),
-    }
+    format!("{expr:?}")
 }
 
 fn show_ident(ident: &Ident) -> String {
@@ -237,10 +21,6 @@ fn show_ident(ident: &Ident) -> String {
 fn quote(value: &str, mark: char) -> String {
     let doubled = value.replace(mark, &format!("{mark}{mark}"));
     format!("{mark}{doubled}{mark}")
-}
-
-fn not(negated: bool, name: &str) -> String {
-    format!("{}{name}", if negated { "not_" } else { "" })
 }
 
 pub fn arithmetic(op: ArithmeticOp) -> &'static str {
@@ -275,13 +55,326 @@ pub fn on_a_small_stack(work: impl FnOnce() + Send + 'static) {
         .expect("no panic");
 }
 
-/// Parses, walks, clones, debug-prints and drops the tree of `text`.
+/// Parses, debug-prints, clones and drops the tree of `text`.
 pub fn live_through(text: &str) {
     let expr = parse_text(text).unwrap_or_else(|error| panic!("{error}"));
     let shown = show(&expr);
     let copy = expr.clone();
-    assert!(format!("{expr:?}").len() > shown.len());
-    assert!(format!("{expr:#?}").len() > shown.len());
+    assert_eq!(format!("{expr:#?}"), shown);
     drop(expr);
     assert_eq!(show(&copy), shown);
+}
+
+const AND: u8 = 2;
+const NOT: u8 = 3;
+const PREDICATE: u8 = 4;
+const VALUE: u8 = 5;
+const PRODUCT: u8 = 6;
+const SIGNED: u8 = 7;
+const PRIMARY: u8 = 8;
+
+enum Piece<'a> {
+    Text(String),
+    /// Goes in parentheses if it is looser than the level.
+    Expr(&'a Expr, u8),
+}
+
+/// Text with expressions in it that are still to be written, for [`sql`].
+#[derive(Default)]
+struct Pieces<'a>(Vec<Piece<'a>>);
+
+impl<'a> Pieces<'a> {
+    fn text(&mut self, text: impl Into<String>) {
+        self.0.push(Piece::Text(text.into()));
+    }
+
+    fn expr(&mut self, expr: &'a Expr, level: u8) {
+        self.0.push(Piece::Expr(expr, level));
+    }
+
+    /// Writes each item after a space.
+    fn exprs(&mut self, items: impl IntoIterator<Item = &'a Expr>) {
+        for item in items {
+            self.text(" ");
+            self.expr(item, 0);
+        }
+    }
+
+    /// Writes items with commas between them.
+    fn commas(&mut self, items: impl IntoIterator<Item = &'a Expr>, level: u8) {
+        for (at, item) in items.into_iter().enumerate() {
+            self.text(if at == 0 { "" } else { ", " });
+            self.expr(item, level);
+        }
+    }
+}
+
+/// SQL that gives the same tree, with parentheses only where they may matter.
+pub fn sql(expr: &Expr) -> String {
+    let mut text = String::new();
+    let mut left = vec![Piece::Expr(expr, 0)];
+    while let Some(piece) = left.pop() {
+        match piece {
+            Piece::Text(piece) => text += &piece,
+            Piece::Expr(expr, level) => {
+                let mut pieces = Pieces::default();
+                let looser = level_of(expr) < level;
+                pieces.text(if looser { "(" } else { "" });
+                sql_expr(expr, &mut pieces);
+                pieces.text(if looser { ")" } else { "" });
+                left.extend(pieces.0.into_iter().rev());
+            }
+        }
+    }
+    text
+}
+
+fn level_of(expr: &Expr) -> u8 {
+    match expr.kind() {
+        ExprKind::Logic(it) => match it.op {
+            LogicOp::Or => 1,
+            LogicOp::And => AND,
+        },
+        ExprKind::Not(_) => NOT,
+        ExprKind::Comparison(_)
+        | ExprKind::Between(_)
+        | ExprKind::InList(_)
+        | ExprKind::Like(_)
+        | ExprKind::IsNull(_)
+        | ExprKind::IsDistinctFrom(_) => PREDICATE,
+        ExprKind::Chain(it) => match it.rest[0].op {
+            ArithmeticOp::Add | ArithmeticOp::Subtract | ArithmeticOp::Concat => VALUE,
+            _ => PRODUCT,
+        },
+        ExprKind::Sign(_) => SIGNED,
+        _ => PRIMARY,
+    }
+}
+
+fn sql_expr<'a>(expr: &'a Expr, out: &mut Pieces<'a>) {
+    // An operand at the level of its own operator has to keep its parentheses.
+    let inner = level_of(expr) + 1;
+    let word = |negated, name: &str| format!(" {}{name} ", if negated { "NOT " } else { "" });
+    match expr.kind() {
+        ExprKind::Sign(it) => {
+            // The space keeps two signs from starting a comment.
+            out.text(if it.negative { "- " } else { "+ " });
+            out.expr(&it.operand, SIGNED);
+        }
+        ExprKind::Chain(it) => {
+            out.expr(&it.first, inner);
+            for step in &it.rest {
+                out.text(format!(" {} ", arithmetic(step.op)));
+                out.expr(&step.operand, inner);
+            }
+        }
+        ExprKind::Not(it) => {
+            out.text("NOT ");
+            out.expr(&it.operand, NOT);
+        }
+        ExprKind::Logic(it) => {
+            for (at, operand) in it.operands.iter().enumerate() {
+                out.text(match it.op {
+                    _ if at == 0 => "",
+                    LogicOp::And => " AND ",
+                    LogicOp::Or => " OR ",
+                });
+                out.expr(operand, inner);
+            }
+        }
+        ExprKind::Comparison(it) => {
+            out.expr(&it.left, VALUE);
+            out.text(format!(" {} ", comparison(it.op)));
+            out.expr(&it.right, VALUE);
+        }
+        ExprKind::Between(it) => {
+            out.expr(&it.operand, VALUE);
+            out.text(word(it.negated, "BETWEEN"));
+            out.expr(&it.low, VALUE);
+            out.text(" AND ");
+            out.expr(&it.high, VALUE);
+        }
+        ExprKind::InList(it) => {
+            out.expr(&it.operand, VALUE);
+            out.text(word(it.negated, "IN") + "(");
+            out.commas(&it.items, VALUE);
+            out.text(")");
+        }
+        ExprKind::Like(it) => {
+            out.expr(&it.operand, VALUE);
+            out.text(word(
+                it.negated,
+                if it.ignores_case { "ILIKE" } else { "LIKE" },
+            ));
+            out.expr(&it.pattern, VALUE);
+        }
+        ExprKind::IsNull(it) => {
+            out.expr(&it.operand, VALUE);
+            out.text(format!(" IS{}NULL", word(it.negated, "")));
+        }
+        ExprKind::IsDistinctFrom(it) => {
+            out.expr(&it.left, VALUE);
+            out.text(format!(" IS{}DISTINCT FROM ", word(it.negated, "")));
+            out.expr(&it.right, VALUE);
+        }
+        ExprKind::TypedLiteral(it) => {
+            let name = match it.literal_type {
+                LiteralType::Date => "DATE",
+                LiteralType::Time => "TIME",
+                LiteralType::Timestamp => "TIMESTAMP",
+                LiteralType::TimestampNtz => "TIMESTAMP_NTZ",
+            };
+            out.text(format!("{name} {}", quote(&it.value, '\'')));
+        }
+        ExprKind::CurrentDatetime(kind) => out.text(match kind {
+            DatetimeKind::Date => "CURRENT_DATE",
+            DatetimeKind::Time => "CURRENT_TIME",
+            DatetimeKind::Timestamp => "CURRENT_TIMESTAMP",
+        }),
+        ExprKind::Case(it) => {
+            out.text("CASE");
+            out.exprs(&it.operand);
+            for branch in &it.branches {
+                out.text(" WHEN");
+                out.exprs([&branch.condition]);
+                out.text(" THEN");
+                out.exprs([&branch.result]);
+            }
+            if let Some(otherwise) = &it.otherwise {
+                out.text(" ELSE");
+                out.exprs([otherwise]);
+            }
+            out.text(" END");
+        }
+        ExprKind::Cast(it) => {
+            out.text(if it.null_on_failure {
+                "TRY_CAST("
+            } else {
+                "CAST("
+            });
+            out.expr(&it.operand, 0);
+            out.text(format!(" AS {}", show_ident(&it.target.name)));
+            let numbers: Vec<_> = it.target.arguments.iter().map(|it| &*it.text).collect();
+            if !numbers.is_empty() {
+                out.text(format!("({})", numbers.join(", ")));
+            }
+            out.text(")");
+        }
+        ExprKind::Extract(it) => {
+            out.text(format!("EXTRACT({} FROM", show_ident(&it.field)));
+            out.exprs([&it.operand]);
+            out.text(")");
+        }
+        ExprKind::Position(it) => {
+            // An `IN` in either operand could be taken for the one between them.
+            out.text("POSITION(");
+            out.expr(&it.needle, VALUE);
+            out.text(" IN ");
+            out.expr(&it.haystack, VALUE);
+            out.text(")");
+        }
+        ExprKind::Call(it) => sql_call(it, out),
+        // Names and simple literals look the same in both forms.
+        _ => out.text(show(expr)),
+    }
+}
+
+fn sql_call<'a>(call: &'a Call, out: &mut Pieces<'a>) {
+    out.text(show_ident(&call.name) + "(");
+    match &call.arguments {
+        Arguments::Star(_) => out.text("*"),
+        Arguments::Ordinary(items) => {
+            // `POSITION(x IN (a))` is no call, but `POSITION((x IN (a)))` is.
+            let is_position = !call.name.quoted && call.name.value.eq_ignore_ascii_case("position");
+            out.commas(items, if is_position { VALUE } else { 0 });
+        }
+        Arguments::Distinct { items, .. } => {
+            out.text("DISTINCT ");
+            out.commas(items, 0);
+        }
+    }
+    out.text(")");
+    if let Some(order) = &call.within_group {
+        out.text(" WITHIN GROUP (");
+        sql_order(order, out);
+        out.text(")");
+    }
+    if let Some(filter) = &call.filter {
+        out.text(" FILTER (WHERE");
+        out.exprs([&filter.predicate]);
+        out.text(")");
+    }
+    if let Some(window) = &call.over {
+        out.text(" OVER (");
+        if let Some(partition) = &window.partition_by {
+            out.text("PARTITION BY ");
+            out.commas(&partition.items, 0);
+        }
+        if let Some(order) = &window.order_by {
+            out.text(" ");
+            sql_order(order, out);
+        }
+        if let Some(frame) = &window.frame {
+            out.text(match frame.unit {
+                FrameUnit::Rows => " ROWS ",
+                FrameUnit::Range => " RANGE ",
+            });
+            if let Some(end) = &frame.end {
+                out.text("BETWEEN ");
+                sql_bound(&frame.start, out);
+                out.text(" AND ");
+                sql_bound(end, out);
+            } else {
+                sql_bound(&frame.start, out);
+            }
+        }
+        out.text(")");
+    }
+}
+
+fn sql_order<'a>(order: &'a OrderBy, out: &mut Pieces<'a>) {
+    for (at, item) in order.items.iter().enumerate() {
+        out.text(if at == 0 { "ORDER BY " } else { ", " });
+        out.expr(&item.expr, 0);
+        out.text(match item.direction {
+            None => "",
+            Some(Direction::Ascending) => " ASC",
+            Some(Direction::Descending) => " DESC",
+        });
+        out.text(match item.nulls {
+            None => "",
+            Some(NullPlacement::First) => " NULLS FIRST",
+            Some(NullPlacement::Last) => " NULLS LAST",
+        });
+    }
+}
+
+fn sql_bound<'a>(bound: &'a FrameBound, out: &mut Pieces<'a>) {
+    let (offset, word) = match &bound.kind {
+        FrameBoundKind::UnboundedPreceding => return out.text("UNBOUNDED PRECEDING"),
+        FrameBoundKind::UnboundedFollowing => return out.text("UNBOUNDED FOLLOWING"),
+        FrameBoundKind::CurrentRow => return out.text("CURRENT ROW"),
+        FrameBoundKind::Preceding(offset) => (offset, " PRECEDING"),
+        FrameBoundKind::Following(offset) => (offset, " FOLLOWING"),
+    };
+    // A column called `unbounded` is only one in parentheses.
+    let is_name = matches!(offset.kind(), ExprKind::Name(_));
+    out.expr(offset, if is_name { PRIMARY + 1 } else { 0 });
+    out.text(word);
+}
+
+/// Checks that `time`, given an input size, grows about as fast as the size: under 24
+/// times as long for 8 times the input. Quadratic work takes 64 times as long. Another
+/// process can slow down one measurement, so only repeated failures count.
+#[track_caller]
+pub fn assert_near_linear(largest: usize, time: impl Fn(usize) -> Duration) {
+    let mut measured = Vec::new();
+    for _ in 0..3 {
+        let (small, large) = (time(largest / 8), time(largest));
+        if large <= small * 24 {
+            return;
+        }
+        measured.push((small, large));
+    }
+    panic!("8 times the input took over 24 times as long: {measured:?}");
 }

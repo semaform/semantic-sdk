@@ -1,3 +1,4 @@
 # These files are compared byte for byte.
 crates/semaform-model/tests/cases/** -text
 crates/semaform-model/tests/fixtures/** -text
+crates/semaform-expr/tests/fixtures/** -text

@@ -3,13 +3,12 @@
 //! Ranges are bytes of the expression text. The range of a parenthesized expression
 //! leaves out its parentheses.
 
-use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
 /// A part of an expression. Clones share the tree below it.
 ///
-/// `{:#?}` prints it on one line too, because indenting a deep tree takes far too long.
+/// `Debug` prints a short form on one line, such as `(chain a (- b))` for `a - b`.
 #[derive(Clone)]
 pub struct Expr {
     // The pointer also gives the recursive types a size.
@@ -37,13 +36,6 @@ impl Expr {
     }
 }
 
-impl fmt::Debug for Expr {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Range { start, end } = self.range;
-        write!(f, "{:?} at {start}..{end}", self.kind.payload())
-    }
-}
-
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum ExprKind {
@@ -67,33 +59,6 @@ pub enum ExprKind {
     Extract(Extract),
     Position(Position),
     Call(Box<Call>),
-}
-
-impl ExprKind {
-    /// What the variant holds. Printing this and not the variant saves stack.
-    fn payload(&self) -> &dyn fmt::Debug {
-        match self {
-            Self::Name(it) => it,
-            Self::Literal(it) => it,
-            Self::TypedLiteral(it) => it,
-            Self::CurrentDatetime(it) => it,
-            Self::Sign(it) => it,
-            Self::Chain(it) => it,
-            Self::Not(it) => it,
-            Self::Logic(it) => it,
-            Self::Comparison(it) => it,
-            Self::Between(it) => it,
-            Self::InList(it) => it,
-            Self::Like(it) => it,
-            Self::IsNull(it) => it,
-            Self::IsDistinctFrom(it) => it,
-            Self::Case(it) => it,
-            Self::Cast(it) => it,
-            Self::Extract(it) => it,
-            Self::Position(it) => it,
-            Self::Call(it) => it,
-        }
-    }
 }
 
 /// One part of a name.

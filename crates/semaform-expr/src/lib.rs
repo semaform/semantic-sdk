@@ -1,5 +1,6 @@
 //! Parses portable Apache Ossie expressions.
 
+mod debug;
 mod error;
 mod parser;
 mod token;

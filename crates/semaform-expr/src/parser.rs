@@ -1,10 +1,16 @@
 //! Builds the tree.
 //!
 //! Everything that need not recurse loops, and only a nested part of the text makes a
-//! method recurse. [`Parser::enter`] limits that, and so the stack.
+//! method recurse. [`Parser::enter`] limits that, and so the stack. The methods on that
+//! path leave rarer cases to others, because in a debug build a method takes the stack
+//! for all of its cases at once.
 
+mod call;
+
+use std::collections::HashMap;
 use std::ops::Range;
 
+use self::call::{Note, Remembered};
 use crate::error::{Code, ParseError};
 use crate::token::{Keyword, Symbol, Token, TokenKind, lex};
 use crate::tree::{
@@ -26,12 +32,19 @@ enum Failure {
 
 type Parsed<T> = Result<T, Failure>;
 
+/// Where to note each `IN` of an expression that may be the one of a `POSITION`.
+type Notes<'a> = Option<&'a mut Vec<Note>>;
+
 pub(crate) fn parse(text: &str) -> Result<Expr, ParseError> {
+    let tokens = lex(text)?;
     let mut parser = Parser {
         text,
-        tokens: lex(text)?,
+        stop: tokens.len(),
+        tokens,
         at: 0,
         depth: 0,
+        deepest: 0,
+        positions: HashMap::new(),
     };
     let parsed = parser.expression().and_then(|expr| match parser.peek() {
         TokenKind::End => Ok(expr),
@@ -55,7 +68,14 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     /// The next token.
     at: usize,
+    /// The first token that must look like the end.
+    stop: usize,
+    /// How many levels the next token is nested.
     depth: usize,
+    /// The most levels since the current `POSITION` started.
+    deepest: usize,
+    /// Every `POSITION` read so far, by its first token.
+    positions: HashMap<usize, Remembered>,
 }
 
 impl Parser<'_> {
@@ -65,9 +85,11 @@ impl Parser<'_> {
 
     /// The kind of the token `count` after the next one.
     fn peek_after(&self, count: usize) -> TokenKind {
-        self.tokens
-            .get(self.at + count)
-            .map_or(TokenKind::End, |token| token.kind)
+        let at = self.at + count;
+        match self.tokens.get(at) {
+            Some(token) if at < self.stop => token.kind,
+            _ => TokenKind::End,
+        }
     }
 
     fn range_at(&self, at: usize) -> Range<usize> {
@@ -128,27 +150,39 @@ impl Parser<'_> {
 
     /// Goes one level deeper. `opener` is the token that adds the level.
     fn enter(&mut self, opener: usize) -> Parsed<()> {
-        if self.depth == MAX_NESTING {
-            return Err(Failure::TooDeep(opener));
-        }
+        self.reach(self.depth + 1, opener)?;
         self.depth += 1;
         Ok(())
     }
 
-    /// Leaves `levels` levels. Not needed after a failure, which ends the parse.
+    /// Checks that `depth` levels are allowed.
+    fn reach(&mut self, depth: usize, opener: usize) -> Parsed<()> {
+        if depth > MAX_NESTING {
+            return Err(Failure::TooDeep(opener));
+        }
+        self.deepest = self.deepest.max(depth);
+        Ok(())
+    }
+
+    /// Leaves `levels` levels. Not needed after a failure, because whoever goes on after
+    /// one restores the depth.
     fn leave(&mut self, levels: usize) {
         self.depth -= levels;
     }
 
     /// The grammar's `expr`: predicates with `NOT`, then `AND`, then `OR`.
     fn expression(&mut self) -> Parsed<Expr> {
+        self.expression_noting(None)
+    }
+
+    fn expression_noting(&mut self, mut notes: Notes<'_>) -> Parsed<Expr> {
         let start = self.at;
         let mut any = Vec::new();
         loop {
             let group_start = self.at;
             let mut all = Vec::new();
             let last = loop {
-                let operand = self.negation()?;
+                let operand = self.negation(notes.as_deref_mut())?;
                 if self.peek() != TokenKind::Word(Some(Keyword::And)) {
                     break operand;
                 }
@@ -162,13 +196,21 @@ impl Parser<'_> {
         }
     }
 
-    fn negation(&mut self) -> Parsed<Expr> {
+    fn negation(&mut self, notes: Notes<'_>) -> Parsed<Expr> {
+        if self.peek() == TokenKind::Word(Some(Keyword::Not)) {
+            self.negated(notes)
+        } else {
+            self.predicate(notes)
+        }
+    }
+
+    fn negated(&mut self, notes: Notes<'_>) -> Parsed<Expr> {
         let start = self.at;
         while self.eat_word(Keyword::Not) {
             self.enter(self.at - 1)?;
         }
         let levels = self.at - start;
-        let mut expr = self.predicate()?;
+        let mut expr = self.predicate(notes)?;
         for at in (start..start + levels).rev() {
             let not = Not {
                 op_range: self.range_at(at),
@@ -181,7 +223,7 @@ impl Parser<'_> {
     }
 
     /// A value, or one comparison or test of values. These do not chain.
-    fn predicate(&mut self) -> Parsed<Expr> {
+    fn predicate(&mut self, notes: Notes<'_>) -> Parsed<Expr> {
         let start = self.at;
         let left = self.value()?;
         match self.peek() {
@@ -190,8 +232,12 @@ impl Parser<'_> {
                 None => Ok(left),
             },
             TokenKind::Word(Some(Keyword::Is)) => self.is_test(start, left),
+            TokenKind::Word(Some(Keyword::In)) => match notes {
+                Some(notes) => self.noted_in_list(start, left, notes),
+                None => self.in_list(start, left, false, self.at),
+            },
             TokenKind::Word(Some(
-                Keyword::Not | Keyword::Between | Keyword::In | Keyword::Like | Keyword::Ilike,
+                Keyword::Not | Keyword::Between | Keyword::Like | Keyword::Ilike,
             )) => self.negatable_test(start, left),
             _ => Ok(left),
         }
@@ -308,6 +354,22 @@ impl Parser<'_> {
         Ok(self.close(start, ExprKind::InList(list)))
     }
 
+    /// An `IN` that may be the one of a `POSITION`.
+    fn noted_in_list(
+        &mut self,
+        start: usize,
+        operand: Expr,
+        notes: &mut Vec<Note>,
+    ) -> Parsed<Expr> {
+        let at = self.at;
+        notes.push(Note { at, several: false });
+        let list = self.in_list(start, operand, false, at)?;
+        if let (ExprKind::InList(list), Some(note)) = (list.kind(), notes.last_mut()) {
+            note.several = list.items.len() > 1;
+        }
+        Ok(list)
+    }
+
     /// The expression from token `start` to the last token passed.
     fn close(&self, start: usize, kind: ExprKind) -> Expr {
         Expr::new(kind, self.range_from(start))
@@ -345,6 +407,13 @@ impl Parser<'_> {
     }
 
     fn signed(&mut self) -> Parsed<Expr> {
+        match self.peek() {
+            TokenKind::Symbol(Symbol::Plus | Symbol::Minus) => self.signs(),
+            _ => self.primary(),
+        }
+    }
+
+    fn signs(&mut self) -> Parsed<Expr> {
         let start = self.at;
         while matches!(self.peek(), TokenKind::Symbol(Symbol::Plus | Symbol::Minus)) {
             self.enter(self.at)?;
@@ -366,9 +435,26 @@ impl Parser<'_> {
     }
 
     fn primary(&mut self) -> Parsed<Expr> {
-        if self.peek() != TokenKind::Symbol(Symbol::Open) {
-            return self.atom();
+        let is_open = |kind| kind == TokenKind::Symbol(Symbol::Open);
+        match self.peek() {
+            TokenKind::Symbol(Symbol::Open) => self.group(),
+            TokenKind::Word(Some(Keyword::Case)) => self.case(),
+            TokenKind::Word(Some(Keyword::Cast | Keyword::TryCast)) => self.cast(),
+            TokenKind::Word(Some(Keyword::Extract)) => self.extract(),
+            TokenKind::Word(Some(Keyword::Position)) if is_open(self.peek_after(1)) => {
+                self.position()
+            }
+            TokenKind::Word(keyword)
+                if keyword.is_none_or(Keyword::is_name) && is_open(self.peek_after(1)) =>
+            {
+                self.call()
+            }
+            TokenKind::QuotedName if is_open(self.peek_after(1)) => self.call(),
+            _ => self.atom(),
         }
+    }
+
+    fn group(&mut self) -> Parsed<Expr> {
         self.enter(self.at)?;
         self.advance();
         let inner = self.expression()?;
