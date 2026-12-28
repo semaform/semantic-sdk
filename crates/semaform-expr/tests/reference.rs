@@ -11,7 +11,7 @@ use semaform_model::SPEC_COMMIT;
 
 const RECORDED: &str = include_str!("reference.tsv");
 
-/// Texts that we accept and the reference parser does not, and why.
+/// What makes us accept a text that the reference parser does not, and why.
 const DEVIATIONS: &[(&str, &str)] = &[(
     "\u{88f}",
     "a letter from a newer Unicode version than the reference parser's",
@@ -44,7 +44,7 @@ fn the_recording_is_for_the_pinned_specification() {
 #[test]
 fn verdicts_and_trees_match_the_reference_parser() {
     let mut differences = Vec::new();
-    let mut deviations = Vec::new();
+    let mut unused: Vec<_> = DEVIATIONS.iter().map(|(part, _)| *part).collect();
     let (mut accepted, mut rejected) = (0, 0);
     for line in RECORDED.lines().filter(|line| !line.starts_with('#')) {
         let fields: Vec<_> = line.split('\t').map(unescape).collect();
@@ -65,8 +65,9 @@ fn verdicts_and_trees_match_the_reference_parser() {
         if ours == expected {
             continue;
         }
-        if DEVIATIONS.iter().any(|(known, _)| known == text) && expected.is_none() {
-            deviations.push(text.clone());
+        let known = DEVIATIONS.iter().find(|(part, _)| text.contains(part));
+        if let (Some((part, _)), None) = (known, &expected) {
+            unused.retain(|other| other != part);
         } else {
             differences.push(format!(
                 "{text}\n  ours      {ours:?}\n  reference {expected:?}"
@@ -74,10 +75,9 @@ fn verdicts_and_trees_match_the_reference_parser() {
         }
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
-    let known: Vec<_> = DEVIATIONS.iter().map(|(text, _)| *text).collect();
-    assert_eq!(deviations, known, "a listed deviation is gone");
+    assert!(unused.is_empty(), "no longer needed: {unused:?}");
     assert!(
-        accepted > 2000 && rejected > 9000,
+        accepted > 1500 && rejected > 12_000,
         "{accepted} and {rejected}"
     );
 }

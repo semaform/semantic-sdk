@@ -1,4 +1,56 @@
-//! Parses portable Apache Ossie expressions.
+//! Parses portable [Apache Ossie](https://github.com/apache/ossie) expressions.
+//!
+//! An Ossie field or metric is defined by an expression in a small SQL language that is
+//! the same for every warehouse. [`parse`] turns the expression of a loaded model into a
+//! tree, and [`parse_text`] does it for any text. An error says where it is.
+//!
+//! ```
+//! use semaform_expr::{Code, ExprKind, parse_text};
+//!
+//! let expr = parse_text("SUM(price) - SUM(cost)")?;
+//! assert!(matches!(expr.kind(), ExprKind::Chain(_)));
+//! assert_eq!(format!("{expr:?}"), "(chain (call SUM price) (- (call SUM cost)))");
+//!
+//! let error = parse_text("a = b = c").unwrap_err();
+//! assert_eq!(error.code, Code::NeedsParentheses);
+//! assert_eq!(error.range, 6..7);
+//! # Ok::<(), semaform_expr::ParseError>(())
+//! ```
+//!
+//! # What a tree does not promise
+//!
+//! Only the syntax is checked. A tree can name fields, functions and types that do not
+//! exist, give a function the wrong arguments, or compare a date with a number.
+//!
+//! The tree keeps the order of evaluation that the author wrote: `a + (b + c)` and
+//! `a + b + c` differ. Nothing is reordered or simplified.
+//!
+//! Most keywords are also names, as in the reference grammar. `date`, `rows` and even
+//! `SELECT` alone are valid column names.
+//!
+//! Names may use letters from newer Unicode versions than the reference parser knows.
+//!
+//! # Limits
+//!
+//! Text may have 1 MiB, 100,000 words and symbols, and 128 levels of nesting. Each
+//! parenthesis, sign, `NOT`, `CASE` and call adds a level. Chains such as `a + b + c`
+//! add none. Going over a limit is an error, and never a stack overflow on a thread with
+//! 1 MiB of stack. `POSITION(x IN y)` can be read in several ways, and reaching the limit
+//! in one of them is an error even if another would fit.
+//!
+//! # Error codes
+//!
+//! Codes are stable. Messages and hints may change.
+//!
+//! | Code | Meaning |
+//! |---|---|
+//! | EXP001 | An unexpected word or symbol, or the text ends too early |
+//! | EXP002 | A string, quoted name or comment is not closed |
+//! | EXP003 | A character the language does not use |
+//! | EXP004 | SQL that the portable language leaves out |
+//! | EXP005 | Parentheses are needed |
+//! | EXP006 | The expression is over a limit |
+//! | EXP007 | There is no expression, only spaces or comments |
 
 mod debug;
 mod error;

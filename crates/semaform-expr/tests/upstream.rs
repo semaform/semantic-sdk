@@ -71,6 +71,14 @@ fn example_models_parse() {
 }
 
 #[test]
+fn example_models_are_in_the_reference_recording() {
+    let recorded = include_str!("reference.tsv");
+    for text in examples() {
+        assert!(recorded.contains(&format!("OK\t{text}\t")), "{text}");
+    }
+}
+
+#[test]
 fn upstream_expressions_can_be_printed_and_read_back() {
     for text in expressions("valid.txt").iter().chain(&examples()) {
         let expr = parse_text(text).unwrap_or_else(|error| panic!("{text}: {error}"));

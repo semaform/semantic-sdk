@@ -99,3 +99,17 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_is_in_the_crate_documentation() {
+        let docs = include_str!("lib.rs");
+        assert_eq!(docs.matches("\n//! | EXP").count(), Code::ALL.len());
+        for code in Code::ALL {
+            assert!(docs.contains(&format!("\n//! | {code} | ")), "{code}");
+        }
+    }
+}

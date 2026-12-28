@@ -45,6 +45,83 @@ pub fn comparison(op: ComparisonOp) -> &'static str {
     }
 }
 
+/// The expressions directly in this one, in the order written.
+pub fn children(expr: &Expr) -> Vec<&Expr> {
+    let mut found = Vec::new();
+    match expr.kind() {
+        ExprKind::Name(_)
+        | ExprKind::Literal(_)
+        | ExprKind::TypedLiteral(_)
+        | ExprKind::CurrentDatetime(_) => {}
+        ExprKind::Sign(it) => found.push(&it.operand),
+        ExprKind::Chain(it) => {
+            found.push(&it.first);
+            found.extend(it.rest.iter().map(|step| &step.operand));
+        }
+        ExprKind::Not(it) => found.push(&it.operand),
+        ExprKind::Logic(it) => found.extend(&it.operands),
+        ExprKind::Comparison(it) => found.extend([&it.left, &it.right]),
+        ExprKind::Between(it) => found.extend([&it.operand, &it.low, &it.high]),
+        ExprKind::InList(it) => {
+            found.push(&it.operand);
+            found.extend(&it.items);
+        }
+        ExprKind::Like(it) => found.extend([&it.operand, &it.pattern]),
+        ExprKind::IsNull(it) => found.push(&it.operand),
+        ExprKind::IsDistinctFrom(it) => found.extend([&it.left, &it.right]),
+        ExprKind::Case(it) => {
+            found.extend(&it.operand);
+            found.extend(
+                it.branches
+                    .iter()
+                    .flat_map(|it| [&it.condition, &it.result]),
+            );
+            found.extend(&it.otherwise);
+        }
+        ExprKind::Cast(it) => found.push(&it.operand),
+        ExprKind::Extract(it) => found.push(&it.operand),
+        ExprKind::Position(it) => found.extend([&it.needle, &it.haystack]),
+        ExprKind::Call(it) => {
+            match &it.arguments {
+                Arguments::Star(_) => {}
+                Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => {
+                    found.extend(items);
+                }
+            }
+            found.extend(
+                it.within_group
+                    .iter()
+                    .flat_map(|it| &it.items)
+                    .map(|it| &it.expr),
+            );
+            found.extend(it.filter.iter().map(|it| &it.predicate));
+            if let Some(window) = &it.over {
+                found.extend(window.partition_by.iter().flat_map(|it| &it.items));
+                found.extend(
+                    window
+                        .order_by
+                        .iter()
+                        .flat_map(|it| &it.items)
+                        .map(|it| &it.expr),
+                );
+                for bound in window
+                    .frame
+                    .iter()
+                    .flat_map(|it| [Some(&it.start), it.end.as_ref()])
+                {
+                    if let Some(FrameBoundKind::Preceding(it) | FrameBoundKind::Following(it)) =
+                        bound.map(|bound| &bound.kind)
+                    {
+                        found.push(it);
+                    }
+                }
+            }
+        }
+        other => panic!("no children for {other:?}"),
+    }
+    found
+}
+
 /// Runs `work` with 1 MiB of stack.
 pub fn on_a_small_stack(work: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()

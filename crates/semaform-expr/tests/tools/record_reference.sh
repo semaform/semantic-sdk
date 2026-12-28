@@ -43,5 +43,6 @@ echo "# ossie: $commit"
 echo "# grammar sha256: $(shasum -a 256 < "$work/OssieExpression.g4" | cut -d ' ' -f 1)"
 echo "# antlr: $antlr, sha256 $antlr_sha256"
 echo "# java: $(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.version = //p')"
-echo "# mutations: version 1, seed 7"
-reference "$fixtures/valid.txt" "$fixtures/invalid.txt" "$here/edge_cases.txt"
+echo "# mutations: version 2, seed 7"
+reference "$fixtures/valid.txt" "$fixtures/invalid.txt" \
+    "$here/examples.txt" "$here/edge_cases.txt"

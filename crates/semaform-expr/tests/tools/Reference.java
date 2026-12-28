@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -61,13 +62,19 @@ public class Reference {
     var random = new Random(SEED);
     var originals = List.copyOf(all);
     var words = words();
+    // By their tokens, so that none differs from another only in its spaces.
+    Set<List<String>> known = new LinkedHashSet<>();
+    originals.forEach(text -> known.add(tokens(text)));
     for (String text : originals) {
       if (text.length() > LONGEST) {
         continue;
       }
-      int before = all.size();
-      for (int i = 0; i < ATTEMPTS && all.size() < before + MUTATIONS; i++) {
-        all.add(mutate(text, words, random));
+      int left = MUTATIONS;
+      for (int i = 0; i < ATTEMPTS && left > 0; i++) {
+        String mutation = mutate(text, words, random);
+        if (known.add(tokens(mutation)) && all.add(mutation)) {
+          left--;
+        }
       }
     }
     int before = all.size();
@@ -93,12 +100,29 @@ public class Reference {
     return words;
   }
 
+  /** The tokens without spaces and comments, and the characters that are no token. */
+  static List<String> tokens(String text) {
+    var tokens = new ArrayList<String>();
+    int end = 0;
+    for (Token token : lexer(text).getAllTokens()) {
+      int start = text.offsetByCodePoints(0, token.getStartIndex());
+      if (start > end) {
+        tokens.add(text.substring(end, start));
+      }
+      end = text.offsetByCodePoints(0, token.getStopIndex() + 1);
+      if (token.getChannel() == Token.DEFAULT_CHANNEL) {
+        tokens.add(token.getText());
+      }
+    }
+    if (end < text.length()) {
+      tokens.add(text.substring(end));
+    }
+    return tokens;
+  }
+
   /** The text with one token deleted, repeated, swapped, replaced or inserted. */
   static String mutate(String text, List<String> words, Random random) {
-    var tokens = new ArrayList<String>();
-    for (Token token : lexer(text).getAllTokens()) {
-      tokens.add(token.getText());
-    }
+    var tokens = tokens(text);
     if (tokens.isEmpty()) {
       return words.get(random.nextInt(words.size()));
     }
@@ -107,7 +131,7 @@ public class Reference {
     switch (random.nextInt(5)) {
       case 0 -> tokens.remove(at);
       case 1 -> tokens.add(at, tokens.get(at));
-      case 2 -> tokens.add(random.nextInt(tokens.size()), tokens.remove(at));
+      case 2 -> Collections.swap(tokens, at, random.nextInt(tokens.size()));
       case 3 -> tokens.set(at, word);
       default -> tokens.add(at, word);
     }
