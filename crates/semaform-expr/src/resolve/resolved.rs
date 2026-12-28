@@ -138,6 +138,10 @@ impl ResolvedModel {
         Some(steps)
     }
 
+    pub(super) fn joins(&self) -> &Joins {
+        &self.0.joins
+    }
+
     fn own_relationship(&self, id: RelationshipId) -> Option<usize> {
         (id.model == self.0.id).then_some(id.index)
     }

@@ -480,3 +480,278 @@ fn other_relationships_change_no_evidence() {
     let model = resolved(&document(&datasets, &all));
     assert_eq!(steps(&model, "a"), ["r:b:p=p:DeclaredKey"]);
 }
+
+#[test]
+fn each_direction_has_its_own_support() {
+    let key = ", primary_key: [p]";
+    let model = resolved(&pair(key, "", ("p", "p"), ", cardinality: OneToOne"));
+    assert_eq!(steps(&model, "a"), ["r:b:p=p:DeclaredCardinality"]);
+    assert_eq!(steps(&model, "b"), ["r:a:p=p:DeclaredKey"]);
+    for (a, b, expected) in [(key, "", "DeclaredKey"), ("", key, "DeclaredCardinality")] {
+        let model = resolved(&pair(a, b, ("p", "p"), ", cardinality: OneToMany"));
+        assert_eq!(steps(&model, "b"), [format!("r:a:p=p:{expected}")]);
+    }
+}
+
+/// A document from names of datasets, where `*` marks one with a key, and relationships
+/// such as `r:a>b`. Those have no cardinality, or with `<`, `=` and `>>` instead of `>`
+/// they are `OneToMany`, `OneToOne` and `ManyToOne`. All use the one field `k`.
+fn graph(datasets: &str, relationships: &str) -> String {
+    let datasets = datasets.split_whitespace().map(|it| {
+        let name = it.trim_end_matches('*');
+        let key = if it == name { "" } else { ", primary_key: [k]" };
+        dataset(name, &["k"], key)
+    });
+    let relationships = relationships.split_whitespace().map(|it| {
+        let (name, ends) = it.split_once(':').expect("a name");
+        let kinds = [
+            (">>", ", cardinality: ManyToOne"),
+            ("<", ", cardinality: OneToMany"),
+            ("=", ", cardinality: OneToOne"),
+            (">", ""),
+        ];
+        let split = |(sign, more)| ends.split_once(sign).map(|(from, to)| (from, to, more));
+        let (from, to, more) = kinds.into_iter().find_map(split).expect("a sign");
+        relationship(name, (from, "k"), (to, "k"), more)
+    });
+    document(
+        &datasets.collect::<Vec<_>>(),
+        &relationships.collect::<Vec<_>>(),
+    )
+}
+
+fn dataset_name(model: &ResolvedModel, id: DatasetId) -> &str {
+    &model.dataset(id).expect("a dataset").name().value
+}
+
+fn relationship_name(model: &ResolvedModel, id: RelationshipId) -> &str {
+    &model.relationship(id).expect("a relationship").name().value
+}
+
+/// The names of a path's relationships, after checking that its steps are connected.
+fn show_path(model: &ResolvedModel, path: &JoinPath) -> String {
+    let mut at = path.from();
+    for step in path.steps() {
+        assert_eq!(step.from, at);
+        assert!(model.steps_from(at).expect("steps").contains(step));
+        at = step.to;
+    }
+    assert_eq!(at, path.to());
+    let names = path.steps().iter();
+    let names: Vec<_> = names
+        .map(|step| relationship_name(model, step.relationship))
+        .collect();
+    names.join(" ")
+}
+
+/// The path as its relationships; or both paths and where they part and meet; or what is
+/// wrong instead.
+fn ask(model: &ResolvedModel, from: &str, to: &str) -> String {
+    let (from, to) = (find(model, from), find(model, to));
+    match model.path(from, to) {
+        Ok(path) => {
+            assert_eq!((path.from(), path.to()), (from, to));
+            show_path(model, &path)
+        }
+        Err(PathError::Ambiguous(found)) => {
+            for path in [&found.first, &found.second] {
+                assert_eq!((path.from(), path.to()), (from, to));
+            }
+            format!(
+                "{} | {} | {}..{}",
+                show_path(model, &found.first),
+                show_path(model, &found.second),
+                dataset_name(model, found.parts_at),
+                dataset_name(model, found.meets_at)
+            )
+        }
+        Err(PathError::Unconnected { from: a, to: b }) => {
+            assert_eq!((a, b), (from, to));
+            "unconnected".to_owned()
+        }
+        Err(other) => format!("{other:?}"),
+    }
+}
+
+#[track_caller]
+fn check_paths(datasets: &str, relationships: &str, expected: &[(&str, &str, &str)]) {
+    let model = resolved(&graph(datasets, relationships));
+    for (from, to, path) in expected {
+        assert_eq!(ask(&model, from, to), *path, "{from} to {to}");
+    }
+}
+
+#[test]
+fn a_path_follows_the_steps() {
+    check_paths(
+        "a b c d",
+        "s:b>c r:a>b t:d<c",
+        &[
+            ("a", "c", "r s"),
+            ("a", "d", "r s t"),
+            ("a", "a", ""),
+            ("d", "d", ""),
+        ],
+    );
+    check_paths(
+        "a b c",
+        "r:a=b s:b=c",
+        &[("a", "c", "r s"), ("c", "a", "s r")],
+    );
+    let text = graph("a b", "r:a>b");
+    let (model, other) = (resolved(&text), resolved(&text));
+    let (own, foreign) = (find(&model, "a"), find(&other, "a"));
+    for (from, to) in [(own, foreign), (foreign, own), (foreign, foreign)] {
+        assert_eq!(model.path(from, to), Err(PathError::UnknownId));
+    }
+}
+
+#[test]
+fn a_path_keeps_the_pairs_of_a_composite_key() {
+    let text = document(
+        &[
+            dataset("a", &["p", "q"], ""),
+            dataset("b", &["x", "y"], ", primary_key: [y, x]"),
+        ],
+        &[relationship(
+            "r",
+            ("b", "x, y"),
+            ("a", "q, p"),
+            ", cardinality: OneToMany",
+        )],
+    );
+    let model = resolved(&text);
+    let path = model
+        .path(find(&model, "a"), find(&model, "b"))
+        .expect("a path");
+    let steps: Vec<_> = path
+        .steps()
+        .iter()
+        .map(|it| show_step(&model, it))
+        .collect();
+    assert_eq!(steps, ["r:b:q=x,p=y:DeclaredKey"]);
+}
+
+#[test]
+fn two_paths_are_ambiguous() {
+    check_paths("a b", "r:a>b s:a>b", &[("a", "b", "r | s | a..b")]);
+    check_paths(
+        "a b c d",
+        "r:a>b s:a>c t:b>d u:c>d",
+        &[
+            ("a", "d", "r t | s u | a..d"),
+            ("a", "b", "r"),
+            ("a", "c", "s"),
+        ],
+    );
+    // The direct one is first, though the order of the document is the other.
+    for relationships in ["d:a>c r:a>b s:b>c", "r:a>b s:b>c d:a>c"] {
+        check_paths("a b c", relationships, &[("a", "c", "d | r s | a..c")]);
+    }
+    // Among equally short ones, the first in the document.
+    check_paths(
+        "a b c d",
+        "u:c>d s:a>c r:a>b t:b>d",
+        &[("a", "d", "s u | r t | a..d")],
+    );
+    // A ring of relationships that go both ways.
+    check_paths(
+        "a b c",
+        "r:a=b s:b=c t:c=a",
+        &[("a", "b", "r | t s | a..b")],
+    );
+}
+
+#[test]
+fn a_difference_is_found_between_long_shared_parts() {
+    let mut datasets = String::new();
+    let mut relationships = String::new();
+    for at in 0..62 {
+        datasets += &format!("d{at} ");
+    }
+    for at in 0..61 {
+        relationships += &format!("r{at}:d{at}>d{} ", at + 1);
+    }
+    let model = resolved(&graph(&datasets, &format!("{relationships} other:d30>d31")));
+    let list = |middle: &str| {
+        let names = (0..61).map(|at| {
+            if at == 30 {
+                middle.into()
+            } else {
+                format!("r{at}")
+            }
+        });
+        names.collect::<Vec<_>>().join(" ")
+    };
+    let expected = format!("{} | {} | d30..d31", list("r30"), list("other"));
+    assert_eq!(ask(&model, "d0", "d61"), expected);
+}
+
+#[test]
+fn the_shortest_detour_is_shown() {
+    check_paths(
+        "a b c x y z",
+        "r:a>b s:a>x t:x>y u:y>b v:a>z w:z>b",
+        &[("a", "b", "r | v w | a..b")],
+    );
+    // The earliest place to leave the path counts before the length.
+    check_paths(
+        "a b c x y",
+        "r:a>b s:b>c o:b>c t:a>x u:x>y v:y>c",
+        &[("a", "c", "r s | t u v | a..c")],
+    );
+}
+
+#[test]
+fn a_way_back_is_no_second_path() {
+    // From `c`, the only way on leads back to `a`.
+    check_paths("a b c d", "r:a>b s:b>c t:b>d u:d>a", &[("a", "c", "r s")]);
+    check_paths("a b c", "r:a=b s:b=c", &[("a", "b", "r"), ("b", "a", "r")]);
+    // A detour found from an earlier dataset still counts from a later one.
+    check_paths(
+        "a b c d x",
+        "r:a>b s:b>c t:a>x u:b>x v:x>a",
+        &[("a", "c", "r s"), ("a", "x", "t | r u | a..x")],
+    );
+}
+
+#[test]
+fn the_specification_example() {
+    let datasets = "store_sales store_returns item* date_dim* store*";
+    let relationships = "sales_item:store_sales>item sales_date:store_sales>date_dim \
+        returns_item:store_returns>item returns_date:store_returns>date_dim \
+        sales_store:store_sales>store";
+    check_paths(
+        datasets,
+        relationships,
+        &[
+            ("store_sales", "item", "sales_item"),
+            ("store_returns", "item", "returns_item"),
+            ("store_sales", "date_dim", "sales_date"),
+            ("store_returns", "date_dim", "returns_date"),
+        ],
+    );
+    check_paths(
+        datasets,
+        &format!("{relationships} closing:store>date_dim"),
+        &[
+            (
+                "store_sales",
+                "date_dim",
+                "sales_date | sales_store closing | store_sales..date_dim",
+            ),
+            ("store_returns", "date_dim", "returns_date"),
+            ("store", "date_dim", "closing"),
+        ],
+    );
+}
+
+#[test]
+fn models_with_only_dialect_text_have_paths() {
+    let text = graph("a b", "r:a>b").replace(
+        "{sql: x}",
+        "{nonportable_dialects: [{dialect: SNOWFLAKE, expression: x}]}",
+    );
+    let model = resolved(&text);
+    assert_eq!(ask(&model, "a", "b"), "r");
+}

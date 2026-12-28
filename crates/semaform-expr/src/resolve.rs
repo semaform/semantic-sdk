@@ -3,6 +3,7 @@
 pub(crate) mod ids;
 mod joins;
 pub(crate) mod limits;
+pub(crate) mod path;
 pub(crate) mod resolved;
 mod scope;
 mod sink;

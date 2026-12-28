@@ -151,9 +151,15 @@ pub(crate) fn links(
     max_lookups: usize,
     sink: &mut Sink,
 ) -> Option<Vec<Link>> {
+    if columns.relationships.is_empty() {
+        return Some(Vec::new());
+    }
     let datasets = source.datasets().iter().zip(&columns.keys);
     let keys: Vec<_> = datasets
         .map(|(dataset, keys)| {
+            if keys.is_empty() {
+                return Keys::default();
+            }
             let fields = dataset.fields().iter();
             let names: Vec<_> = fields
                 .map(|field| SqlName::declared(&field.name().value))
@@ -229,6 +235,7 @@ pub(crate) fn links(
 }
 
 /// The keys of a dataset, by one field of each.
+#[derive(Default)]
 struct Keys {
     /// Each key is under the field that the fewest keys have. Its fields are in the order
     /// of their names, so the number of lookups does not depend on the document's order.

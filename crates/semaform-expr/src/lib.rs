@@ -147,6 +147,7 @@ pub use resolve::ids::{
     DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId, RelationshipId,
 };
 pub use resolve::limits::ResolveLimits;
+pub use resolve::path::{Ambiguity, Crossing, CrossingKind, JoinPath, PathError};
 pub use resolve::resolved::{
     DatePart, FieldPair, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Step, Target,
     UniqueBy,
