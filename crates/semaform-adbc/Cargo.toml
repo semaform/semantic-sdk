@@ -11,4 +11,5 @@ libc = "0.2"
 toml = { version = "1", default-features = false, features = ["parse", "std"] }
 
 [dev-dependencies]
+proptest = "1.12"
 tempfile = "3"

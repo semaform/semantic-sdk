@@ -46,6 +46,11 @@ pub(crate) fn read(path: &Path) -> Result<Document, Error> {
 /// Opens a file for reading if it is a regular one. This never waits: a pipe is opened without
 /// blocking, and what was opened is checked, so that it cannot be exchanged in between.
 pub(crate) fn open_regular(path: &Path) -> std::io::Result<File> {
+    let irregular = || std::io::Error::other("not a regular file");
+    // Opening a pipe would already disturb whoever writes to it.
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(irregular());
+    }
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -57,7 +62,7 @@ pub(crate) fn open_regular(path: &Path) -> std::io::Result<File> {
     if file.metadata()?.is_file() {
         Ok(file)
     } else {
-        Err(std::io::Error::other("not a regular file"))
+        Err(irregular())
     }
 }
 

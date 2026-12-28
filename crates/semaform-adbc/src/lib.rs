@@ -19,6 +19,8 @@
 mod connections;
 mod error;
 mod file;
+#[cfg_attr(not(test), expect(dead_code, reason = "used from Task 7 on"))]
+mod redact;
 mod reference;
 
 pub use connections::{ConnectionProfile, Connections};
