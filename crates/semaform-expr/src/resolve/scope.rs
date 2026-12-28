@@ -130,13 +130,26 @@ impl Resolver<'_> {
     }
 
     fn name(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Outcome {
+        let outcome = self.meaning(name, range, inside_agg);
+        if matches!(outcome, Outcome::Nothing) {
+            return outcome;
+        }
+        // Even a match can be too long, since a letter can be several in upper case.
+        name.parts
+            .iter()
+            .find_map(too_long)
+            .map_or(outcome, Outcome::Problem)
+    }
+
+    fn meaning(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Outcome {
         match self.scope {
             Scope::Field(dataset) => self.in_field(dataset, name, range),
             Scope::DatasetMetric(dataset) if inside_agg => {
                 self.source_measure(dataset, name, range)
             }
             Scope::DatasetMetric(dataset) => self.in_dataset_metric(dataset, name, range),
-            Scope::Model => Outcome::Nothing,
+            Scope::Model if inside_agg => self.dataset_metric(name, range),
+            Scope::Model => self.in_model_metric(name, range),
         }
     }
 
@@ -161,10 +174,7 @@ impl Resolver<'_> {
                 return problem.write(instead).into();
             }
         };
-        match too_long(column) {
-            Some(problem) => problem.into(),
-            None => Outcome::Target(Target::SourceColumn(column.clone())),
-        }
+        Outcome::Target(Target::SourceColumn(column.clone()))
     }
 
     fn in_dataset_metric(
@@ -186,9 +196,6 @@ impl Resolver<'_> {
             Lookup::Found(Member::Metric(_)) => sibling_metric(name, range).into(),
             Lookup::Reported => Outcome::Nothing,
             Lookup::Missing => {
-                if let Some(problem) = too_long(field) {
-                    return problem.into();
-                }
                 let near = self.near_field(dataset, &key);
                 let instead = near.or_else(|| self.source_column(dataset, field));
                 let message = format!("the dataset declares no field `{}`", show(name));
@@ -240,10 +247,7 @@ impl Resolver<'_> {
             Lookup::Found(Member::Field(field)) => field,
             Lookup::Reported => return Outcome::Nothing,
             Lookup::Found(Member::Metric(_)) | Lookup::Missing => {
-                return match too_long(column) {
-                    Some(problem) => problem.into(),
-                    None => Outcome::Target(target(column.clone())),
-                };
+                return Outcome::Target(target(column.clone()));
             }
         };
         let message = "`source` is a field of this dataset, so its metrics cannot use columns \
@@ -256,6 +260,162 @@ impl Resolver<'_> {
                 span: field.name().span,
             }));
         problem.into()
+    }
+
+    fn in_model_metric(&self, name: &QualifiedName, range: Range<usize>) -> Outcome {
+        let (dataset, field) = match name.parts.as_slice() {
+            [name_alone] => return self.unqualified(name, name_alone, range),
+            [qualifier, field] => match self.qualifying(qualifier, field) {
+                Ok(dataset) => (dataset, field),
+                Err(outcome) => return outcome,
+            },
+            _ => return too_many_parts(name, range).into(),
+        };
+        let key = SqlName::written(field);
+        match self.symbols.member(dataset, &key) {
+            Lookup::Found(Member::Field(id)) => Outcome::Target(Target::Field(id)),
+            Lookup::Found(Member::Metric(_)) => {
+                let message = format!("`{}` is a metric, which needs `AGG`", show(name));
+                let instead = format!("AGG({})", whole(name));
+                Problem::new(Code::MisplacedMetric, range, message)
+                    .write(Some(instead))
+                    .into()
+            }
+            Lookup::Reported => Outcome::Nothing,
+            Lookup::Missing => {
+                let near = self.symbols.near_member(dataset, &key);
+                let near = near.filter(|it| matches!(it, Member::Field(_)));
+                let message = format!(
+                    "{} declares no field `{}`",
+                    self.describe(dataset),
+                    excerpt(&as_written(field))
+                );
+                Problem::new(Code::UnknownField, range, message)
+                    .write(near.and_then(|it| self.reference(it)))
+                    .into()
+            }
+        }
+    }
+
+    /// The argument of `AGG` in the model's metrics.
+    fn dataset_metric(&self, name: &QualifiedName, range: Range<usize>) -> Outcome {
+        let (dataset, metric) = match name.parts.as_slice() {
+            [metric] => {
+                let key = SqlName::written(metric);
+                match self.symbols.model_metric(&key) {
+                    Lookup::Found(_) => return model_metric(name, range).into(),
+                    Lookup::Reported => return Outcome::Nothing,
+                    Lookup::Missing => {}
+                }
+                let near = self.symbols.only_metric(&key).map(Member::Metric);
+                let message = format!(
+                    "`{}` needs the name of a dataset before it, as in `orders.total`",
+                    show(name)
+                );
+                return Problem::new(Code::WrongQualifier, range, message)
+                    .write(near.and_then(|it| self.reference(it)))
+                    .into();
+            }
+            [qualifier, metric] => match self.qualifying(qualifier, metric) {
+                Ok(dataset) => (dataset, metric),
+                Err(outcome) => return outcome,
+            },
+            _ => return too_many_parts(name, range).into(),
+        };
+        let key = SqlName::written(metric);
+        let message = match self.symbols.member(dataset, &key) {
+            Lookup::Found(Member::Metric(id)) => {
+                return Outcome::Target(Target::DatasetMetric(id));
+            }
+            Lookup::Reported => return Outcome::Nothing,
+            Lookup::Found(Member::Field(_)) => {
+                format!("`{}` is a field, and `AGG` takes a metric", show(name))
+            }
+            Lookup::Missing => {
+                format!(
+                    "{} declares no metric `{}`",
+                    self.describe(dataset),
+                    excerpt(&as_written(metric))
+                )
+            }
+        };
+        let near = self.symbols.near_member(dataset, &key);
+        let near = near.filter(|it| matches!(it, Member::Metric(_)));
+        Problem::new(Code::UnknownMetric, range, message)
+            .write(near.and_then(|it| self.reference(it)))
+            .into()
+    }
+
+    /// A name without a dataset in a model's metric, outside `AGG`.
+    fn unqualified(&self, name: &QualifiedName, alone: &Ident, range: Range<usize>) -> Outcome {
+        let key = SqlName::written(alone);
+        let is_field = self.symbols.is_field(&key);
+        // A metric is often named after the field it adds up. The field was meant then.
+        if !is_field {
+            match self.symbols.model_metric(&key) {
+                Lookup::Found(_) => return model_metric(name, range).into(),
+                Lookup::Reported => return Outcome::Nothing,
+                Lookup::Missing => {}
+            }
+        }
+        let field = self.symbols.only_field(&key).map(Member::Field);
+        let field = field.and_then(|it| self.reference(it));
+        let metric = self.symbols.only_metric(&key).map(Member::Metric);
+        let metric = metric.filter(|_| !is_field);
+        let metric = metric.and_then(|it| self.reference(it));
+        let message = format!(
+            "`{}` needs the name of a dataset before it, as in `orders.amount`",
+            show(name)
+        );
+        Problem::new(Code::WrongQualifier, range, message)
+            .write(field.or_else(|| metric.map(|it| format!("AGG({it})"))))
+            .into()
+    }
+
+    /// The dataset that a qualifier names, or what to say instead.
+    fn qualifying(&self, qualifier: &Ident, member: &Ident) -> Result<DatasetId, Outcome> {
+        let key = SqlName::written(qualifier);
+        match self.symbols.dataset(&key) {
+            Lookup::Found(dataset) => return Ok(dataset),
+            Lookup::Reported => return Err(Outcome::Nothing),
+            Lookup::Missing => {}
+        }
+        let near = self.symbols.near_dataset(&key);
+        let near = near.and_then(|it| self.model.datasets().get(it.index));
+        let near = near.and_then(|it| reference_to(&it.name().value));
+        let range = qualifier.range.start..member.range.end;
+        let message = format!(
+            "the model declares no dataset `{}`",
+            excerpt(&as_written(qualifier))
+        );
+        Err(Problem::new(Code::UnknownDataset, range, message)
+            .write(near.map(|it| format!("{it}.{}", as_written(member))))
+            .into())
+    }
+
+    /// How the model's metrics write a field or metric of a dataset.
+    fn reference(&self, member: Member) -> Option<String> {
+        let (dataset, index, is_field) = match member {
+            Member::Field(id) => (id.dataset, id.index, true),
+            Member::Metric(id) => (id.dataset, id.index, false),
+        };
+        let dataset = self.model.datasets().get(dataset.index)?;
+        let name = if is_field {
+            dataset.fields().get(index)?.name()
+        } else {
+            dataset.metrics().get(index)?.name()
+        };
+        let (dataset, name) = (
+            reference_to(&dataset.name().value)?,
+            reference_to(&name.value)?,
+        );
+        Some(format!("{dataset}.{name}"))
+    }
+
+    fn describe(&self, dataset: DatasetId) -> String {
+        let dataset = self.model.datasets().get(dataset.index);
+        let name = dataset.map_or("", |it| it.name().value.as_str());
+        format!("the dataset `{}`", excerpt(name))
     }
 
     /// A dataset's metric uses a qualifier other than `source`.
@@ -321,6 +481,22 @@ fn is_source(qualifier: &Ident) -> bool {
     SqlName::written(qualifier) == SqlName::source()
 }
 
+fn model_metric(name: &QualifiedName, range: Range<usize>) -> Problem {
+    let message = format!(
+        "`{}` is a metric of the model, which no expression can use",
+        show(name)
+    );
+    Problem::new(Code::MisplacedMetric, range, message)
+}
+
+fn too_many_parts(name: &QualifiedName, range: Range<usize>) -> Problem {
+    let message = format!(
+        "`{}` has too many parts: the model's metrics use names like `orders.amount`",
+        show(name)
+    );
+    Problem::new(Code::WrongQualifier, range, message)
+}
+
 fn sibling_metric(name: &QualifiedName, range: Range<usize>) -> Problem {
     let message = format!(
         "`{}` is a metric, and a dataset's metric cannot use another one or itself",
@@ -356,8 +532,12 @@ fn date_unit(name: &QualifiedName, range: Range<usize>) -> Outcome {
     }
 }
 
+fn whole(name: &QualifiedName) -> String {
+    let parts: Vec<_> = name.parts.iter().map(as_written).collect();
+    parts.join(".")
+}
+
 /// The whole name, short enough for a message.
 fn show(name: &QualifiedName) -> String {
-    let parts: Vec<_> = name.parts.iter().map(as_written).collect();
-    excerpt(&parts.join("."))
+    excerpt(&whole(name))
 }

@@ -403,3 +403,136 @@ fn a_shadow_is_only_a_warning() {
     let columns = ["column amount", "column amount"];
     assert_eq!(targets(&resolved.model, sql), columns);
 }
+
+/// The shop with `sql` as the last metric of the model.
+fn as_model_metric(sql: &str) -> String {
+    format!(
+        "{SHOP}{CUSTOMERS}metrics:\n  \
+         - {{name: grand, expression: {{sql: SUM(orders.amount)}}}}\n  \
+         - {{name: amount, expression: {{sql: SUM(orders.amount)}}}}\n  \
+         - {{name: mine, expression: {{sql: {sql:?}}}}}\n"
+    )
+}
+
+#[test]
+fn a_model_metric_uses_any_dataset() {
+    check(
+        as_model_metric,
+        &[
+            (
+                "SUM(orders.amount) / COUNT(customers.id)",
+                "field orders.amount, field customers.id",
+            ),
+            ("SUM(ORDERS.\"ORDER\")", "field orders.order"),
+            ("AGG(orders.total) / 2", "metric orders.total"),
+            ("agg((\"ORDERS\".foreign))", "metric orders.foreign"),
+            ("orders.total", "EXP024 -> AGG(orders.total)"),
+            ("grand", "EXP024"),
+            ("AGG(grand)", "EXP024"),
+            ("mine", "EXP024"),
+            // Also a metric, but only the field makes sense here.
+            ("SUM(amount)", "EXP023 -> orders.amount"),
+            ("SUM(\"order\")", "EXP023 -> orders.\"ORDER\""),
+            // Two datasets have it.
+            ("COUNT(id)", "EXP023"),
+            ("total", "EXP023 -> AGG(orders.total)"),
+            ("AGG(total)", "EXP023 -> orders.total"),
+            ("AGG(id)", "EXP023"),
+            ("nope", "EXP023"),
+            ("SUM(source.amount)", "EXP021"),
+            ("SUM(orders.gross)", "EXP020"),
+            ("SUM(orders.\"amount\")", "EXP020 -> orders.amount"),
+            ("SUM(\"orders\".amount)", "EXP021 -> orders.amount"),
+            ("SUM(nope.amount)", "EXP021"),
+            ("AGG(nope.total)", "EXP021"),
+            ("AGG(\"orders\".total)", "EXP021 -> orders.total"),
+            ("AGG(orders.\"total\")", "EXP022 -> orders.total"),
+            ("AGG(orders.amount)", "EXP022"),
+            ("AGG(orders.nope)", "EXP022"),
+            ("SUM(a.orders.amount)", "EXP023"),
+            ("AGG(orders.total) FILTER (WHERE x)", "EXP025"),
+            ("METRIC(SUM(orders.amount))", "EXP026"),
+            (
+                "DATEDIFF(day, orders.id, orders.id)",
+                "part Day, field orders.id, field orders.id",
+            ),
+            (
+                "orders.amount + AGG(orders.amount) + orders.amount",
+                "EXP022",
+            ),
+            // The parts differ, though the text without quotes does not.
+            ("\"A.B\".c + a.\"B.C\" + A.\"B.C\"", "EXP021, EXP021"),
+        ],
+    );
+}
+
+#[test]
+fn a_dataset_can_be_named_source() {
+    let document = |sql: &str, model_sql: &str| {
+        format!(
+            "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: source\n    source: x.a\n    \
+             fields: [{{name: amount, expression: {{sql: x}}}}]\n    \
+             metrics: [{{name: total, expression: {{sql: {sql}}}}}]\nmetrics:\n  \
+             - {{name: grand, expression: {{sql: {model_sql}}}}}\n"
+        )
+    };
+    let model = resolved(&document("SUM(source.amount)", "SUM(source.amount)"));
+    let found: Vec<_> = model
+        .metrics()
+        .map(|id| targets(&model, portable(model.metric_expression(id))).join(", "))
+        .collect();
+    assert_eq!(found, ["column amount", "field source.amount"]);
+}
+
+/// Version 0.3 has no reference that could close a cycle, so there is no search for one.
+#[test]
+fn references_cannot_form_a_cycle() {
+    let fields = resolved(&with_fields(&[("a", "b"), ("b", "a")]));
+    let first = fields.fields().next().expect("a field");
+    let sql = portable(fields.field_expression(first));
+    assert_eq!(targets(&fields, sql), ["column b"]);
+    check(
+        as_dataset_metric,
+        &[("total", "EXP024"), ("mine", "EXP024")],
+    );
+    check(as_model_metric, &[("grand", "EXP024"), ("mine", "EXP024")]);
+    check(as_model_metric, &[("AGG(mine)", "EXP024")]);
+}
+
+#[test]
+fn one_broken_expression_gives_one_error() {
+    let use_total = "AGG(orders.total) + AGG(orders.mine)";
+    let with = |own: &str| {
+        format!(
+            "{}metrics:\n  - {{name: grand, expression: {{sql: {use_total}}}}}\n",
+            as_dataset_metric(own)
+        )
+    };
+    assert_eq!(outcome(&with("SUM(amount")), "EXP001");
+    assert_eq!(outcome(&with("SUM(nope)")), "EXP020 -> source.nope");
+    // Two fields collide, and both kinds of metric use one of them.
+    let text = with("SUM(id)").replace("name: order,", "name: \u{131}d,");
+    let text = text.replace(use_total, "SUM(orders.id)");
+    assert_eq!(outcome(&text), "EXP027");
+}
+
+#[test]
+fn a_long_name_is_an_error_even_if_it_matches() {
+    // In upper case the declared name has 130 characters, though it was written with 65.
+    let declared = "\u{df}".repeat(65);
+    let document =
+        |sql: &str| as_dataset_metric(sql).replace("name: order,", &format!("name: {declared},"));
+    let long = "S".repeat(130);
+    check(
+        document,
+        &[(
+            &format!("SUM({declared})"),
+            &format!("field orders.{declared}"),
+        )],
+    );
+    check(document, &[(&format!("SUM({long})"), "EXP030")]);
+    let in_model =
+        |sql: &str| as_model_metric(sql).replace("name: order,", &format!("name: {declared},"));
+    check(in_model, &[(&format!("SUM(orders.{long})"), "EXP030")]);
+    check(in_model, &[(&format!("SUM({long}.id)"), "EXP030")]);
+}

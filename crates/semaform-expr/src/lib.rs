@@ -72,10 +72,8 @@
 mod debug;
 mod error;
 mod explain;
-#[allow(dead_code)] // Metrics will use the rest.
 mod names;
 mod parser;
-#[allow(dead_code)]
 mod resolve;
 mod token;
 mod tree;

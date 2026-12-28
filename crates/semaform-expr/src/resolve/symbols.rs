@@ -121,6 +121,16 @@ pub(crate) struct Symbols {
     /// For each dataset, in the order declared.
     members: Vec<Names<Member>>,
     metrics: Names<ModelMetricId>,
+    /// The fields and metrics of all datasets by [`SqlName::loose`]. `None` if several
+    /// datasets have one.
+    all_fields: HashMap<SqlName, Option<FieldId>>,
+    all_metrics: HashMap<SqlName, Option<DatasetMetricId>>,
+}
+
+fn note<T>(all: &mut HashMap<SqlName, Option<T>>, name: &str, id: T) {
+    all.entry(SqlName::declared(name).loose())
+        .and_modify(|id| *id = None)
+        .or_insert(Some(id));
 }
 
 impl Symbols {
@@ -128,17 +138,20 @@ impl Symbols {
     pub(crate) fn build(source: &SemanticModel, model: ModelId, sink: &mut Sink) -> Self {
         let mut datasets = Names::new();
         let mut members = Vec::new();
+        let (mut all_fields, mut all_metrics) = (HashMap::new(), HashMap::new());
         for (index, dataset) in source.datasets().iter().enumerate() {
             let id = DatasetId { model, index };
             datasets.declare(dataset.name(), id, Subject::dataset(dataset), sink);
             let mut names = Names::new();
             for (index, field) in dataset.fields().iter().enumerate() {
                 let id = FieldId { dataset: id, index };
+                note(&mut all_fields, &field.name().value, id);
                 let subject = Subject::field(dataset, field);
                 names.declare(field.name(), Member::Field(id), subject, sink);
             }
             for (index, metric) in dataset.metrics().iter().enumerate() {
                 let id = DatasetMetricId { dataset: id, index };
+                note(&mut all_metrics, &metric.name().value, id);
                 let subject = Subject::dataset_metric(dataset, metric);
                 names.declare(metric.name(), Member::Metric(id), subject, sink);
             }
@@ -154,6 +167,8 @@ impl Symbols {
             datasets,
             members,
             metrics,
+            all_fields,
+            all_metrics,
         }
     }
 
@@ -182,6 +197,21 @@ impl Symbols {
 
     pub(crate) fn model_metric(&self, name: &SqlName) -> Lookup<ModelMetricId> {
         self.metrics.find(name)
+    }
+
+    /// Whether any dataset has a field with about this name.
+    pub(crate) fn is_field(&self, name: &SqlName) -> bool {
+        self.all_fields.contains_key(&name.loose())
+    }
+
+    /// The field with about this name, if there is just one in all datasets.
+    pub(crate) fn only_field(&self, name: &SqlName) -> Option<FieldId> {
+        self.all_fields.get(&name.loose()).copied().flatten()
+    }
+
+    /// The metric with about this name, if there is just one in all datasets.
+    pub(crate) fn only_metric(&self, name: &SqlName) -> Option<DatasetMetricId> {
+        self.all_metrics.get(&name.loose()).copied().flatten()
     }
 }
 
