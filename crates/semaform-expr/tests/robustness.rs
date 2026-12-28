@@ -286,41 +286,73 @@ proptest! {
     }
 }
 
-/// Every construct that adds a level, in turn.
+/// Every construct that adds a level.
 const LEVELS: &[(&str, &str)] = &[
     ("(", " * 2 = 3 AND b)"),
     ("- ", ""),
     ("f(x) OVER (ORDER BY c OR x IN (1, 2 * ", ") DESC)"),
     ("CASE WHEN ", " THEN 1 END"),
+    ("CASE a WHEN 1 THEN 2 ELSE b OR 1 = ", " END"),
     ("CAST(", " AS int)"),
     ("POSITION(x IN c OR 1 = ", ")"),
+    ("POSITION(b AND 1 = ", " IN x)"),
     (
         "f(x) OVER (ROWS BETWEEN 1 PRECEDING AND b AND x BETWEEN 1 AND 2 * ",
         " FOLLOWING)",
     ),
-    ("EXTRACT(year FROM NOT ", ")"),
+    ("EXTRACT(year FROM ", ")"),
+    ("(NOT ", ")"),
     ("f(DISTINCT 1, ", ") FILTER (WHERE a)"),
+    ("f(1) FILTER (WHERE a IS NOT DISTINCT FROM ", ")"),
+    ("f(1) WITHIN GROUP (ORDER BY a, ", " NULLS LAST)"),
 ];
+
+/// Nests these constructs, starting over at the end, until there are `levels` levels.
+fn nest(order: &[usize], levels: usize) -> String {
+    let (mut open, mut close, mut left) = (String::new(), Vec::new(), levels);
+    for (start, end) in order.iter().map(|at| LEVELS[*at]).cycle() {
+        let needs = if start == "(NOT " { 2 } else { 1 };
+        if left < needs {
+            break;
+        }
+        left -= needs;
+        open += start;
+        close.push(end);
+    }
+    close.reverse();
+    format!(
+        "{}{open}a{}{}",
+        "(".repeat(left),
+        close.concat(),
+        ")".repeat(left)
+    )
+}
+
+fn check_deepest(order: Vec<usize>) {
+    on_a_small_stack(move || {
+        live_through(&nest(&order, 128));
+        assert_eq!(
+            parse_text(&nest(&order, 129)).unwrap_err().code,
+            Code::OverLimit
+        );
+    });
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::with_cases(100) })]
+
+    #[test]
+    fn random_deep_trees_fit_a_small_stack(order in prop::collection::vec(0..LEVELS.len(), 1..40)) {
+        check_deepest(order);
+    }
+}
 
 #[test]
 fn nesting_is_limited_and_fits_a_small_stack() {
-    let mix = |levels: usize| {
-        let (mut open, mut close, mut left) = (String::new(), String::new(), levels);
-        for (start, end) in LEVELS.iter().cycle() {
-            let needs = if start.contains("NOT ") { 2 } else { 1 };
-            if left < needs {
-                break;
-            }
-            left -= needs;
-            open += start;
-            close.insert_str(0, end);
-        }
-        format!("{}{open}a{close}{}", "(".repeat(left), ")".repeat(left))
-    };
-    on_a_small_stack(move || {
-        live_through(&mix(128));
-        assert_eq!(parse_text(&mix(129)).unwrap_err().code, Code::OverLimit);
-    });
+    check_deepest((0..LEVELS.len()).collect());
+    for at in 0..LEVELS.len() {
+        check_deepest(vec![at]);
+    }
     // A list adds no level, but the parentheses in it do.
     let lists = |levels: usize| {
         format!(

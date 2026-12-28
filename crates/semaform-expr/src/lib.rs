@@ -25,16 +25,17 @@
 //! The tree keeps the order of evaluation that the author wrote: `a + (b + c)` and
 //! `a + b + c` differ. Nothing is reordered or simplified.
 //!
-//! Most keywords are also names, as in the reference grammar. `date`, `rows` and even
-//! `SELECT` alone are valid column names.
+//! Some keywords are also names, as in the reference grammar: `date` and `rows` are valid
+//! columns. So is `SELECT` alone, because the language has no queries.
 //!
 //! Names may use letters from newer Unicode versions than the reference parser knows.
 //!
 //! # Limits
 //!
-//! Text may have 1 MiB, 100,000 words and symbols, and 128 levels of nesting. Each
-//! parenthesis, sign, `NOT`, `CASE` and call adds a level. Chains such as `a + b + c`
-//! add none. Going over a limit is an error, and never a stack overflow on a thread with
+//! Text may have 1 MiB, 100,000 words and symbols, and 128 levels of nesting. These add
+//! a level: an expression in parentheses, a sign, a `NOT` before a condition, `CASE`,
+//! `CAST`, `EXTRACT`, `POSITION` and a call. Lists, clauses of a call, and chains such as
+//! `a + b + c` add none. Going over a limit is an error, and never a stack overflow on a thread with
 //! 1 MiB of stack. `POSITION(x IN y)` can be read in several ways, and reaching the limit
 //! in one of them is an error even if another would fit.
 //!

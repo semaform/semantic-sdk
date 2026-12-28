@@ -11,11 +11,9 @@ use semaform_model::SPEC_COMMIT;
 
 const RECORDED: &str = include_str!("reference.tsv");
 
-/// What makes us accept a text that the reference parser does not, and why.
-const DEVIATIONS: &[(&str, &str)] = &[(
-    "\u{88f}",
-    "a letter from a newer Unicode version than the reference parser's",
-)];
+/// Texts that we accept and the reference parser does not. They have a letter from a newer
+/// Unicode version than the reference parser's.
+const DEVIATIONS: &[&str] = &["\u{88f}", "NOT \u{88f}"];
 
 /// Undoes the escapes of `Reference.java`.
 fn unescape(text: &str) -> String {
@@ -44,7 +42,7 @@ fn the_recording_is_for_the_pinned_specification() {
 #[test]
 fn verdicts_and_trees_match_the_reference_parser() {
     let mut differences = Vec::new();
-    let mut unused: Vec<_> = DEVIATIONS.iter().map(|(part, _)| *part).collect();
+    let mut deviations = Vec::new();
     let (mut accepted, mut rejected) = (0, 0);
     for line in RECORDED.lines().filter(|line| !line.starts_with('#')) {
         let fields: Vec<_> = line.split('\t').map(unescape).collect();
@@ -65,9 +63,8 @@ fn verdicts_and_trees_match_the_reference_parser() {
         if ours == expected {
             continue;
         }
-        let known = DEVIATIONS.iter().find(|(part, _)| text.contains(part));
-        if let (Some((part, _)), None) = (known, &expected) {
-            unused.retain(|other| other != part);
+        if DEVIATIONS.contains(&text.as_str()) && expected.is_none() {
+            deviations.push(text.clone());
         } else {
             differences.push(format!(
                 "{text}\n  ours      {ours:?}\n  reference {expected:?}"
@@ -75,7 +72,7 @@ fn verdicts_and_trees_match_the_reference_parser() {
         }
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
-    assert!(unused.is_empty(), "no longer needed: {unused:?}");
+    assert_eq!(deviations, DEVIATIONS, "a listed deviation is gone");
     assert!(
         accepted > 1500 && rejected > 12_000,
         "{accepted} and {rejected}"
