@@ -50,7 +50,8 @@ impl PinnedDriver {
     ///
     /// The file is compared with the pin once more right before it is loaded. If another
     /// file was loaded from the same path before, the program has to be restarted, because
-    /// the system can go on using the old one.
+    /// the system can go on using the old one. The same holds if something else has loaded
+    /// the library, such as another one that depends on it.
     ///
     /// # Safety
     ///
@@ -64,7 +65,9 @@ impl PinnedDriver {
     ///   not checked.
     /// - The file is not replaced or changed during the call, also not by a trusted
     ///   installer that updates it.
-    /// - Nothing else in the process has loaded an earlier file from the same path.
+    /// - Nothing writes into the file as long as the process runs, since its code is read from
+    ///   there. After the call it may be replaced by renaming another one.
+    /// - Nothing else in the process loads a library from the same path during the call.
     ///
     /// # Errors
     ///
@@ -113,7 +116,7 @@ fn not_started(driver: &str, error: &adbc_core::error::Error) -> Error {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod native {
     use std::collections::BTreeMap;
-    use std::ffi::{CStr, OsStr};
+    use std::ffi::{CStr, CString, OsStr};
     use std::os::unix::ffi::OsStrExt;
     use std::sync::{Mutex, PoisonError};
 
@@ -175,6 +178,17 @@ mod native {
             return Err(Error::new(Code::RestartNeeded, message)
                 .with_hint("restart the program to use the new file"));
         }
+        // Which file that library came from cannot be found out, so it is not used.
+        if is_present(path) {
+            let message = format!(
+                "Something other than this connection has already loaded {}",
+                shown_path(path)
+            );
+            return Err(Error::new(Code::RestartNeeded, message).with_hint(
+                "restart the program. If another library depends on this one, install the \
+                 driver a second time in another folder",
+            ));
+        }
         // The system's message is left out, because it can have text from the file.
         let library = DriverLibrary::load_library(path).map_err(|_| {
             let message = format!("The system cannot load {}", shown_path(path));
@@ -218,7 +232,9 @@ mod native {
         };
         // The lookup also searches the libraries that this one depends on.
         match file_of(init) {
-            Some(file) if is_same(&file, path) => Ok(init),
+            // The loader's own record, which is the path that we gave it. The file system is not
+            // asked, because a name can mean another file by now.
+            Some(file) if file == path => Ok(init),
             Some(file) => Err(missing(format!(
                 "has no function {} itself. There is one in {}, which is not pinned",
                 shown(name),
@@ -248,8 +264,21 @@ mod native {
         Some(PathBuf::from(OsStr::from_bytes(name.to_bytes())))
     }
 
-    fn is_same(file: &Path, library: &Path) -> bool {
-        file == library || file.canonicalize().is_ok_and(|file| file == library)
+    /// Whether the process has a library from this path already. It can have come with another
+    /// one that depends on it.
+    fn is_present(path: &Path) -> bool {
+        let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: the path is a C string. With `RTLD_NOLOAD` nothing is loaded and no code
+        // runs. The handle that it may give is released at once.
+        unsafe {
+            let handle = libc::dlopen(path.as_ptr(), libc::RTLD_NOLOAD | libc::RTLD_LAZY);
+            !handle.is_null() && {
+                libc::dlclose(handle);
+                true
+            }
+        }
     }
 }
 
@@ -263,5 +292,30 @@ mod native {
     pub(super) unsafe fn start(_: &PinnedDriver) -> Result<ManagedDriver, Error> {
         let message = "Drivers can be loaded only on Linux and macOS";
         Err(Error::new(Code::LoadFailed, message))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use adbc_core::error::{Error as AdbcError, Status};
+
+    use super::*;
+
+    #[test]
+    fn what_a_driver_reports_is_checked() {
+        let mut error = AdbcError::with_message_and_status("SENTINEL", Status::Unauthenticated);
+        for (sqlstate, vendor_code, expected) in [
+            (b"28P01", 7, (Some("28P01"), Some(7))),
+            (b"ab\"c1", ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA, (None, None)),
+            (b"\0\0\0\0\0", 0, (None, Some(0))),
+            (b"\xff\xff000", -1, (None, Some(-1))),
+        ] {
+            error.sqlstate = sqlstate.map(|byte| byte as std::ffi::c_char);
+            error.vendor_code = vendor_code;
+            let failure = failure(&error);
+            assert_eq!(failure.status, "Unauthenticated");
+            assert_eq!((failure.sqlstate.as_deref(), failure.vendor_code), expected);
+            assert!(!format!("{:?}", not_started("d", &error)).contains("SENTINEL"));
+        }
     }
 }

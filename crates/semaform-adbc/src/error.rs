@@ -60,7 +60,7 @@ codes! {
     MissingInitializer = "ADB015",
     /// The library cannot be loaded, or not on this system.
     LoadFailed = "ADB016",
-    /// Another file was already loaded from this path. The program has to be restarted.
+    /// The process already has a library from this path that may be another file. It has to be restarted.
     RestartNeeded = "ADB017",
     /// The driver failed to start.
     StartFailed = "ADB020",

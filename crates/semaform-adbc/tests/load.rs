@@ -164,9 +164,47 @@ fn an_initializer_of_a_dependency_is_refused() {
         );
         assert_eq!(folder.count("started"), 0);
     }
+    // What the name of the dependency means now says nothing about the loaded one.
+    fs::rename(&dependency, folder.at("moved")).unwrap();
+    symlink(&library, &dependency).unwrap();
+    assert_eq!(code(load(pinned(&library, None))), Code::MissingInitializer);
+    assert_eq!(folder.count("started"), 0);
     // The dependency itself is a driver that starts, so the mark would have been seen.
-    load(pinned(&dependency, None)).unwrap();
+    fs::copy(folder.at("moved"), folder.at("copy.so")).unwrap();
+    load(pinned(&folder.at("copy.so"), None)).unwrap();
     assert_eq!(folder.count("started"), 1);
+}
+
+#[test]
+fn a_library_that_came_with_another_one() {
+    for replaced in [false, true] {
+        let folder = Folder::new();
+        let name = library_name("dependency");
+        let mark = define("INIT_MARK", &folder.at("started1"));
+        let dependency = compile(&folder.path, "driver.c", &name, &[&mark]);
+        let flags = [dependency.to_str().unwrap()];
+        let library = compile(&folder.path, "depends.c", "d.so", &flags);
+        assert_eq!(code(load(pinned(&library, None))), Code::MissingInitializer);
+        if replaced {
+            folder.build(&name, "driver.c", 2, &[]);
+        }
+        // Only the build that is pinned may start. Whether the system can tell the two
+        // apart depends on the system.
+        match load(pinned(&dependency, None)) {
+            Err(error) => assert_eq!(error.code(), Code::RestartNeeded),
+            Ok(_) => assert_eq!((replaced, folder.count("started2")), (true, 1)),
+        }
+        assert_eq!(folder.count("started1"), 0);
+    }
+}
+
+#[test]
+fn a_missing_initializer_in_the_pin_is_not_replaced() {
+    let folder = Folder::new();
+    let path = folder.build("d.so", "driver.c", 1, &[]);
+    let driver = pinned(&path, Some("AdbcDriverTypoInit"));
+    assert_eq!(code(load(driver)), Code::MissingInitializer);
+    assert_eq!(folder.count("started1"), 0);
 }
 
 #[test]

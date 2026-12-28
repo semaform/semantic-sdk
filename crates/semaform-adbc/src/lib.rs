@@ -25,7 +25,7 @@
 //! | ADB014 | The driver's checksum is not the pinned one |
 //! | ADB015 | The library does not have the initializer itself |
 //! | ADB016 | The library cannot be loaded, or not on this system |
-//! | ADB017 | Another file was already loaded from this path. The program has to be restarted |
+//! | ADB017 | The process already has a library from this path that may be another file. It has to be restarted |
 //! | ADB020 | The driver failed to start |
 
 mod connections;
