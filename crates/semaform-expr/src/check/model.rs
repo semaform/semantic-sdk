@@ -156,12 +156,12 @@ impl Checking {
         let ExprKind::Chain(it) = self.parts.get(chain)?.kind() else {
             return None;
         };
-        if step + 1 == it.rest.len() {
-            return Some(chain);
+        let last = it.rest.len().checked_sub(1)?;
+        if step >= last {
+            return (step == last).then_some(chain);
         }
         let at = self.chains.binary_search_by_key(&chain, |it| it.0).ok()?;
-        let (_, first) = self.chains.get(at)?;
-        (step < it.rest.len()).then_some(first + step)
+        self.chains.get(at).map(|(_, first)| first + step)
     }
 }
 

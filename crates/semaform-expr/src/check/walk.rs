@@ -8,11 +8,12 @@ use super::call;
 use super::function::{Function, PartsOf, ValueRule, is_zero_number};
 use super::model::{Checking, ExprFacts, Stage};
 use super::parts::{Part, Role, parts};
-use super::types::{Family, Nullability, Typed, ValueType};
+use super::types::{Basis, Family, Nullability, Typed, ValueType};
 use crate::error::Code;
 use crate::names::excerpt;
 use crate::resolve::resolved::ResolvedSql;
 use crate::resolve::scope::Problem;
+use crate::token::lex;
 use crate::tree::{
     ArithmeticOp, Case, Cast, Chain, ComparisonOp, DatetimeKind, Expr, ExprKind, Extract, Literal,
     LiteralType, LogicOp,
@@ -91,7 +92,12 @@ pub(super) fn walk(sql: &ResolvedSql, text: &str) -> (Checking, Vec<Fault>) {
     };
     // What a part contains comes after it, so this goes from the inside out.
     for index in (0..walk.parts.len()).rev() {
-        let found = walk.part(index);
+        let count = walk.faults.len();
+        let mut found = walk.part(index);
+        if walk.faults.len() > count {
+            // What is around a wrong part must not find fault with it again.
+            found = found.without_type();
+        }
         if let Some(facts) = walk.facts.get_mut(index) {
             *facts = found;
         }
@@ -106,6 +112,16 @@ pub(super) fn facts(typed: Typed, nullability: Nullability, stage: Stage) -> Exp
         nullability,
         stage,
         function: None,
+    }
+}
+
+impl ExprFacts {
+    fn without_type(self) -> Self {
+        Self {
+            value_type: ValueType::Unknown,
+            basis: Basis::Unestablished,
+            ..self
+        }
     }
 }
 
@@ -188,16 +204,15 @@ impl<'a> Walk<'a> {
         false
     }
 
-    /// Whether the values can fit together. Each that is known not to is reported.
-    pub(super) fn fit(&mut self, what: &str, fit: Fit, items: &[Operand]) -> bool {
+    /// Reports each value that is known not to fit with the others.
+    pub(super) fn fit(&mut self, what: &str, fit: Fit, items: &[Operand]) {
         let families = items.iter().map(|it| (it, it.family()));
         let first = families
             .filter_map(|(it, family)| Some((it, family?)))
             .find(|(_, family)| fit == Fit::Same || *family != Family::String);
         let Some((first, expected)) = first else {
-            return true;
+            return;
         };
-        let mut do_fit = true;
         for it in items {
             let Some(found) = it.family().filter(|found| *found != expected) else {
                 continue;
@@ -205,7 +220,6 @@ impl<'a> Walk<'a> {
             if fit == Fit::Comparable && found == Family::String {
                 continue;
             }
-            do_fit = false;
             let message = match fit {
                 Fit::Same => format!(
                     "{what} needs values of one kind, but this is {}, and another is {}",
@@ -221,7 +235,6 @@ impl<'a> Walk<'a> {
                 related: Some((first.range.clone(), format!("this is {}", expected.a()))),
             });
         }
-        do_fit
     }
 
     /// Checks a number that has to be of a certain kind. `part` is the tree of the value.
@@ -283,47 +296,44 @@ impl<'a> Walk<'a> {
             }
             ExprKind::Sign(it) => {
                 let what = if it.negative { "`-`" } else { "`+`" };
-                let typed = match operands.first() {
-                    Some(it) if self.need(what, Family::Number, it) => it.typed().as_number(),
-                    _ => Typed::UNKNOWN,
-                };
-                (typed, either(&operands))
+                self.all(what, Family::Number, &operands);
+                let typed = operands.first().map_or(Typed::UNKNOWN, Operand::typed);
+                (typed.as_number(), either(&operands))
             }
             ExprKind::IsNull(_) => (BOOLEAN, Nullability::NonNull),
             ExprKind::IsDistinctFrom(_) => {
-                let typed = self.condition("`IS DISTINCT FROM`", Fit::Comparable, &operands);
-                (typed, Nullability::NonNull)
+                self.fit("`IS DISTINCT FROM`", Fit::Comparable, &operands);
+                (BOOLEAN, Nullability::NonNull)
             }
             ExprKind::Comparison(it) => {
                 let what = format!("`{}`", symbol(it.op));
-                let typed = self.condition(&what, Fit::Comparable, &operands);
-                (typed, either(&operands))
+                self.fit(&what, Fit::Comparable, &operands);
+                (BOOLEAN, either(&operands))
             }
             ExprKind::Between(_) => {
-                let typed = self.condition("`BETWEEN`", Fit::Comparable, &operands);
-                (typed, either(&operands))
+                self.fit("`BETWEEN`", Fit::Comparable, &operands);
+                (BOOLEAN, either(&operands))
             }
             ExprKind::InList(_) => {
-                let typed = self.condition("`IN`", Fit::Comparable, &operands);
-                (typed, either(&operands))
+                self.fit("`IN`", Fit::Comparable, &operands);
+                (BOOLEAN, either(&operands))
             }
-            ExprKind::Not(_) => (
-                self.all("`NOT`", Family::Boolean, &operands),
-                either(&operands),
-            ),
+            ExprKind::Not(_) => {
+                self.all("`NOT`", Family::Boolean, &operands);
+                (BOOLEAN, either(&operands))
+            }
             ExprKind::Logic(it) => {
                 let what = match it.op {
                     LogicOp::And => "`AND`",
                     LogicOp::Or => "`OR`",
                 };
-                (
-                    self.all(what, Family::Boolean, &operands),
-                    either(&operands),
-                )
+                self.all(what, Family::Boolean, &operands);
+                (BOOLEAN, either(&operands))
             }
             ExprKind::Like(it) => {
                 let what = if it.ignores_case { "`ILIKE`" } else { "`LIKE`" };
-                (self.all(what, Family::String, &operands), either(&operands))
+                self.all(what, Family::String, &operands);
+                (BOOLEAN, either(&operands))
             }
             // Handled above.
             ExprKind::Call(_) | ExprKind::Position(_) => (Typed::UNKNOWN, Nullability::Unknown),
@@ -331,20 +341,10 @@ impl<'a> Walk<'a> {
         facts(typed, nullability, stage)
     }
 
-    /// A condition whose operands all have to be in the family.
-    fn all(&mut self, what: &str, family: Family, operands: &[Operand]) -> Typed {
-        let mut do_fit = true;
+    /// Checks that every operand can be in the family.
+    fn all(&mut self, what: &str, family: Family, operands: &[Operand]) {
         for it in operands {
-            do_fit &= self.need(what, family, it);
-        }
-        if do_fit { BOOLEAN } else { Typed::UNKNOWN }
-    }
-
-    fn condition(&mut self, what: &str, fit: Fit, operands: &[Operand]) -> Typed {
-        if self.fit(what, fit, operands) {
-            BOOLEAN
-        } else {
-            Typed::UNKNOWN
+            self.need(what, family, it);
         }
     }
 
@@ -356,17 +356,30 @@ impl<'a> Walk<'a> {
             self.chains.push((index, self.steps.len()));
         }
         let mut left = first.clone();
-        for (at, (step, right)) in chain.rest.iter().zip(rest).enumerate() {
+        let mut steps = chain.rest.iter().zip(rest).peekable();
+        while let Some((step, right)) = steps.next() {
             let found = self.step(step.op, &left, right, &step.operand);
-            if at + 1 < rest.len() {
+            left.facts = found;
+            if let Some((next, _)) = steps.peek() {
                 self.steps.push(found);
+                let start = self.parts.get(index).map(|it| it.expr.range().start);
+                let start = start.unwrap_or(left.range.start);
+                left.range = start..self.closed(right.range.end, next.op_range.start);
             }
-            left = Operand {
-                range: left.range.start..right.range.end,
-                facts: found,
-            };
         }
         left.facts
+    }
+
+    /// The end of an operand with the parentheses around it, which come before `limit`.
+    fn closed(&self, end: usize, limit: usize) -> usize {
+        // Comments can stand between them.
+        let tokens = self.text.get(end..limit).and_then(|gap| lex(gap).ok());
+        let last = tokens
+            .iter()
+            .flatten()
+            .rev()
+            .find(|it| !it.range.is_empty());
+        last.map_or(end, |it| end + it.range.end)
     }
 
     fn step(
@@ -423,16 +436,12 @@ impl<'a> Walk<'a> {
         } else {
             self.all("`WHEN`", Family::Boolean, &conditions);
         }
-        let typed = if self.fit("`CASE`", Fit::Same, &results) {
-            holding(&results)
-        } else {
-            Typed::UNKNOWN
-        };
+        self.fit("`CASE`", Fit::Same, &results);
         let nullability = match case.otherwise {
             Some(_) => either(&results),
             None => Nullability::Nullable,
         };
-        (typed, nullability)
+        (holding(&results), nullability)
     }
 
     fn cast(&mut self, cast: &Cast, operands: &[Operand]) -> (Typed, Nullability) {
@@ -483,18 +492,12 @@ impl<'a> Walk<'a> {
 
     fn extract(&mut self, extract: &Extract, operands: &[Operand]) -> Typed {
         let field = &extract.field;
-        let part = Some(field.value.as_str()).filter(|_| !field.quoted);
-        let family = match part.and_then(|it| of_part(it, PartsOf::Extract)) {
-            Some(family) => family,
-            None => {
-                self.unknown_part("`EXTRACT`", PartsOf::Extract, field.range.clone());
-                Family::DateOrTime
-            }
-        };
-        match operands.first() {
-            Some(it) if !self.need("`EXTRACT`", family, it) => Typed::UNKNOWN,
-            _ => Typed::proven(ValueType::Integer),
+        let part = of_part(&field.value, PartsOf::Extract).filter(|_| !field.quoted);
+        if part.is_none() {
+            self.unknown_part("`EXTRACT`", PartsOf::Extract, field.range.clone());
         }
+        self.all("`EXTRACT`", part.unwrap_or(Family::DateOrTime), operands);
+        Typed::proven(ValueType::Integer)
     }
 
     pub(super) fn unknown_part(&mut self, what: &str, parts: PartsOf, range: Range<usize>) {

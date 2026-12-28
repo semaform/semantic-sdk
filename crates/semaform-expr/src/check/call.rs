@@ -91,15 +91,10 @@ fn takes(signature: &Signature, count: usize) -> bool {
 
 /// Checks each argument and gives the facts of the result.
 fn apply(walk: &mut Walk<'_>, given: &Given<'_>, stage: Stage) -> ExprFacts {
-    let does_fit = check_arguments(walk, given);
-    let typed = if does_fit {
-        result(given)
-    } else {
-        Typed::UNKNOWN
-    };
+    check_arguments(walk, given);
     ExprFacts {
         function: Some(given.signature.function),
-        ..facts(typed, nullability(given), stage)
+        ..facts(result(given), nullability(given), stage)
     }
 }
 
@@ -124,9 +119,8 @@ impl Given<'_> {
     }
 }
 
-fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) -> bool {
+fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) {
     let what = given.what.as_str();
-    let mut do_fit = true;
     // What has the date part that an earlier argument names.
     let mut of_the_part = Family::DateOrTime;
     for (at, expr) in given.exprs.iter().enumerate() {
@@ -146,7 +140,6 @@ fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) -> bool {
             Need::DateOrTime => Family::DateOrTime,
             Need::DateForPart => of_the_part,
             Need::Unit => {
-                do_fit = false;
                 let message = format!("{what} needs a unit of time first, without quotes");
                 let units = "year, quarter, month, week, day, hour, minute, second";
                 let hint = format!("write one of {units}");
@@ -170,14 +163,14 @@ fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) -> bool {
                 continue;
             }
         };
-        if !walk.need(what, family, operand) {
-            do_fit = false;
-        } else if let Some(rule) = parameter.rule {
+        if walk.need(what, family, operand)
+            && let Some(rule) = parameter.rule
+        {
             walk.keep(what, rule, operand, expr);
         }
     }
-    do_fit &= walk.fit(what, Fit::Same, &given.all(Need::Same));
-    do_fit && walk.fit(what, Fit::Comparable, &given.all(Need::Comparable))
+    walk.fit(what, Fit::Same, &given.all(Need::Same));
+    walk.fit(what, Fit::Comparable, &given.all(Need::Comparable));
 }
 
 fn result(given: &Given<'_>) -> Typed {

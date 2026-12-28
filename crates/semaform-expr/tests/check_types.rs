@@ -233,6 +233,11 @@ fn families_must_fit() {
         ("TRUE = 1", "EXP046 1"),
         ("'a' + 'b'", "EXP046 'a', EXP046 'b'"),
         ("1 + 2 || 'a' + 3", "EXP046 1 + 2 || 'a'"),
+        ("(1 + 2) || 'a' + 3", "EXP046 (1 + 2) || 'a'"),
+        (
+            "1 || ((x) /* ) */ ) -- )\n + 3",
+            "EXP046 1 || ((x) /* ) */ )",
+        ),
     ] {
         assert_eq!(field_faults(sql).join(", "), expected, "{sql}");
     }
@@ -533,6 +538,15 @@ fn chains_have_facts_at_each_step() {
     );
     assert_eq!(steps("1 + 2"), ["Integer Proven NonNull"]);
     assert_eq!(steps("LOWER(x)"), [""; 0]);
+
+    let model = checked(&with_fields(&[("f", "1 / 2 / 3", "")]));
+    let owner = Owner::Field(model.resolved().fields().next().expect("a field"));
+    let chain = model.expr_id(owner, root(&model, owner)).expect("an id");
+    assert!(
+        [2, usize::MAX]
+            .iter()
+            .all(|it| model.chain_step(chain, *it).is_none())
+    );
 }
 
 #[test]
@@ -563,6 +577,11 @@ fn one_mistake_gives_one_error() {
         ("CASE WHEN x THEN 1 ELSE 'a' END || 2", "EXP046 'a'"),
         ("CAST(x AS nope) + 1", "EXP049 nope"),
         ("LEFT(x, 1, 2) + 1", "EXP041 LEFT(x, 1, 2)"),
+        ("COALESCE(ROUND(1, 0.5), TRUE, FALSE)", "EXP048 0.5"),
+        ("LOWER(DATE_PART('epoch', x))", "EXP029 'epoch'"),
+        ("LOWER(EXTRACT(epoch FROM x))", "EXP029 epoch"),
+        ("CASE WHEN 1 THEN 2 END || 'a' LIKE 'b'", "EXP046 1"),
+        ("LOWER(CASE WHEN 1 THEN 2 END)", "EXP046 1"),
     ] {
         assert_eq!(field_faults(sql), [expected], "{sql}");
     }
