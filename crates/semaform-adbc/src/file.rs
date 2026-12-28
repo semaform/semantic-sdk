@@ -187,7 +187,9 @@ pub(crate) fn kind(value: &DeValue<'_>) -> &'static str {
 mod tests {
     use std::fs;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
 
     use super::*;
     use crate::error::{Code, Error};
@@ -259,18 +261,17 @@ mod tests {
         );
         let binary = folder.path().join("binary");
         fs::write(&binary, [b'a', 0xff]).unwrap();
-        let start = Instant::now();
-        for path in [
-            &folder.path().join("missing"),
-            folder.path(),
-            &pipe,
-            &binary,
-        ] {
-            let error = read(path).err().unwrap();
+        let missing = folder.path().join("missing");
+        for path in [missing, folder.path().to_owned(), pipe, binary] {
+            // On a thread, so that a call that waits fails the test instead of stopping it.
+            let (sender, receiver) = mpsc::channel();
+            let file = path.clone();
+            thread::spawn(move || sender.send(read(&file).err()));
+            let error = receiver.recv_timeout(Duration::from_secs(1)).unwrap();
+            let error = error.unwrap();
             assert_eq!(error.code(), Code::ReadFailed);
             assert!(error.message().contains(path.to_str().unwrap()), "{error}");
         }
-        assert!(start.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

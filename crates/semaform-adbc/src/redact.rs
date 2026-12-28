@@ -89,52 +89,85 @@ impl Secrets {
     }
 }
 
-/// How a driver may write a secret. Upper and lower case do not matter.
-fn forms(secret: &str) -> [String; 4] {
-    let mut encoded = String::with_capacity(secret.len());
+/// How a driver may write a secret, each once. Upper and lower case do not matter.
+fn forms(secret: &str) -> Vec<String> {
+    let mut forms = vec![secret.to_owned()];
+    let others = [
+        encoded(secret),
+        decoded(secret),
+        // As in Rust, in JSON, and twice as in Go.
+        quoted(secret, |c| c.escape_unicode().to_string()),
+        quoted(secret, |c| format!("\\u{:04x}", u32::from(c))),
+        quoted(secret, |c| format!("\\x{:02x}", u32::from(c))),
+        quoted(secret, |c| match c {
+            '\x07' => "\\a".to_owned(),
+            '\x08' => "\\b".to_owned(),
+            '\x0b' => "\\v".to_owned(),
+            '\x0c' => "\\f".to_owned(),
+            c => format!("\\x{:02x}", u32::from(c)),
+        }),
+    ];
+    for form in others {
+        if !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
+    forms
+}
+
+/// The text with every byte percent-encoded that can be.
+fn encoded(secret: &str) -> String {
+    let mut out = String::with_capacity(secret.len());
     for byte in secret.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            encoded.push(char::from(byte));
+            out.push(char::from(byte));
         } else {
-            encoded.push('%');
+            out.push('%');
             for digit in [byte >> 4, byte & 15] {
-                encoded.extend(char::from_digit(digit.into(), 16));
+                out.extend(char::from_digit(digit.into(), 16));
             }
         }
     }
+    out
+}
 
-    let digit = |byte: Option<&u8>| byte.and_then(|b| char::from(*b).to_digit(16));
+/// The text without percent-encoding. Bytes that are not UTF-8 are replaced.
+fn decoded(secret: &str) -> String {
     let bytes = secret.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
+    let digit = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
+    let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while let Some(byte) = bytes.get(i) {
-        match (byte, digit(bytes.get(i + 1)), digit(bytes.get(i + 2))) {
+        match (byte, digit(i + 1), digit(i + 2)) {
             (b'%', Some(high), Some(low)) => {
                 // Two digits of 16 are at most 255.
-                decoded.push((high * 16 + low) as u8);
+                out.push((high * 16 + low) as u8);
                 i += 3;
             }
             _ => {
-                decoded.push(*byte);
+                out.push(*byte);
                 i += 1;
             }
         }
     }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
-    let mut quoted = String::with_capacity(secret.len());
+/// The text as in a quoted string. `control` writes the rarer control characters.
+fn quoted(secret: &str, control: fn(char) -> String) -> String {
+    let mut out = String::with_capacity(secret.len());
     for c in secret.chars() {
         match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '\t' => quoted.push_str("\\t"),
-            c => quoted.push(c),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&control(c)),
+            c => out.push(c),
         }
     }
-
-    let decoded = String::from_utf8_lossy(&decoded).into_owned();
-    [secret.to_owned(), encoded, decoded, quoted]
+    out
 }
 
 #[cfg(test)]
@@ -197,6 +230,16 @@ mod tests {
             assert_eq!(text(&[secret], "fine"), "fine");
         }
         assert_eq!(text(&["line1\nline2"], r"got line1\nline2"), "got ***");
+        assert_eq!(text(&["%FF%FEab"], "is \u{fffd}\u{fffd}ab"), "is ***");
+        for written in [
+            r"ab\u{8}cd",
+            r"ab\u0008cd",
+            r"ab\bcd",
+            r"ab\x08cd",
+            "ab\u{8}cd",
+        ] {
+            assert_eq!(text(&["ab\u{8}cd"], &format!("is {written}!")), "is ***!");
+        }
     }
 
     #[test]
@@ -262,22 +305,43 @@ mod tests {
             _ => format!("%{b:02X}"),
         });
         let quoted = format!("{secret:?}").replace("\\'", "'");
+        let bytes = secret.as_bytes();
+        let mut decoded = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            let hex = secret.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
+            match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                Some(byte) => {
+                    decoded.push(byte);
+                    i += 3;
+                }
+                None => {
+                    decoded.push(bytes[i]);
+                    i += 1;
+                }
+            }
+        }
         vec![
             secret.to_owned(),
             encoded.collect(),
             quoted[1..quoted.len() - 1].to_owned(),
+            String::from_utf8_lossy(&decoded).into_owned(),
         ]
     }
 
     fn secret() -> impl Strategy<Value = String> {
-        prop_oneof!["[a-d@/%\" ]{0,12}", "[a-zA-Zäöß:&\\\\]{1,8}"]
+        prop_oneof![
+            "[a-d@/%\" ]{0,12}",
+            "[a-zA-Zäöß:&\\\\]{1,8}",
+            "(%[4-7][0-9A-F]|%F[EF]|[a-c\u{1}\u{8}]){1,8}"
+        ]
     }
 
     proptest! {
         #[test]
         fn nothing_longer_than_three_is_left(
             secrets in prop::collection::vec(secret(), 1..4),
-            pieces in prop::collection::vec((0..4_usize, 0..3_usize, "[a-e ]{0,6}"), 0..8),
+            pieces in prop::collection::vec((0..4_usize, 0..4_usize, "[a-e ]{0,6}"), 0..8),
             upper in any::<bool>(),
         ) {
             let mut message = String::new();
@@ -307,20 +371,6 @@ mod tests {
                 }
                 Redacted::Withheld(_) => {
                     let message = message.to_ascii_lowercase();
-                    let mut forms = forms;
-                    for secret in &secrets {
-                        let bytes = secret.as_bytes();
-                        let mut decoded = Vec::new();
-                        let mut i = 0;
-                        while i < bytes.len() {
-                            let hex = secret.get(i + 1..i + 3).filter(|_| bytes[i] == b'%');
-                            match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                                Some(byte) => { decoded.push(byte); i += 3; }
-                                None => { decoded.push(bytes[i]); i += 1; }
-                            }
-                        }
-                        forms.push(String::from_utf8_lossy(&decoded).to_ascii_lowercase());
-                    }
                     let short = |form: &String| (1..4).contains(&form.chars().count());
                     prop_assert!(forms.iter().any(|form| short(form) && message.contains(form)));
                 }

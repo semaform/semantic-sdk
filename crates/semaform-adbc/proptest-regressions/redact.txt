@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 267a06e9dff26d2d6b759ed8b982f72f588ca51f05813df0d7f54d279e8e88a5 # shrinks to secrets = ["%40\u{8}%4A%4A"], pieces = [(0, 2, "")], upper = false
