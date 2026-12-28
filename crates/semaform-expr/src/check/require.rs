@@ -52,10 +52,12 @@ pub enum RequirementKind {
     Value(ValueRule),
     /// The values of both parts are in one family.
     SameFamily(ExprId),
-    /// The warehouse can compare the two: they are in one family, or it converts one.
+    /// The warehouse can compare the two: they are in one family, or one is a string that it
+    /// converts to the family of the other.
     Comparable(ExprId),
-    /// The values that the part compares are all in one family, except for strings, which
-    /// have their own `Comparable`. The operand of a `CASE` and its `WHEN`s are such values.
+    /// The same for the three or more values that the part compares, such as those of `IN`,
+    /// `BETWEEN` or a `CASE` with an operand. There is one family that each is in, or is a
+    /// string that the warehouse converts to it.
     OneFamily,
     /// A string, or the warehouse converts it to one, beside `||` or in `CONCAT`.
     Text,

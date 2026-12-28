@@ -324,39 +324,33 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Asks that the first value can be compared with each of the others, if their families
-    /// do not already say so. A warehouse that can convert one string may fail on another.
-    ///
-    /// The others also have to fit each other: `'1'` may be comparable with both `1` and
-    /// `TRUE`. `index` is the part that compares them.
+    /// Asks that values can be compared, if their families do not already say so. `index` is
+    /// the part that compares them.
     fn note_comparable(&mut self, index: usize, items: &[Operand]) {
-        let mut others = items
+        let items: Vec<_> = items
             .iter()
-            .filter(|it| it.facts.value_type != ValueType::Null);
-        let Some(first) = others.next() else {
+            .filter(|it| it.facts.value_type != ValueType::Null)
+            .collect();
+        let Some((first, others)) = items.split_first() else {
             return;
         };
-        let open = others.clone().filter(|it| it.family().is_none()).count();
-        // Those that are known fit each other, or there is an error.
-        let has_known = others
-            .clone()
-            .any(|it| it.family().is_some_and(|it| it != Family::String));
-        if open > 0
-            && open + usize::from(has_known) > 1
-            && let Some(part) = self.parts.get(index)
-        {
-            self.noted.push(Noted {
+        let family = first.family();
+        if family.is_some() && others.iter().all(|it| it.family() == family) {
+            return;
+        }
+        match (others, self.parts.get(index)) {
+            ([], _) | (_, None) => {}
+            ([second], _) => {
+                let first = ExprId::new(self.owner, first.index);
+                self.note(RequirementKind::Comparable(first), second);
+            }
+            // `'1'` may be comparable with both `1` and `TRUE`, so pairs are not enough.
+            (_, Some(part)) => self.noted.push(Noted {
                 kind: RequirementKind::OneFamily,
                 index,
                 range: part.expr.range(),
                 name: None,
-            });
-        }
-        let other = ExprId::new(self.owner, first.index);
-        for it in others {
-            if it.family().is_none() || it.family() != first.family() {
-                self.note(RequirementKind::Comparable(other), it);
-            }
+            }),
         }
     }
 

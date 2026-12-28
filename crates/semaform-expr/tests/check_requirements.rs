@@ -104,53 +104,37 @@ fn values_beside_others() {
         &[("f", "a = b", "")],
         &["SourceColumn: a", "SourceColumn: b", "beside a: b"],
     );
-    of_fields(
-        &[("f", "a IN (NULL, 'x', 5)", "")],
-        &["SourceColumn: a", "beside a: 'x'", "beside a: 5"],
-    );
-    // A string may be converted to either, but then the others still have to fit.
-    of_fields(
-        &[("f", "'1' IN (1, flag)", "")],
-        &[
-            "one family: '1' IN (1, flag)",
-            "beside '1': 1",
-            "SourceColumn: flag",
-            "beside '1': flag",
-        ],
-    );
     of_fields(&[("f", "'a' = 'b'", "")], &[]);
+    of_fields(&[("f", "1 IN (2, NULL, 3)", "")], &[]);
     of_fields(
         &[("f", "a = 'b'", "")],
         &["SourceColumn: a", "beside a: 'b'"],
     );
-    // That one string can be converted says nothing about another.
     of_fields(
-        &[("f", "x IN ('1', 'bad')", "")],
-        &["SourceColumn: x", "beside x: '1'", "beside x: 'bad'"],
+        &[("f", "a IN (NULL, 'x')", "")],
+        &["SourceColumn: a", "beside a: 'x'"],
+    );
+    // More than two have to fit together, which no pair of them says.
+    for sql in [
+        "a IN ('1', 'bad')",
+        "a IN (1, 2)",
+        "'5' BETWEEN a AND 'b'",
+        "CASE a WHEN '1' THEN 1 WHEN 'bad' THEN 2 END",
+    ] {
+        let whole = format!("one family: {sql}");
+        of_fields(&[("f", sql, "")], &[&whole, "SourceColumn: a"]);
+    }
+    of_fields(
+        &[("f", "'1' IN (1, 'bad')", "")],
+        &["one family: '1' IN (1, 'bad')"],
     );
     of_fields(
-        &[("f", "'5' BETWEEN x AND 'b'", "")],
-        &["SourceColumn: x", "beside '5': x"],
-    );
-    of_fields(
-        &[("f", "'1' IN (code, amount, flag)", "")],
+        &[("f", "'1' IN (code, flag)", "")],
         &[
-            "one family: '1' IN (code, amount, flag)",
+            "one family: '1' IN (code, flag)",
             "SourceColumn: code",
-            "beside '1': code",
-            "SourceColumn: amount",
-            "beside '1': amount",
             "SourceColumn: flag",
-            "beside '1': flag",
         ],
-    );
-    of_fields(
-        &[("f", "x IN (1, 2)", "")],
-        &["SourceColumn: x", "beside x: 1", "beside x: 2"],
-    );
-    of_fields(
-        &[("f", "CASE x WHEN '1' THEN 1 WHEN 'bad' THEN 2 END", "")],
-        &["SourceColumn: x", "beside x: '1'", "beside x: 'bad'"],
     );
     of_fields(
         &[("f", "COALESCE(a, b, NULL)", "")],
