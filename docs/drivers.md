@@ -147,7 +147,8 @@ to cancel. A driver that ignores this makes the call last longer.
 **A statement that failed can still be running in the database,** also after a time limit or a
 lost connection. Snowflake, for example, runs it to its end by default when the client is gone
 ([`ABORT_DETACHED_QUERY`](https://docs.snowflake.com/en/sql-reference/parameters#abort-detached-query)).
-So before you repeat a change that failed:
+The program can tell whether the driver got the statement at all, with `Error::may_have_run`. If it
+did not, nothing has happened. Otherwise, before you repeat a change that failed:
 
 1. Make sure that the statement has ended, for example in the database's list of queries.
 2. Only then look at what it has changed.
