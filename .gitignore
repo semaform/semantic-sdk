@@ -4,7 +4,10 @@
 CLAUDE.md
 AGENTS.md
 agents.md
-/docs/.superpowers/
+.superpowers/
+
+# Planning documents
+/docs/superpowers/
 
 # Local environment
 .env
