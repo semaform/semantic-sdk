@@ -10,6 +10,7 @@
 //! | `no table`, `no schema` | With a record that is null |
 //! | `empty`, `empty short` | Without a batch |
 //! | `partial` | With one batch and then an error |
+//! | `cut` | With one batch, and then with an end without an error when it is cancelled |
 
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::Arc;
@@ -171,6 +172,17 @@ pub unsafe extern "C" fn get_objects(
             "partial" => {
                 let text = message(&connected.options);
                 batches[1] = Err(ArrowError::ComputeError(text));
+            }
+            "cut" => {
+                let cancels = Arc::clone(&connected.cancels);
+                let first = Some(batches.swap_remove(0));
+                let rest = std::iter::from_fn(move || {
+                    cancels.wait(before, Duration::from_secs(10));
+                    None
+                });
+                let batches = RecordBatchIterator::new(first.into_iter().chain(rest), schema);
+                result.write_unaligned(FFI_ArrowArrayStream::new(Box::new(batches)));
+                return ADBC_STATUS_OK;
             }
             form if form.starts_with("empty") => batches.clear(),
             _ => {}

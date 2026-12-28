@@ -366,6 +366,17 @@ fn lookups_stop_too() {
 }
 
 #[test]
+fn a_list_cut_short_is_no_end() {
+    for code in [Code::TimeLimit, Code::Cancelled] {
+        let (_folder, log) = log();
+        let mut connection = open(&log, "'test.catalog' = 'cut'");
+        let control = control(code, "objects - - -", &log);
+        let error = soon(|| connection.objects(&ObjectFilter::default(), &control));
+        check(&error, code, false);
+    }
+}
+
+#[test]
 fn a_driver_that_cannot_cancel_a_lookup() {
     for lookup in LOOKUPS {
         for (timeout, called) in [(0, 0), (100, 1)] {

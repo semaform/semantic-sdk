@@ -29,6 +29,7 @@
 )]
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::sync::Arc;
 
 mod catalog;
 mod result;
@@ -220,7 +221,7 @@ unsafe extern "C" fn database_release(
 /// What an open connection has.
 struct Connected {
     options: Options,
-    cancels: Cancels,
+    cancels: Arc<Cancels>,
 }
 
 unsafe fn connected<'a>(connection: *mut FFI_AdbcConnection) -> &'a Connected {
@@ -260,7 +261,7 @@ unsafe extern "C" fn connection_init(
         _ => {
             let connected = Box::new(Connected {
                 options: options.clone(),
-                cancels: Cancels::default(),
+                cancels: Arc::default(),
             });
             unsafe { (*connection).private_data = Box::into_raw(connected).cast() };
             ADBC_STATUS_OK
