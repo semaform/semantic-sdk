@@ -187,6 +187,8 @@ fn what_can_fail_is_never_certain() {
         ("SUM(1 / 2 * amount / 0)", Null),
         // So can it if a field has the constant.
         ("SUM(broken)", Evaluate),
+        ("SUM(broken + 1)", Evaluate),
+        ("SUM(broken + 1 + amount)", Evaluate),
         ("SUM(1 / nothing)", Evaluate),
         ("SUM(1 / nothing * amount)", Evaluate),
         ("SUM(amount / nothing)", Null),

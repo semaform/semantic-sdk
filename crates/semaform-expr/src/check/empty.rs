@@ -245,7 +245,11 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
     Empty {
         value,
         failure,
-        of_constants: if is_constant { failure } else { of_constants },
+        of_constants: if is_constant {
+            of_constants.max(failure)
+        } else {
+            of_constants
+        },
         is_constant,
         is_literal: false,
     }
