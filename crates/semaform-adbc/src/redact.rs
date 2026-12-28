@@ -328,6 +328,10 @@ mod tests {
             secret.to_owned(),
             encoded.collect(),
             quoted[1..quoted.len() - 1].to_owned(),
+            secret
+                .replace('\\', r"\\")
+                .replace('"', "\\\"")
+                .replace('\n', r"\n"),
             String::from_utf8_lossy(&decoded).into_owned(),
         ]
     }
@@ -344,7 +348,7 @@ mod tests {
         #[test]
         fn nothing_longer_than_three_is_left(
             secrets in prop::collection::vec(secret(), 1..4),
-            pieces in prop::collection::vec((0..4_usize, 0..4_usize, "[a-e ]{0,6}"), 0..8),
+            pieces in prop::collection::vec((0..4_usize, 0..5_usize, "[a-e ]{0,6}"), 0..8),
             upper in any::<bool>(),
         ) {
             let mut message = String::new();

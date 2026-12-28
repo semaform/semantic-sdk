@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use toml::de::DeValue;
 
 use crate::connections::ConnectionProfile;
-use crate::error::{Code, Error, list, shown};
+use crate::error::{Code, Error, list, list_shown, shown, shown_path};
 use crate::file::{integer, kind, open_regular, read, why};
 
 const CODE: Code = Code::InvalidManifest;
@@ -153,7 +153,7 @@ impl ConnectionProfile {
                 } else {
                     "does not exist"
                 };
-                let message = format!("The driver {} {what}", shown(&path.to_string_lossy()));
+                let message = format!("The driver {} {what}", shown_path(path));
                 return Err(Error::new(Code::DriverNotFound, message));
             }
             Some(path) if path.extension().is_some_and(|e| e == "toml") => from_manifest(path)?,
@@ -161,12 +161,12 @@ impl ConnectionProfile {
             None => self.search(paths)?,
         };
         let unreadable = |error: std::io::Error| {
-            let library = shown(&library.to_string_lossy());
+            let library = shown_path(&library);
             match &manifest {
                 Some(manifest) => {
-                    let manifest = manifest.path.display();
+                    let manifest = shown_path(&manifest.path);
                     let what = why(&error);
-                    let message = format!("`{manifest}` names a library that {what}: {library}");
+                    let message = format!("{manifest} names a library that {what}: {library}");
                     Error::new(CODE, message)
                 }
                 None => {
@@ -194,27 +194,50 @@ impl ConnectionProfile {
         );
         for folder in &paths.0 {
             let manifest = folder.join(format!("{}.toml", self.driver));
-            if manifest.is_file() {
+            if present(&manifest, CODE)? {
                 return from_manifest(&manifest);
             }
             let library = folder.join(&library);
-            if library.is_file() {
+            if present(&library, Code::DriverNotFound)? {
                 return Ok((library, None));
             }
         }
-        let folders: Vec<_> = paths.0.iter().map(|path| path.to_string_lossy()).collect();
         let message = format!(
             "The driver {} was not found. Folders searched: {}",
             shown(&self.driver),
-            list(folders.iter().map(AsRef::as_ref))
+            list_shown(paths.0.iter().map(|path| shown_path(path)))
         );
         Err(Error::new(Code::DriverNotFound, message))
     }
 }
 
+/// Whether there is such a file. Something else in its place, such as a link to nowhere, is an
+/// error, because the search would silently go on to another driver.
+fn present(path: &Path, code: Code) -> Result<bool, Error> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let wrong = |error: &std::io::Error| {
+        let message = format!(
+            "The search found {}, which {}",
+            shown_path(path),
+            why(error)
+        );
+        Err(Error::new(code, message))
+    };
+    match std::fs::symlink_metadata(path) {
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(false),
+        Err(error) => return wrong(&error),
+        Ok(_) => {}
+    }
+    match std::fs::metadata(path) {
+        Ok(data) if data.is_file() => Ok(true),
+        Ok(_) => wrong(&std::io::Error::other("")),
+        Err(error) => wrong(&error),
+    }
+}
+
 /// The library that a manifest names for this platform.
 fn from_manifest(path: &Path) -> Result<(PathBuf, Option<Manifest>), Error> {
-    let document = read(path).map_err(|error| error.with_code(CODE))?;
+    let document = read(path)?;
     let file = document.table().map_err(|error| error.with_code(CODE))?;
     let keys = file.get_ref();
     if let Some(version) = keys.get("manifest_version")

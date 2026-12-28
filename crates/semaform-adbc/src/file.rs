@@ -142,6 +142,18 @@ impl Document {
         }
     }
 
+    /// The string of a key that has to be there.
+    pub(crate) fn required<'t>(
+        &self,
+        table: &'t DeTable<'_>,
+        place: Range<usize>,
+        key: &str,
+        code: Code,
+    ) -> Result<Spanned<&'t str>, Error> {
+        self.string(table, key, code)?
+            .ok_or_else(|| self.error(code, place, format!("`{key}` is missing")))
+    }
+
     /// Checks that `version` is 1.
     pub(crate) fn version(&self, table: &Spanned<DeTable<'_>>, code: Code) -> Result<(), Error> {
         match table.get_ref().get("version") {

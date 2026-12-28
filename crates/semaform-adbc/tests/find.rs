@@ -214,6 +214,38 @@ fn broken_manifests() {
 }
 
 #[test]
+fn a_manifest_over_the_limit() {
+    let folders = folders();
+    manifest(&folders.a, "d", &"#".repeat((1 << 20) + 1));
+    assert_eq!(folders.find("d").unwrap_err().code(), Code::ReadFailed);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_search_does_not_pass_over_broken_files() {
+    use std::os::unix::fs::symlink;
+    let folders = folders();
+    file(&folders.b, &library_name("d"));
+    for (name, code) in [
+        ("d.toml".to_owned(), Code::InvalidManifest),
+        (library_name("d"), Code::DriverNotFound),
+    ] {
+        let path = folders.a.join(name);
+        fs::create_dir(&path).unwrap();
+        let error = folders.find("d").unwrap_err();
+        assert_eq!(error.code(), code);
+        assert!(error.message().contains("regular"), "{error}");
+        fs::remove_dir(&path).unwrap();
+        symlink(folders.a.join("nowhere"), &path).unwrap();
+        let error = folders.find("d").unwrap_err();
+        assert_eq!(error.code(), code);
+        assert!(error.message().contains("does not exist"), "{error}");
+        fs::remove_file(&path).unwrap();
+    }
+    folders.find("d").unwrap();
+}
+
+#[test]
 fn the_search_agrees_with_adbc() {
     let folders = folders();
     let name = |name: &str| library_name(name);

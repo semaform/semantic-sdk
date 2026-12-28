@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
+use std::path::Path;
 
 macro_rules! codes {
     ($($(#[$doc:meta])* $name:ident = $text:literal,)*) => {
@@ -34,6 +35,8 @@ codes! {
     Syntax = "ADB002",
     /// A connections file has a wrong or missing key or value.
     InvalidConnections = "ADB003",
+    /// A pins file has a wrong or missing key or value.
+    InvalidPins = "ADB004",
     /// There is no such connection.
     UnknownConnection = "ADB005",
     /// A reference has no value.
@@ -47,6 +50,12 @@ codes! {
     DriverNotFound = "ADB010",
     /// A driver's manifest is broken or does not fit this platform.
     InvalidManifest = "ADB011",
+    /// The driver has no pin for this platform.
+    MissingPin = "ADB012",
+    /// The driver's version is not the pinned one.
+    VersionMismatch = "ADB013",
+    /// The driver's checksum is not the pinned one.
+    ChecksumMismatch = "ADB014",
 }
 
 impl fmt::Display for Code {
@@ -175,9 +184,18 @@ pub(crate) const NAMES_SHOWN: usize = 20;
 /// A name from a file as shown in a message: in backticks, without control characters and
 /// not longer than 100 characters.
 pub(crate) fn shown(name: &str) -> String {
+    up_to(name, 100)
+}
+
+/// A path as shown in a message. Only absurd ones are cut.
+pub(crate) fn shown_path(path: &Path) -> String {
+    up_to(&path.to_string_lossy(), 4096)
+}
+
+fn up_to(name: &str, limit: usize) -> String {
     let mut out = String::from("`");
     for (i, c) in name.chars().enumerate() {
-        if i == 100 {
+        if i == limit {
             out.push('…');
             break;
         }
@@ -193,8 +211,12 @@ pub(crate) fn shown(name: &str) -> String {
 
 /// Names for a message, of which only the first are shown.
 pub(crate) fn list<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
-    let mut names = names.into_iter();
-    let first: Vec<String> = names.by_ref().take(NAMES_SHOWN).map(shown).collect();
+    list_shown(names.into_iter().map(shown))
+}
+
+/// As [`list`], for texts that are ready to be shown.
+pub(crate) fn list_shown(mut names: impl Iterator<Item = String>) -> String {
+    let first: Vec<String> = names.by_ref().take(NAMES_SHOWN).collect();
     match (first.is_empty(), names.count()) {
         (true, _) => "none".to_owned(),
         (false, 0) => first.join(", "),
