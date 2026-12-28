@@ -303,7 +303,6 @@ pub(crate) struct Aggregate {
     pub(crate) takes_star: bool,
     /// What the one item in `WITHIN GROUP` has to be, if the function needs that clause.
     pub(crate) within_group: Option<Need>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "values over no rows are next"))]
     pub(crate) over_no_rows: OverNoRows,
 }
 
@@ -318,7 +317,6 @@ pub(crate) struct Signature {
     /// Whether there may be more arguments, each like the last parameter.
     pub(crate) repeats_last: bool,
     pub(crate) result: Gives,
-    #[cfg_attr(not(test), expect(dead_code, reason = "values over no rows are next"))]
     /// Whether the result is null if any argument is.
     pub(crate) null_for_null: bool,
     pub(crate) nulls: Nulls,

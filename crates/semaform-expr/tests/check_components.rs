@@ -74,7 +74,6 @@ fn show(text: &str, name: &str) -> String {
         Queryable::Yes(components) => components
             .iter()
             .map(|it| {
-                assert_eq!(it.empty_input, EmptyInput::Unknown);
                 let source = match it.source {
                     ComponentSource::Metric(id) => {
                         assert_eq!(MetricId::Dataset(id), metric(&model, name));
@@ -322,8 +321,8 @@ fn diagnostics_of_blockers() {
     let found = blockers(&model, metric(&model, "m"));
     let first = found[0].diagnostic(&model).expect("a diagnostic");
     assert_eq!(first.subject, Subject::ModelMetric("m".to_owned()));
-    let hint = first.hint.expect("a hint");
-    assert!(hint.contains("AGG"), "{hint}");
+    let of_count = first.hint.expect("a hint");
+    assert!(of_count.contains("AGG"), "{of_count}");
     // It leads to the reason in the other metric.
     let second = found[1].diagnostic(&model).expect("a diagnostic");
     let places: Vec<_> = second
@@ -333,6 +332,15 @@ fn diagnostics_of_blockers() {
         .collect();
     assert_eq!(places, ["SUM(SUM(amount)) OVER (ORDER BY day)"]);
     // Neither is in the report.
+    let hint = |sql: &str| {
+        let model = checked(&self::text(sql));
+        let found = blockers(&model, metric(&model, "m"))[0].diagnostic(&model);
+        found.expect("a diagnostic").hint.expect("a hint")
+    };
+    assert_eq!(hint("COUNT(*) FILTER (WHERE orders.active)"), of_count);
+    // No dataset's metric can have this filter.
+    let two = hint("COUNT(*) FILTER (WHERE orders.active AND customers.active)");
+    assert!(!two.contains("AGG") && two.contains("one dataset"), "{two}");
     assert!(report(&text).diagnostics.is_empty());
 
     let other = checked(&text);

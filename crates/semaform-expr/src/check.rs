@@ -2,6 +2,7 @@
 
 mod call;
 mod context;
+mod empty;
 pub(crate) mod function;
 pub(crate) mod limits;
 pub(crate) mod metric;
@@ -154,7 +155,9 @@ fn check_metric(
         subject,
     };
     let (expression, outcome) = match one.expression(expression) {
-        Some((checking, outcome)) => (Some(checking), outcome),
+        Some((checking, Some(outcome))) => (Some(checking), outcome),
+        // Only a field has no outcome.
+        Some((checking, None)) => (Some(checking), Outcome::unread()),
         None => (None, Outcome::unread()),
     };
     let (types, seen) = one.types(metric.datatype(), expression.as_ref());
@@ -175,7 +178,7 @@ impl One<'_> {
     fn expression(
         &mut self,
         expression: Option<&ResolvedExpression>,
-    ) -> Option<(Checking, Outcome)> {
+    ) -> Option<(Checking, Option<Outcome>)> {
         let source = self.source?;
         let Some(ResolvedExpression::Portable(sql)) = expression else {
             return None;

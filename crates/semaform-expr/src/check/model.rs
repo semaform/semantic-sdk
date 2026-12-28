@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use super::function::Function;
-use super::metric::{Blocker, Outcome, Queryable};
+use super::metric::{Blocker, EmptyInput, Outcome, Queryable};
 use super::types::{Basis, Nullability, TypeEvidence, Typed, ValueType};
 use crate::resolve::ids::{FieldId, MetricId};
 use crate::resolve::resolved::ResolvedModel;
@@ -295,6 +295,16 @@ impl CheckedModel {
     #[must_use]
     pub fn facts(&self, id: ExprId) -> Option<&ExprFacts> {
         self.checking(id.owner)?.facts.get(id.index)
+    }
+
+    /// What an aggregate gives over no rows, also `AGG`. `None` for any other part, and for
+    /// an id from another model.
+    #[must_use]
+    pub fn on_empty(&self, id: ExprId) -> Option<EmptyInput> {
+        let Owner::Metric(metric) = id.owner else {
+            return None;
+        };
+        self.metric(metric)?.outcome.on_empty(id.index)
     }
 
     /// The beginning of a chain up to and including a step, counted from 0. In `a / b / c`,

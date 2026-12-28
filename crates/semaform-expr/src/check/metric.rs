@@ -6,8 +6,9 @@ use std::sync::Arc;
 use semaform_model::{Related, Severity};
 
 use super::context::CallKind;
+use super::empty::{self, Empty};
 use super::model::{CheckedMetric, CheckedModel, ExprId, Owner, Stage};
-use super::parts::Role;
+use super::parts::{Part, Role, parts};
 use super::walk::Walk;
 use crate::error::{Code, Diagnostic, Subject};
 use crate::place;
@@ -42,7 +43,8 @@ pub enum Queryable<'a> {
 pub struct Component {
     pub home: DatasetId,
     pub source: ComponentSource,
-    /// Not worked out yet, so it is always `Unknown`.
+    /// What it gives for a group without any of its rows. That is not the same as whether
+    /// it can be null.
     pub empty_input: EmptyInput,
     /// The fields read, directly or through a dataset's metric, that contain a window. Each
     /// has to be computed over the whole source first. Writing its expression into the
@@ -185,13 +187,35 @@ impl Blocker {
         };
         let mut problem = Problem::new(self.code(), part.range(), self.kind.message());
         if self.kind == BlockerKind::NoHomeDataset {
-            let hint = "give the dataset whose rows are meant a metric with this aggregate, \
-                        and use it as `AGG(dataset.metric)`";
-            problem.hint = Some(hint.to_owned());
+            problem.hint = Some(self.hint(model)?.to_owned());
         }
         problem.related.extend(self.reason(model));
         let source = metric.expression().sql()?;
         Some(diagnostic(problem, Severity::Error, source, &subject))
+    }
+
+    /// How to give an aggregate a home.
+    fn hint(&self, model: &CheckedModel) -> Option<&'static str> {
+        let Owner::Metric(id) = self.at.owner() else {
+            return None;
+        };
+        let ResolvedExpression::Portable(sql) = model.resolved().metric_expression(id)? else {
+            return None;
+        };
+        let call = model.expr(self.at)?;
+        // Its arguments read no dataset, so these are all in the filter.
+        let inside = parts(call);
+        let datasets = inside.iter().filter_map(|it| match sql.target(it.expr) {
+            Some(Target::Field(id)) => Some(id.dataset()),
+            _ => None,
+        });
+        let datasets: BTreeSet<_> = datasets.collect();
+        Some(if datasets.len() > 1 {
+            "count the rows of one dataset, with a `FILTER` that reads only that one"
+        } else {
+            "give the dataset whose rows are meant a metric with this aggregate, and use it \
+             as `AGG(dataset.metric)`"
+        })
     }
 
     /// Why the metric in `AGG` is blocked.
@@ -228,8 +252,14 @@ impl Blocker {
 pub(super) struct Outcome {
     components: Vec<Component>,
     blockers: Vec<Blocker>,
+    /// The position of the blocker to report.
+    primary: Option<usize>,
     /// Whether everything that the metric reaches was read.
     is_complete: bool,
+    /// Of the whole metric.
+    empty: Empty,
+    /// The position of each aggregate and what it gives over no rows, in order.
+    on_empty: Vec<(usize, EmptyInput)>,
 }
 
 impl Outcome {
@@ -238,15 +268,29 @@ impl Outcome {
         Self {
             components: Vec::new(),
             blockers: Vec::new(),
+            primary: None,
             is_complete: false,
+            empty: Empty::UNREAD,
+            on_empty: Vec::new(),
         }
     }
 
     pub(super) fn of(walk: &Walk<'_>) -> Self {
+        let empties = empty::all(walk);
+        let is_aggregate = |index| walk.stage(index) == Stage::Aggregate;
+        let is_call = |index| {
+            let part: Option<&Part<'_>> = walk.parts.get(index);
+            part.is_some_and(|it| matches!(it.expr.kind(), ExprKind::Call(_)))
+        };
+        let on_empty = empties.iter().enumerate();
         let mut found = Self {
-            components: Vec::new(),
-            blockers: Vec::new(),
             is_complete: true,
+            empty: empties.first().copied().unwrap_or(Empty::UNREAD),
+            on_empty: on_empty
+                .filter(|(index, _)| is_aggregate(*index) && is_call(*index))
+                .map(|(index, it)| (index, it.public()))
+                .collect(),
+            ..Self::unread()
         };
         let home = match walk.owner {
             Owner::Metric(MetricId::Dataset(id)) => Some(id),
@@ -259,7 +303,7 @@ impl Outcome {
             found.components.push(Component {
                 home: id.dataset(),
                 source: ComponentSource::Metric(id),
-                empty_input: EmptyInput::Unknown,
+                empty_input: found.empty.public(),
                 windowed_fields: windowed_fields(walk, 0),
             });
         }
@@ -270,6 +314,10 @@ impl Outcome {
         if found.blockers.is_empty() && !has_aggregate {
             found.block(walk, 0, BlockerKind::NoAggregate);
         }
+        // The first of equals.
+        let blockers = found.blockers.iter().enumerate();
+        let primary = blockers.min_by_key(|(_, it)| it.kind.rank());
+        found.primary = primary.map(|it| it.0);
         found
     }
 
@@ -315,7 +363,7 @@ impl Outcome {
                     (Some(home), true) => self.components.push(Component {
                         home,
                         source: ComponentSource::Aggregate(ExprId::new(walk.owner, index)),
-                        empty_input: EmptyInput::Unknown,
+                        empty_input: self.on_empty(index).unwrap_or(EmptyInput::Unknown),
                         windowed_fields: windowed_fields(walk, index),
                     }),
                 }
@@ -355,8 +403,17 @@ impl Outcome {
     }
 
     pub(super) fn primary_blocker(&self) -> Option<&Blocker> {
-        // The first of equals.
-        self.blockers.iter().min_by_key(|it| it.kind.rank())
+        self.blockers.get(self.primary?)
+    }
+
+    pub(super) fn empty(&self) -> Empty {
+        self.empty
+    }
+
+    /// `None` if the part is no aggregate.
+    pub(super) fn on_empty(&self, index: usize) -> Option<EmptyInput> {
+        let at = self.on_empty.binary_search_by_key(&index, |it| it.0).ok()?;
+        self.on_empty.get(at).map(|it| it.1)
     }
 }
 

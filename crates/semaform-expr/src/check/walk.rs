@@ -95,7 +95,7 @@ pub(super) fn walk(
     text: &str,
     known: &Known,
     owner: Owner,
-) -> (Checking, Outcome, Vec<Fault>) {
+) -> (Checking, Option<Outcome>, Vec<Fault>) {
     let parts = parts(sql.expr());
     let mut walk = Walk {
         sql,
@@ -128,7 +128,8 @@ pub(super) fn walk(
         }
     }
     walk.has_an_aggregate();
-    let outcome = Outcome::of(&walk);
+    let is_metric = matches!(owner, Owner::Metric(_));
+    let outcome = is_metric.then(|| Outcome::of(&walk));
     let (checking, faults) = walk.finish();
     (checking, outcome, faults)
 }
@@ -438,6 +439,15 @@ impl<'a> Walk<'a> {
             let message = "a dataset's metric needs an aggregate, such as `SUM`";
             self.fault(Code::NotAggregated, self.sql.expr().range(), message, None);
         }
+    }
+
+    pub(super) fn stage(&self, index: usize) -> Stage {
+        self.facts.get(index).map_or(Stage::Mixed, |it| it.stage)
+    }
+
+    pub(super) fn nullability(&self, index: usize) -> Nullability {
+        let facts = self.facts.get(index);
+        facts.map_or(Nullability::Unknown, |it| it.nullability)
     }
 
     pub(super) fn target(&self, part: &Expr) -> Option<&'a Target> {
