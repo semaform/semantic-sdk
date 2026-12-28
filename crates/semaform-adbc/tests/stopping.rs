@@ -370,9 +370,10 @@ fn a_list_cut_short_is_no_end() {
     for code in [Code::TimeLimit, Code::Cancelled] {
         let (_folder, log) = log();
         let mut connection = open(&log, "'test.catalog' = 'cut'");
-        let control = control(code, "objects - - -", &log);
+        let control = control(code, "second batch", &log);
         let error = soon(|| connection.objects(&ObjectFilter::default(), &control));
         check(&error, code, false);
+        assert_eq!(count(&log, "second batch"), 1);
     }
 }
 

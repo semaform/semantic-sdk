@@ -175,8 +175,10 @@ pub unsafe extern "C" fn get_objects(
             }
             "cut" => {
                 let cancels = Arc::clone(&connected.cancels);
+                let log = option(&connected.options, "test.log").map(str::to_owned);
                 let first = Some(batches.swap_remove(0));
                 let rest = std::iter::from_fn(move || {
+                    note(log.as_deref(), "second batch");
                     cancels.wait(before, Duration::from_secs(10));
                     None
                 });
