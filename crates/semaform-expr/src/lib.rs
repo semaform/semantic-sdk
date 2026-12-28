@@ -2,6 +2,7 @@
 
 mod debug;
 mod error;
+mod explain;
 mod parser;
 mod token;
 mod tree;

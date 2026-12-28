@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 /// A part of an expression. Clones share the tree below it.
 ///
-/// `Debug` prints a short form on one line, such as `(chain a (- b))` for `a - b`.
+/// `Debug` prints a short form, such as `(chain a (- b))` for `a - b`.
 #[derive(Clone)]
 pub struct Expr {
     // The pointer also gives the recursive types a size.

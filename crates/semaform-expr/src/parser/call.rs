@@ -1,6 +1,6 @@
 //! Calls with their clauses, and the forms with their own syntax.
 
-use super::{Failure, Parsed, Parser};
+use super::{Failure, MAX_NESTING, Parsed, Parser};
 use crate::token::{Keyword, Symbol, TokenKind};
 use crate::tree::{
     Arguments, Call, Case, CaseBranch, Cast, CastTarget, Direction, Expr, ExprKind, Extract,
@@ -352,9 +352,11 @@ impl Parser<'_> {
         }
         let start = self.at;
         let depth = self.depth;
-        if let Some(known) = self.positions.get(&start) {
+        // Past the limit, reading it again finds the token that is too deep.
+        let known = self.positions.get(&start);
+        if let Some(known) = known.filter(|known| depth + known.levels <= MAX_NESTING) {
             let known = known.clone();
-            self.reach(depth + known.levels, start)?;
+            self.deepest = self.deepest.max(depth + known.levels);
             self.at = known.end;
             return known.result;
         }

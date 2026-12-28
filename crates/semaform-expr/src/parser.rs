@@ -12,6 +12,7 @@ use std::ops::Range;
 
 use self::call::{Note, Remembered};
 use crate::error::{Code, ParseError};
+use crate::explain::Rejection;
 use crate::token::{Keyword, Symbol, Token, TokenKind, lex};
 use crate::tree::{
     ArithmeticOp, Between, Chain, ChainStep, Comparison, ComparisonOp, DatetimeKind, Expr,
@@ -45,15 +46,22 @@ pub(crate) fn parse(text: &str) -> Result<Expr, ParseError> {
         depth: 0,
         deepest: 0,
         positions: HashMap::new(),
+        value_end: 0,
+        test: 0..0,
     };
     let parsed = parser.expression().and_then(|expr| match parser.peek() {
         TokenKind::End => Ok(expr),
         _ => Err(parser.unexpected()),
     });
     parsed.map_err(|failure| match failure {
-        Failure::Unexpected(at) => {
-            ParseError::new(Code::Unexpected, parser.range_at(at), "unexpected text")
+        Failure::Unexpected(at) => Rejection {
+            text,
+            tokens: &parser.tokens,
+            at,
+            value_end: parser.value_end,
+            test: parser.test.clone(),
         }
+        .explain(),
         Failure::TooDeep(at) => ParseError::new(
             Code::OverLimit,
             parser.range_at(at),
@@ -76,6 +84,10 @@ struct Parser<'a> {
     deepest: usize,
     /// Every `POSITION` read so far, by its first token.
     positions: HashMap<usize, Remembered>,
+    /// The token after the last value read. Only for explaining errors, like `test`.
+    value_end: usize,
+    /// The tokens of the last comparison or test read.
+    test: Range<usize>,
 }
 
 impl Parser<'_> {
@@ -150,17 +162,11 @@ impl Parser<'_> {
 
     /// Goes one level deeper. `opener` is the token that adds the level.
     fn enter(&mut self, opener: usize) -> Parsed<()> {
-        self.reach(self.depth + 1, opener)?;
-        self.depth += 1;
-        Ok(())
-    }
-
-    /// Checks that `depth` levels are allowed.
-    fn reach(&mut self, depth: usize, opener: usize) -> Parsed<()> {
-        if depth > MAX_NESTING {
+        if self.depth == MAX_NESTING {
             return Err(Failure::TooDeep(opener));
         }
-        self.deepest = self.deepest.max(depth);
+        self.depth += 1;
+        self.deepest = self.deepest.max(self.depth);
         Ok(())
     }
 
@@ -255,7 +261,7 @@ impl Parser<'_> {
             left,
             right,
         };
-        Ok(self.close(start, ExprKind::Comparison(comparison)))
+        Ok(self.close_test(start, ExprKind::Comparison(comparison)))
     }
 
     /// `IS [NOT] NULL` or `IS [NOT] DISTINCT FROM value`.
@@ -269,7 +275,7 @@ impl Parser<'_> {
                 op_range: self.range_from(op_start),
                 operand: left,
             };
-            return Ok(self.close(start, ExprKind::IsNull(test)));
+            return Ok(self.close_test(start, ExprKind::IsNull(test)));
         }
         self.expect_word(Keyword::Distinct)?;
         self.expect_word(Keyword::From)?;
@@ -281,7 +287,7 @@ impl Parser<'_> {
             left,
             right,
         };
-        Ok(self.close(start, ExprKind::IsDistinctFrom(test)))
+        Ok(self.close_test(start, ExprKind::IsDistinctFrom(test)))
     }
 
     /// `[NOT] BETWEEN`, `IN`, `LIKE` or `ILIKE`.
@@ -305,7 +311,7 @@ impl Parser<'_> {
                     operand,
                     pattern,
                 };
-                Ok(self.close(start, ExprKind::Like(like)))
+                Ok(self.close_test(start, ExprKind::Like(like)))
             }
             _ => Err(self.unexpected()),
         }
@@ -330,7 +336,7 @@ impl Parser<'_> {
             low,
             high,
         };
-        Ok(self.close(start, ExprKind::Between(between)))
+        Ok(self.close_test(start, ExprKind::Between(between)))
     }
 
     fn in_list(
@@ -351,7 +357,7 @@ impl Parser<'_> {
             operand,
             items,
         };
-        Ok(self.close(start, ExprKind::InList(list)))
+        Ok(self.close_test(start, ExprKind::InList(list)))
     }
 
     /// An `IN` that may be the one of a `POSITION`.
@@ -368,6 +374,11 @@ impl Parser<'_> {
             note.several = list.items.len() > 1;
         }
         Ok(list)
+    }
+
+    fn close_test(&mut self, start: usize, kind: ExprKind) -> Expr {
+        self.test = start..self.at;
+        self.close(start, kind)
     }
 
     /// The expression from token `start` to the last token passed.
@@ -400,6 +411,7 @@ impl Parser<'_> {
             };
             let term = chain(factors, last, self.range_from(term_start));
             let Some(op) = additive_op(self.peek()) else {
+                self.value_end = self.at;
                 return Ok(chain(terms, term, self.range_from(start)));
             };
             terms.push((term, op, self.advance()));

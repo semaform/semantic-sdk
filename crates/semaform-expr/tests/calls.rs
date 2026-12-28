@@ -287,6 +287,12 @@ fn position_has_one_nesting_limit() {
     // An ordinary call would need one level less, but is another tree.
     assert!(parse_text(&inside(126, "POSITION(x IN (a))")).is_ok());
     assert_eq!(code(&inside(127, "POSITION(x IN (a))")), Code::OverLimit);
+    let text = inside(125, "POSITION(x IN (POSITION(f(y))))");
+    let error = parse_text(&text).unwrap_err();
+    assert_eq!(
+        (error.code, &text[error.range.start..]),
+        (Code::OverLimit, &*format!("f(y)))){}", ")".repeat(125)))
+    );
     assert!(parse_text(&inside(127, "POSITION((x), a)")).is_err());
     assert!(parse_text(&inside(127, "POSITION(x, a)")).is_ok());
 }
