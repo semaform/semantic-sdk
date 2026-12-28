@@ -581,14 +581,14 @@ fn one_mistake_gives_one_error() {
         // The last step is a string whatever the first gives.
         (
             "ABS(TRUE + 1 || 'x')",
-            "EXP046 TRUE + 1 || 'x', EXP046 TRUE",
+            "EXP046 TRUE, EXP046 TRUE + 1 || 'x'",
         ),
         (
             "ABS((TRUE + 1) || 'x')",
             "EXP046 (TRUE + 1) || 'x', EXP046 TRUE",
         ),
         ("LOWER(TRUE + 1)", "EXP046 TRUE"),
-        ("LOWER(TRUE + 1 + 2)", "EXP046 TRUE + 1 + 2, EXP046 TRUE"),
+        ("LOWER(TRUE + 1 + 2)", "EXP046 TRUE, EXP046 TRUE + 1 + 2"),
         (
             "LOWER((TRUE + 1) + 2)",
             "EXP046 (TRUE + 1) + 2, EXP046 TRUE",
@@ -598,7 +598,7 @@ fn one_mistake_gives_one_error() {
         ("CASE WHEN 1 THEN 2 END || 'a' LIKE 'b'", "EXP046 1"),
         ("LOWER(CASE WHEN 1 THEN 2 END)", "EXP046 1"),
     ] {
-        assert_eq!(field_faults(sql), [expected], "{sql}");
+        assert_eq!(field_faults(sql).join(", "), expected, "{sql}");
     }
 }
 
