@@ -846,6 +846,11 @@ version = "0.1.0"
 [[package]]
 name = "semaform-expr"
 version = "0.1.0"
+dependencies = [
+ "icu_properties",
+ "proptest",
+ "semaform-model",
+]
 
 [[package]]
 name = "semaform-model"
