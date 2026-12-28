@@ -85,6 +85,8 @@
 
 mod connection;
 mod connections;
+#[cfg_attr(not(test), expect(dead_code, reason = "used from Task 3 on"))]
+mod control;
 mod driver;
 mod error;
 mod file;
@@ -96,6 +98,7 @@ mod reference;
 
 pub use connection::Connection;
 pub use connections::{ConnectionProfile, Connections};
+pub use control::{Cancel, Control};
 pub use error::{Code, DriverFailure, DriverStatus, Error, Location};
 pub use find::{FoundDriver, Manifest, SearchPaths, platform};
 pub use load::LoadedDriver;
