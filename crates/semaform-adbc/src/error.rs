@@ -43,6 +43,10 @@ codes! {
     UnusableValue = "ADB007",
     /// An option or a connection is too large after lookup.
     TooLarge = "ADB008",
+    /// The driver was not found.
+    DriverNotFound = "ADB010",
+    /// A driver's manifest is broken or does not fit this platform.
+    InvalidManifest = "ADB011",
 }
 
 impl fmt::Display for Code {
@@ -132,6 +136,11 @@ impl Error {
             hint: None,
             driver: None,
         }))
+    }
+
+    pub(crate) fn with_code(mut self, code: Code) -> Self {
+        self.0.code = code;
+        self
     }
 
     pub(crate) fn with_location(mut self, location: Location) -> Self {

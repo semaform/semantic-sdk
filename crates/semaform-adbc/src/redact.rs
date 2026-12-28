@@ -95,7 +95,9 @@ fn forms(secret: &str) -> Vec<String> {
     let others = [
         encoded(secret),
         decoded(secret),
-        // As in Rust, in JSON, and twice as in Go.
+        // JSON may leave some control characters as they are. Then as in Rust, in JSON, and
+        // twice as in Go.
+        quoted(secret, String::from),
         quoted(secret, |c| c.escape_unicode().to_string()),
         quoted(secret, |c| format!("\\u{:04x}", u32::from(c))),
         quoted(secret, |c| format!("\\x{:02x}", u32::from(c))),
@@ -230,6 +232,7 @@ mod tests {
             assert_eq!(text(&[secret], "fine"), "fine");
         }
         assert_eq!(text(&["line1\nline2"], r"got line1\nline2"), "got ***");
+        assert_eq!(text(&["a\n\u{7f}b"], "is a\\n\u{7f}b!"), "is ***!");
         assert_eq!(text(&["%FF%FEab"], "is \u{fffd}\u{fffd}ab"), "is ***");
         for written in [
             r"ab\u{8}cd",
@@ -333,7 +336,7 @@ mod tests {
         prop_oneof![
             "[a-d@/%\" ]{0,12}",
             "[a-zA-Zäöß:&\\\\]{1,8}",
-            "(%[4-7][0-9A-F]|%F[EF]|[a-c\u{1}\u{8}]){1,8}"
+            "(%[4-7][0-9A-F]|%F[EF]|[a-c\n\u{1}\u{7f}]){1,8}"
         ]
     }
 

@@ -25,10 +25,7 @@ pub(crate) struct Document {
 pub(crate) fn read(path: &Path) -> Result<Document, Error> {
     let name = path.display().to_string();
     let failed = |why: &str| Error::new(Code::ReadFailed, format!("Cannot read `{name}`: {why}"));
-    let io = |error: std::io::Error| match error.kind() {
-        std::io::ErrorKind::Other => failed("it is not a regular file"),
-        kind => failed(&kind.to_string()),
-    };
+    let io = |error: std::io::Error| failed(&format!("it {}", why(&error)));
     let mut bytes = Vec::new();
     let file = open_regular(path).map_err(io)?;
     file.take(FILE_LIMIT + 1)
@@ -63,6 +60,15 @@ pub(crate) fn open_regular(path: &Path) -> std::io::Result<File> {
         Ok(file)
     } else {
         Err(irregular())
+    }
+}
+
+/// What is wrong with a file, to follow its name.
+pub(crate) fn why(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::Other => "is not a regular file".to_owned(),
+        std::io::ErrorKind::NotFound => "does not exist".to_owned(),
+        kind => format!("cannot be read ({kind})"),
     }
 }
 
