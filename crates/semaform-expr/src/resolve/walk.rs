@@ -24,7 +24,11 @@ pub(crate) enum Found<'a> {
         problem: Option<AggProblem>,
     },
     /// A call of `METRIC`, by its name.
-    Metric { range: Range<usize> },
+    Metric {
+        range: Range<usize>,
+        /// Whether the call without its name is an expression in parentheses.
+        can_drop_name: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +44,7 @@ impl Found<'_> {
     fn start(&self) -> usize {
         match self {
             Self::Name { node, .. } | Self::DateUnit { node, .. } => node.range().start,
-            Self::Agg { range, .. } | Self::Metric { range } => range.start,
+            Self::Agg { range, .. } | Self::Metric { range, .. } => range.start,
         }
     }
 }
@@ -89,23 +93,23 @@ fn visit_call<'a>(
     if is("METRIC") {
         found.push(Found::Metric {
             range: call.name.range.clone(),
+            can_drop_name: matches!(&call.arguments, Arguments::Ordinary(items) if items.len() == 1)
+                && call.within_group.is_none()
+                && call.filter.is_none()
+                && call.over.is_none(),
         });
     }
-    let takes_unit = is("DATEADD") || is("DATEDIFF");
-    match &call.arguments {
-        Arguments::Star(_) => {}
-        Arguments::Ordinary(items) => match items.split_first() {
-            Some((first, rest)) if takes_unit => {
-                if let ExprKind::Name(name) = first.kind() {
-                    found.push(Found::DateUnit { node: first, name });
-                } else {
-                    open.push(first);
-                }
-                open.extend(rest);
-            }
-            _ => open.extend(items),
-        },
-        Arguments::Distinct { items, .. } => open.extend(items),
+    let items = match &call.arguments {
+        Arguments::Star(_) => &[][..],
+        Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => items,
+    };
+    let unit = items.first().filter(|_| is("DATEADD") || is("DATEDIFF"));
+    match unit.map(|node| (node, node.kind())) {
+        Some((node, ExprKind::Name(name))) => {
+            found.push(Found::DateUnit { node, name });
+            open.extend(items.iter().skip(1));
+        }
+        _ => open.extend(items),
     }
     push_order(call.within_group.as_ref(), open);
     open.extend(call.filter.iter().map(|filter| &filter.predicate));

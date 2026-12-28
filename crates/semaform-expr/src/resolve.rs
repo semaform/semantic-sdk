@@ -75,6 +75,7 @@ pub fn resolve(model: Arc<SemanticModel>) -> Result<Resolved, ResolveError> {
     let mut sink = Sink::new(1_000, 1_000);
     let symbols = Symbols::build(&model, id, &mut sink);
     let mut reader = Reader {
+        model: &model,
         symbols: &symbols,
         sink,
     };
@@ -88,10 +89,12 @@ pub fn resolve(model: Arc<SemanticModel>) -> Result<Resolved, ResolveError> {
             reader.read(field.expression(), Scope::Field(id), &subject)
         };
         let resolved: Vec<_> = dataset.fields().iter().map(read).collect();
+        let columns: Vec<_> = resolved.iter().map(only_column).collect();
         for (index, field) in dataset.fields().iter().enumerate() {
             let own = FieldId { dataset: id, index };
             let subject = Subject::field(dataset, field);
-            reader.warn_of_shadows(field.expression(), own, &resolved, &subject);
+            let sql = resolved.get(index).and_then(portable);
+            reader.warn_of_shadows(field.expression(), own, sql, &columns, &subject);
         }
         fields.push(all(resolved));
         let read = |metric| {
@@ -131,6 +134,7 @@ fn all<T>(items: impl IntoIterator<Item = Option<T>>) -> Option<Vec<T>> {
 }
 
 struct Reader<'a> {
+    model: &'a SemanticModel,
     symbols: &'a Symbols,
     sink: Sink,
 }
@@ -170,6 +174,7 @@ impl Reader<'_> {
         subject: &Subject,
     ) -> Vec<Reference> {
         let resolver = Resolver {
+            model: self.model,
             symbols: self.symbols,
             scope,
         };
@@ -199,14 +204,15 @@ impl Reader<'_> {
         &mut self,
         expression: &Expression,
         own: FieldId,
-        fields: &[Option<ResolvedExpression>],
+        sql: Option<&ResolvedSql>,
+        columns: &[Definition],
         subject: &Subject,
     ) {
         let Some(source) = expression.sql() else {
             return;
         };
         let mut warned = HashSet::new();
-        for reference in portable(fields, own).map_or(&[][..], ResolvedSql::references) {
+        for reference in sql.map_or(&[][..], ResolvedSql::references) {
             let Target::SourceColumn(column) = &reference.target else {
                 continue;
             };
@@ -215,10 +221,12 @@ impl Reader<'_> {
             else {
                 continue;
             };
-            let Some(definition) = portable(fields, other).map(ResolvedSql::expr) else {
-                continue;
+            let is_same = match columns.get(other.index) {
+                None | Some(Definition::Unknown) => true,
+                Some(Definition::Column(column)) => *column == name,
+                Some(Definition::Computed) => false,
             };
-            if other == own || is_column(definition, &name) || !warned.insert(name) {
+            if other == own || is_same || !warned.insert(name) {
                 continue;
             }
             let problem = Problem::shadow(column, reference.name.range());
@@ -228,21 +236,32 @@ impl Reader<'_> {
     }
 }
 
-fn portable(fields: &[Option<ResolvedExpression>], id: FieldId) -> Option<&ResolvedSql> {
-    match fields.get(id.index)? {
-        Some(ResolvedExpression::Portable(sql)) => Some(sql),
-        _ => None,
+/// What a field is, to tell whether its name could mislead.
+enum Definition {
+    /// Not portable, or it does not parse.
+    Unknown,
+    /// Just this column.
+    Column(SqlName),
+    Computed,
+}
+
+fn only_column(field: &Option<ResolvedExpression>) -> Definition {
+    let Some(sql) = portable(field) else {
+        return Definition::Unknown;
+    };
+    match sql.expr().kind() {
+        ExprKind::Name(name) => match name.parts.as_slice() {
+            [column] => Definition::Column(SqlName::written(column)),
+            _ => Definition::Computed,
+        },
+        _ => Definition::Computed,
     }
 }
 
-/// Whether an expression is only this column.
-fn is_column(expr: &Expr, name: &SqlName) -> bool {
-    match expr.kind() {
-        ExprKind::Name(written) => match written.parts.as_slice() {
-            [column] => SqlName::written(column) == *name,
-            _ => false,
-        },
-        _ => false,
+fn portable(expression: &Option<ResolvedExpression>) -> Option<&ResolvedSql> {
+    match expression {
+        Some(ResolvedExpression::Portable(sql)) => Some(sql),
+        _ => None,
     }
 }
 
@@ -256,7 +275,7 @@ fn key(problem: &Problem, found: &Found<'_>) -> (Code, bool, Vec<SqlName>, Optio
         } => (problem.code, *inside_agg, parts(name), None),
         Found::DateUnit { name, .. } => (problem.code, false, parts(name), None),
         // Calls are told apart by their place.
-        Found::Agg { range, .. } | Found::Metric { range } => {
+        Found::Agg { range, .. } | Found::Metric { range, .. } => {
             (problem.code, false, Vec::new(), Some(range.start))
         }
     }

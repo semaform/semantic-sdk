@@ -35,6 +35,11 @@ impl SqlName {
         Self(self.0.to_uppercase())
     }
 
+    /// The qualifier of source columns.
+    pub(crate) fn source() -> Self {
+        Self("SOURCE".to_owned())
+    }
+
     pub(crate) fn is(&self, name: &str) -> bool {
         self.0 == name
     }

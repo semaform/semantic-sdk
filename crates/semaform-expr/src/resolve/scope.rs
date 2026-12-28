@@ -2,14 +2,14 @@
 
 use std::ops::Range;
 
-use semaform_model::Related;
+use semaform_model::{Field, Related, SemanticModel};
 
-use super::ids::DatasetId;
+use super::ids::{DatasetId, FieldId};
 use super::resolved::{DatePart, Target};
-use super::symbols::Symbols;
+use super::symbols::{Lookup, Member, Symbols};
 use super::walk::{AggProblem, Found};
 use crate::error::Code;
-use crate::names::{SqlName, as_written, excerpt, is_too_long};
+use crate::names::{SqlName, as_written, excerpt, is_too_long, reference_to};
 use crate::tree::{Ident, QualifiedName};
 
 /// Whose expression it is.
@@ -74,6 +74,7 @@ impl From<Problem> for Outcome {
 }
 
 pub(crate) struct Resolver<'a> {
+    pub(crate) model: &'a SemanticModel,
     pub(crate) symbols: &'a Symbols,
     pub(crate) scope: Scope,
 }
@@ -91,11 +92,14 @@ impl Resolver<'_> {
             } => self.name(name, node.range(), *inside_agg),
             Found::DateUnit { node, name } => date_unit(name, node.range()),
             Found::Agg { range, problem } => self.agg(range.clone(), *problem),
-            Found::Metric { range } => {
+            Found::Metric {
+                range,
+                can_drop_name,
+            } => {
                 let message =
                     "`METRIC` cannot be called: an entry in `metrics` is a metric already";
                 let mut problem = Problem::new(Code::ReservedMetric, range.clone(), message);
-                problem.hint = Some("write only what is in its parentheses".to_owned());
+                problem.hint = can_drop_name.then(|| "leave out the word `METRIC`".to_owned());
                 problem.into()
             }
         }
@@ -125,10 +129,14 @@ impl Resolver<'_> {
         Problem::new(Code::MisplacedAgg, range, message).into()
     }
 
-    fn name(&self, name: &QualifiedName, range: Range<usize>, _inside_agg: bool) -> Outcome {
+    fn name(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Outcome {
         match self.scope {
             Scope::Field(dataset) => self.in_field(dataset, name, range),
-            Scope::DatasetMetric(_) | Scope::Model => Outcome::Nothing,
+            Scope::DatasetMetric(dataset) if inside_agg => {
+                self.source_measure(dataset, name, range)
+            }
+            Scope::DatasetMetric(dataset) => self.in_dataset_metric(dataset, name, range),
+            Scope::Model => Outcome::Nothing,
         }
     }
 
@@ -159,6 +167,149 @@ impl Resolver<'_> {
         }
     }
 
+    fn in_dataset_metric(
+        &self,
+        dataset: DatasetId,
+        name: &QualifiedName,
+        range: Range<usize>,
+    ) -> Outcome {
+        let field = match name.parts.as_slice() {
+            [field] => field,
+            [qualifier, column] if is_source(qualifier) => {
+                return self.source_name(dataset, column, range, Target::SourceColumn);
+            }
+            parts => return self.wrong_qualifier(dataset, name, parts, range).into(),
+        };
+        let key = SqlName::written(field);
+        match self.symbols.member(dataset, &key) {
+            Lookup::Found(Member::Field(id)) => Outcome::Target(Target::Field(id)),
+            Lookup::Found(Member::Metric(_)) => sibling_metric(name, range).into(),
+            Lookup::Reported => Outcome::Nothing,
+            Lookup::Missing => {
+                if let Some(problem) = too_long(field) {
+                    return problem.into();
+                }
+                let near = self.near_field(dataset, &key);
+                let instead = near.or_else(|| self.source_column(dataset, field));
+                let message = format!("the dataset declares no field `{}`", show(name));
+                Problem::new(Code::UnknownField, range, message)
+                    .write(instead)
+                    .into()
+            }
+        }
+    }
+
+    /// The argument of `AGG` in a dataset's metric.
+    fn source_measure(
+        &self,
+        dataset: DatasetId,
+        name: &QualifiedName,
+        range: Range<usize>,
+    ) -> Outcome {
+        let mut instead = None;
+        match name.parts.as_slice() {
+            [qualifier, measure] if is_source(qualifier) => {
+                return self.source_name(dataset, measure, range, Target::SourceMeasure);
+            }
+            [measure] => match self.symbols.member(dataset, &SqlName::written(measure)) {
+                Lookup::Found(Member::Metric(_)) => return sibling_metric(name, range).into(),
+                Lookup::Reported => return Outcome::Nothing,
+                Lookup::Found(Member::Field(_)) => {}
+                Lookup::Missing => instead = self.source_column(dataset, measure),
+            },
+            _ => {}
+        }
+        let message = format!(
+            "`{}` is not a measure of the source, which is written as in `source.total`",
+            show(name)
+        );
+        Problem::new(Code::WrongQualifier, range, message)
+            .write(instead)
+            .into()
+    }
+
+    /// A column or measure after the qualifier `source`.
+    fn source_name(
+        &self,
+        dataset: DatasetId,
+        column: &Ident,
+        range: Range<usize>,
+        target: fn(Ident) -> Target,
+    ) -> Outcome {
+        let field = match self.symbols.member(dataset, &SqlName::source()) {
+            Lookup::Found(Member::Field(field)) => field,
+            Lookup::Reported => return Outcome::Nothing,
+            Lookup::Found(Member::Metric(_)) | Lookup::Missing => {
+                return match too_long(column) {
+                    Some(problem) => problem.into(),
+                    None => Outcome::Target(target(column.clone())),
+                };
+            }
+        };
+        let message = "`source` is a field of this dataset, so its metrics cannot use columns \
+                       or measures of the source";
+        let mut problem = Problem::new(Code::SourceIsField, range, message);
+        problem
+            .related
+            .extend(self.field(field).map(|field| Related {
+                message: "the field".to_owned(),
+                span: field.name().span,
+            }));
+        problem.into()
+    }
+
+    /// A dataset's metric uses a qualifier other than `source`.
+    fn wrong_qualifier(
+        &self,
+        dataset: DatasetId,
+        name: &QualifiedName,
+        parts: &[Ident],
+        range: Range<usize>,
+    ) -> Problem {
+        let near_dataset = |qualifier| self.symbols.near_dataset(&SqlName::written(qualifier));
+        let (rule, instead) = match parts {
+            [qualifier, member] if near_dataset(qualifier) == Some(dataset) => (
+                "a dataset's metric uses its own fields without a qualifier",
+                self.near_field(dataset, &SqlName::written(member)),
+            ),
+            [qualifier, _] if near_dataset(qualifier).is_some() => (
+                "a metric that uses another dataset belongs in the model's `metrics`",
+                None,
+            ),
+            [qualifier, column] if SqlName::written(qualifier).loose().is("SOURCE") => (
+                "in quotes, `source` must be in upper case",
+                self.source_column(dataset, column),
+            ),
+            _ => (
+                "a dataset's metric uses `field`, or `source.column` for a source column",
+                None,
+            ),
+        };
+        let message = format!("`{}` cannot be used here: {rule}", show(name));
+        Problem::new(Code::WrongQualifier, range, message).write(instead)
+    }
+
+    /// How to write the field that a name misses only by case or quotes.
+    fn near_field(&self, dataset: DatasetId, name: &SqlName) -> Option<String> {
+        match self.symbols.near_member(dataset, name)? {
+            Member::Field(id) => reference_to(&self.field(id)?.name().value),
+            Member::Metric(_) => None,
+        }
+    }
+
+    /// How a dataset's metric uses a source column, if it can.
+    fn source_column(&self, dataset: DatasetId, column: &Ident) -> Option<String> {
+        match self.symbols.member(dataset, &SqlName::source()) {
+            Lookup::Found(Member::Field(_)) | Lookup::Reported => None,
+            _ => Some(format!("source.{}", as_written(column))),
+        }
+    }
+
+    fn field(&self, id: FieldId) -> Option<&Field> {
+        let dataset = self.model.datasets().get(id.dataset.index)?;
+        dataset.fields().get(id.index)
+    }
+
     /// Whether a qualifier names this dataset.
     fn names(&self, qualifier: &Ident, dataset: DatasetId) -> bool {
         self.symbols.near_dataset(&SqlName::written(qualifier)) == Some(dataset)
@@ -167,7 +318,15 @@ impl Resolver<'_> {
 
 /// Whether a qualifier means the dataset's source, where that has a meaning.
 fn is_source(qualifier: &Ident) -> bool {
-    SqlName::written(qualifier).is("SOURCE")
+    SqlName::written(qualifier) == SqlName::source()
+}
+
+fn sibling_metric(name: &QualifiedName, range: Range<usize>) -> Problem {
+    let message = format!(
+        "`{}` is a metric, and a dataset's metric cannot use another one or itself",
+        show(name)
+    );
+    Problem::new(Code::MisplacedMetric, range, message)
 }
 
 fn too_long(ident: &Ident) -> Option<Problem> {

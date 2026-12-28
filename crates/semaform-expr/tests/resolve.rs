@@ -80,13 +80,14 @@ fn the_unit_of_a_date_function_is_no_reference() {
     let model = resolved(&with_fields(&[
         ("a", "'DATEADD(day, day, DATEDIFF(MONTH, b, c))'"),
         ("b", "'DATEADD(1, 2) + f(day)'"),
+        ("c", "'DATEADD(DISTINCT day, d)'"),
     ]));
     let shown: Vec<_> = model
         .fields()
         .map(|id| targets(&model, portable(model.field_expression(id))).join(", "))
         .collect();
     let first = "part Day, column day, part Month, column b, column c";
-    assert_eq!(shown, [first, "column day"]);
+    assert_eq!(shown, [first, "column day", "part Day, column d"]);
 }
 
 #[test]
@@ -204,4 +205,201 @@ fn an_error_prints_everything_about_it() {
                     qualifier, but a field uses the columns of its dataset's source by their \
                     names alone\n  hint: write `amount`";
     assert_eq!(error, expected);
+}
+
+const SHOP: &str = "\
+version: \"0.3.0.dev0\"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - {name: amount, expression: {sql: amount_cents / 100}}
+      - {name: order, expression: {sql: order_number}}
+      - {name: id, expression: {sql: o_id}}
+    metrics:
+      - {name: total, expression: {sql: SUM(amount)}}
+      - {name: foreign, expression: {nonportable_dialects: [{dialect: SNOWFLAKE, expression: x}]}}
+";
+const CUSTOMERS: &str = "  - name: customers
+    source: sales.public.customers
+    fields:
+      - {name: id, expression: {sql: c_id}}
+      - {name: region, expression: {sql: c_region}}
+    metrics:
+      - {name: headcount, expression: {sql: COUNT(id)}}
+";
+
+/// The shop with `sql` as the metric `mine` of `orders`.
+fn as_dataset_metric(sql: &str) -> String {
+    format!("{SHOP}      - {{name: mine, expression: {{sql: {sql:?}}}}}\n{CUSTOMERS}")
+}
+
+/// The targets of the last metric, or the codes of the errors, each with what its hint
+/// says to write.
+fn outcome(text: &str) -> String {
+    match resolve(load(text)) {
+        Ok(Resolved { model, .. }) => {
+            let of_datasets = |id: &MetricId| matches!(id, MetricId::Dataset(_));
+            let last = match model.model().metrics() {
+                [] => model.metrics().filter(of_datasets).nth(2),
+                _ => model.metrics().last(),
+            };
+            let sql = portable(last.and_then(|id| model.metric_expression(id)));
+            targets(&model, sql).join(", ")
+        }
+        Err(error) => {
+            let show = |it: &Diagnostic| match instead(it) {
+                Some(instead) => format!("{} -> {instead}", it.code),
+                None => it.code.to_string(),
+            };
+            let shown: Vec<_> = error.report.diagnostics.iter().map(show).collect();
+            shown.join(", ")
+        }
+    }
+}
+
+fn instead(diagnostic: &Diagnostic) -> Option<&str> {
+    let hint = diagnostic.hint.as_ref()?;
+    hint.strip_prefix("write `")?.strip_suffix('`')
+}
+
+/// Checks each outcome, and that doing what a hint says works.
+#[track_caller]
+fn check(document: impl Fn(&str) -> String, cases: &[(&str, &str)]) {
+    for (sql, expected) in cases {
+        assert_eq!(outcome(&document(sql)), *expected, "{sql}");
+        let Err(error) = resolve(load(&document(sql))) else {
+            continue;
+        };
+        if let [problem] = error.report.diagnostics.as_slice()
+            && let (Some(instead), Some(range)) = (instead(problem), problem.range.clone())
+        {
+            let mut fixed = (*sql).to_owned();
+            fixed.replace_range(range, instead);
+            if let Err(error) = resolve(load(&document(&fixed))) {
+                panic!("{sql} became {fixed}, which is no better: {error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dataset_metric_uses_its_dataset() {
+    check(
+        as_dataset_metric,
+        &[
+            ("SUM(amount)", "field orders.amount"),
+            (
+                "SUM(AMOUNT) / COUNT(\"AMOUNT\")",
+                "field orders.amount, field orders.amount",
+            ),
+            ("SUM(\"ORDER\")", "field orders.order"),
+            ("SUM(source.amount)", "column amount"),
+            ("SUM(SOURCE.\"Tax\")", "column Tax"),
+            ("SUM(\"SOURCE\".amount)", "column amount"),
+            ("AGG(source.sales)", "measure sales"),
+            (
+                "agg((source.sales)) / COUNT(id)",
+                "measure sales, field orders.id",
+            ),
+            ("SUM(\"source\".amount)", "EXP023 -> source.amount"),
+            ("SUM(gross)", "EXP020 -> source.gross"),
+            ("SUM(\"amount\")", "EXP020 -> amount"),
+            ("SUM(\"order\")", "EXP020 -> \"ORDER\""),
+            ("SUM(orders.amount)", "EXP023 -> amount"),
+            ("SUM(orders.\"order\")", "EXP023 -> \"ORDER\""),
+            ("SUM(orders.gross)", "EXP023"),
+            ("SUM(customers.id)", "EXP023"),
+            ("SUM(nope.id)", "EXP023"),
+            ("SUM(source.a.b)", "EXP023"),
+            ("total", "EXP024"),
+            ("AGG(total)", "EXP024"),
+            ("mine", "EXP024"),
+            ("AGG(amount)", "EXP023"),
+            ("AGG(sales)", "EXP023 -> source.sales"),
+            ("AGG(orders.total)", "EXP023"),
+            ("AGG()", "EXP025"),
+            ("AGG(*)", "EXP025"),
+            ("AGG(DISTINCT source.a)", "EXP025"),
+            ("AGG(source.a, source.b)", "EXP025"),
+            ("AGG(SUM(source.a, nope))", "EXP025"),
+            ("AGG(source.a) FILTER (WHERE x.y)", "EXP025"),
+            ("AGG(source.a) OVER (ORDER BY nope)", "EXP025"),
+            ("AGG(source.a) WITHIN GROUP (ORDER BY nope)", "EXP025"),
+            ("METRIC(SUM(amount))", "EXP026"),
+            ("METRIC(SUM(total))", "EXP026, EXP024"),
+            (
+                "nope + NOPE + AGG(nope)",
+                "EXP020 -> source.nope, EXP023 -> source.nope",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_field_named_source_hides_the_source() {
+    let document = |sql: &str| as_dataset_metric(sql).replace("name: amount,", "name: Source,");
+    let document = |sql: &str| document(sql).replace("SUM(amount)", "COUNT(id)");
+    let hidden = [
+        ("SUM(source)", "field orders.Source"),
+        ("SUM(source.amount)", "EXP028"),
+        ("AGG(source.sales)", "EXP028"),
+        // No hint, since `source.gross` would not work.
+        ("SUM(gross)", "EXP020"),
+        ("AGG(sales)", "EXP023"),
+        ("SUM(\"source\".amount)", "EXP023"),
+    ];
+    check(document, &hidden);
+    let text = document("SUM(source.amount)");
+    let error = resolve(load(&text)).expect_err("it is rejected");
+    let related = &error.report.diagnostics[0].related;
+    assert_eq!(slice(&text, related[0].span), "Source");
+}
+
+#[test]
+fn a_shared_expression_resolves_in_each_dataset() {
+    let document = |second_field: &str| {
+        format!(
+            "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: a\n    source: x.a\n    \
+             fields: [{{name: amount, expression: {{sql: x}}}}]\n    \
+             metrics: [{{name: total, expression: &total {{sql: SUM(amount)}}}}]\n  \
+             - name: b\n    source: x.b\n    \
+             fields: [{{name: {second_field}, expression: {{sql: x}}}}]\n    \
+             metrics: [{{name: total, expression: *total}}]\n"
+        )
+    };
+    let model = resolved(&document("amount"));
+    let found: Vec<_> = model
+        .metrics()
+        .map(|id| targets(&model, portable(model.metric_expression(id))).join(", "))
+        .collect();
+    assert_eq!(found, ["field a.amount", "field b.amount"]);
+
+    let text = document("other");
+    let error = resolve(load(&text)).expect_err("it is rejected");
+    let [problem] = error.report.diagnostics.as_slice() else {
+        panic!("{error}");
+    };
+    assert_eq!(slice(&text, problem.span), "amount");
+    let (dataset, name) = ("b".to_owned(), "total".to_owned());
+    assert_eq!(problem.subject, Subject::DatasetMetric { dataset, name });
+}
+
+#[test]
+fn a_shadow_is_only_a_warning() {
+    let text = with_fields(&[("amount", "gross / 100"), ("net", "amount - amount")]);
+    let resolved = resolve(load(&text)).expect("it resolves");
+    let [warning] = resolved.report.diagnostics.as_slice() else {
+        panic!("{:?}", resolved.report);
+    };
+    let found = (warning.code, warning.severity);
+    assert_eq!(
+        found,
+        (Code::ShadowedField, semaform_model::Severity::Warning)
+    );
+    let net = resolved.model.fields().nth(1).expect("a field");
+    let sql = portable(resolved.model.field_expression(net));
+    let columns = ["column amount", "column amount"];
+    assert_eq!(targets(&resolved.model, sql), columns);
 }
