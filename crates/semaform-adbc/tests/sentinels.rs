@@ -169,9 +169,10 @@ fn every_failure() {
     );
 }
 
-proptest! {
-    #[test]
-    fn random_secrets(written in "[QXZ]{1,12}", looked_up in "[QXZ/% ]{1,12}") {
+#[test]
+fn random_secrets() {
+    let driver = load(&profile("d", Some(&test_driver()), "")).unwrap();
+    proptest!(|(written in "[QXZ]{1,12}", looked_up in "[QXZ/% ]{1,12}")| {
         let text = format!(
             "password = '{written}'\nuri = 'x://${{SECRET}}'\n'test.fail' = 'open'\n\
              'test.say' = 'a {{password}} b {{uri}} c {{uri|percent}} {{uri|quoted}}'\n"
@@ -179,7 +180,7 @@ proptest! {
         let profile = profile("d", Some(&test_driver()), &text);
         let lookup = |_: &str| Ok::<_, ()>(Some(looked_up.clone()));
         let resolved = profile.resolve(lookup).unwrap();
-        let error = load(&profile).unwrap().open(&resolved).unwrap_err();
+        let error = driver.open(&resolved).unwrap_err();
         check_error(&error, Code::ConnectionFailed, &[&written, &looked_up]);
-    }
+    });
 }

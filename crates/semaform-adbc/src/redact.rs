@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::ops::Range;
 
 /// The most bytes of a message that are searched and shown. It does not bound memory, since
 /// ADBC has already copied the message and its details by then.
@@ -43,56 +44,192 @@ impl Secrets {
 
     /// Takes the secrets out of a message.
     ///
-    /// The message is indexed and each form of a secret read once, so that the work is
-    /// the sum of their sizes and not the product.
+    /// Encoders differ in what they escape, so the message is also searched with its escapes
+    /// undone. Each of these views is indexed and each form of a secret read once, so that
+    /// the work is the sum of their sizes and not the product.
     pub(crate) fn redact(&self, message: &str) -> Redacted {
         if message.len() > MESSAGE_LIMIT {
             return Redacted::Withheld(Reason::TooLong);
         }
-        let folded: Vec<char> = message.chars().map(|c| c.to_ascii_lowercase()).collect();
-        let mut short: HashSet<&[char]> = HashSet::new();
-        for length in 1..RUN {
-            short.extend(folded.windows(length));
-        }
-        let runs: HashSet<&[char]> = folded.windows(RUN).collect();
-
-        let mut found: HashSet<&[char]> = HashSet::new();
-        for secret in &self.0 {
-            for form in forms(secret) {
-                let form: Vec<char> = form.chars().map(|c| c.to_ascii_lowercase()).collect();
-                if form.len() >= RUN {
-                    found.extend(form.windows(RUN).filter_map(|run| runs.get(run)));
-                } else if short.contains(form.as_slice()) {
-                    return Redacted::Withheld(Reason::ShortSecret);
-                }
+        let forms: Vec<Vec<char>> = self.0.iter().flat_map(|secret| forms(secret)).collect();
+        let original = View::new(message);
+        let unescaped = original.undo(escape);
+        let views = [
+            original.undo(percent),
+            unescaped.as_ref().and_then(|view| view.undo(percent)),
+            unescaped,
+            Some(original),
+        ];
+        // For each character of the message, whether it is part of a secret.
+        let mut hidden = vec![false; message.chars().count()];
+        for view in views.iter().flatten() {
+            if !view.hide(&forms, &mut hidden) {
+                return Redacted::Withheld(Reason::ShortSecret);
             }
         }
-
         let mut out = String::with_capacity(message.len());
-        // Characters before this one are part of a secret.
-        let mut hidden_to = 0;
-        for (i, c) in message.chars().enumerate() {
-            if folded
-                .get(i..i + RUN)
-                .is_some_and(|run| found.contains(run))
-            {
-                if hidden_to < i || i == 0 {
-                    out.push_str("***");
-                }
-                hidden_to = i + RUN;
+        let mut last = false;
+        for (c, hidden) in message.chars().zip(hidden) {
+            match (hidden, last) {
+                (false, _) => out.push(c),
+                (true, false) => out.push_str("***"),
+                (true, true) => {}
             }
-            if i >= hidden_to {
-                out.push(c);
-            }
+            last = hidden;
         }
         Redacted::Text(out)
     }
 }
 
-/// How a driver may write a secret, each once. Upper and lower case do not matter.
-fn forms(secret: &str) -> Vec<String> {
-    let mut forms = vec![secret.to_owned()];
-    let others = [
+/// A message, or what it says when escapes are undone.
+struct View {
+    chars: Vec<char>,
+    /// For each character, which ones of the message it comes from.
+    places: Vec<Range<usize>>,
+}
+
+/// What an escape stands for.
+enum Unit {
+    Byte(u8),
+    Char(char),
+}
+
+impl View {
+    fn new(message: &str) -> Self {
+        let chars: Vec<char> = message.chars().collect();
+        let places = (0..chars.len()).map(|i| i..i + 1).collect();
+        Self { chars, places }
+    }
+
+    /// The view with escapes undone, if it has any. `read` reads the one at the start of the
+    /// characters, and says how long it is. Bytes that are not UTF-8 together are replaced.
+    fn undo(&self, read: fn(&[char]) -> Option<(Unit, usize)>) -> Option<Self> {
+        let mut bytes = Vec::with_capacity(self.chars.len());
+        let mut places = Vec::with_capacity(self.chars.len());
+        let mut any = false;
+        let mut i = 0;
+        while let Some(c) = self.chars.get(i) {
+            let escape = read(&self.chars[i..]);
+            any |= escape.is_some();
+            let (unit, length) = escape.unwrap_or((Unit::Char(*c), 1));
+            match unit {
+                Unit::Byte(byte) => bytes.push(byte),
+                Unit::Char(c) => bytes.extend(c.encode_utf8(&mut [0; 4]).bytes()),
+            }
+            places.resize(
+                bytes.len(),
+                self.places[i].start..self.places[i + length - 1].end,
+            );
+            i += length;
+        }
+        if !any {
+            return None;
+        }
+        let mut view = Self {
+            chars: Vec::with_capacity(bytes.len()),
+            places: Vec::with_capacity(bytes.len()),
+        };
+        let mut at = 0;
+        let mut add = |c, length: usize| {
+            view.chars.push(c);
+            view.places
+                .push(places[at].start..places[at + length - 1].end);
+            at += length;
+        };
+        for chunk in bytes.utf8_chunks() {
+            chunk.valid().chars().for_each(|c| add(c, c.len_utf8()));
+            if !chunk.invalid().is_empty() {
+                add(char::REPLACEMENT_CHARACTER, chunk.invalid().len());
+            }
+        }
+        Some(view)
+    }
+
+    /// Marks what the view has in common with a form. Gives `false` if it has a short one.
+    fn hide(&self, forms: &[Vec<char>], hidden: &mut [bool]) -> bool {
+        let chars: Vec<char> = self.chars.iter().map(char::to_ascii_lowercase).collect();
+        let mut short: HashSet<&[char]> = HashSet::new();
+        for length in 1..RUN {
+            short.extend(chars.windows(length));
+        }
+        let runs: HashSet<&[char]> = chars.windows(RUN).collect();
+        let mut found: HashSet<&[char]> = HashSet::new();
+        for form in forms {
+            if form.len() >= RUN {
+                found.extend(form.windows(RUN).filter_map(|run| runs.get(run)));
+            } else if short.contains(form.as_slice()) {
+                return false;
+            }
+        }
+        for (i, run) in chars.windows(RUN).enumerate() {
+            if found.contains(run) {
+                hidden[self.places[i].start..self.places[i + RUN - 1].end].fill(true);
+            }
+        }
+        true
+    }
+}
+
+/// The number that these characters are, all of them digits of 16.
+fn hex(digits: &[char]) -> Option<u32> {
+    let digits = digits.iter().map(|c| c.to_digit(16));
+    digits.reduce(|all, digit| all?.checked_mul(16)?.checked_add(digit?))?
+}
+
+/// Reads `%40`.
+fn percent(chars: &[char]) -> Option<(Unit, usize)> {
+    match chars {
+        // Two digits of 16 are at most 255.
+        ['%', high, low, ..] => Some((Unit::Byte(hex(&[*high, *low])? as u8), 3)),
+        _ => None,
+    }
+}
+
+/// Reads an escape of JSON, Rust, Go and similar languages.
+fn escape(chars: &[char]) -> Option<(Unit, usize)> {
+    let unit = |start: usize| match chars.get(start..start + 6)? {
+        ['\\', 'u', digits @ ..] => hex(digits),
+        _ => None,
+    };
+    let c = match chars {
+        ['\\', 'x', high, low, ..] => {
+            return Some((Unit::Byte(hex(&[*high, *low])? as u8), 4));
+        }
+        ['\\', 'u', '{', rest @ ..] => {
+            let length = rest.iter().take(7).position(|c| *c == '}')?;
+            let c = char::from_u32(hex(&rest[..length])?)?;
+            return Some((Unit::Char(c), length + 4));
+        }
+        ['\\', 'u', ..] => {
+            let first = unit(0)?;
+            if let Some(c) = char::from_u32(first) {
+                return Some((Unit::Char(c), 6));
+            }
+            // JSON writes characters above U+FFFF as two halves.
+            let halves = [first as u16, unit(6)? as u16];
+            let c = char::decode_utf16(halves).next()?.ok()?;
+            return Some((Unit::Char(c), 12));
+        }
+        ['\\', 'n', ..] => '\n',
+        ['\\', 'r', ..] => '\r',
+        ['\\', 't', ..] => '\t',
+        ['\\', 'a', ..] => '\x07',
+        ['\\', 'b', ..] => '\x08',
+        ['\\', 'v', ..] => '\x0b',
+        ['\\', 'f', ..] => '\x0c',
+        ['\\', c @ ('\\' | '"' | '\'' | '/'), ..] => *c,
+        _ => return None,
+    };
+    Some((Unit::Char(c), 2))
+}
+
+/// How a driver may write a secret, each once and in lower case. Escapes in the message are
+/// undone as well, but a message can be cut in the middle of one.
+fn forms(secret: &str) -> Vec<Vec<char>> {
+    let forms = [
+        secret.to_owned(),
+        // As in the query of a URL. A `+` in the secret is escaped there.
+        secret.replace(' ', "+"),
         encoded(secret),
         decoded(secret),
         // JSON may leave some control characters as they are. Then as in Rust, in JSON, and
@@ -109,12 +246,14 @@ fn forms(secret: &str) -> Vec<String> {
             c => format!("\\x{:02x}", u32::from(c)),
         }),
     ];
-    for form in others {
-        if !forms.contains(&form) {
-            forms.push(form);
+    let mut different: Vec<String> = Vec::new();
+    for form in forms {
+        if !different.contains(&form) {
+            different.push(form);
         }
     }
-    forms
+    let folded = |form: &String| form.chars().map(|c| c.to_ascii_lowercase()).collect();
+    different.iter().map(folded).collect()
 }
 
 /// The text with every byte percent-encoded that can be.
@@ -206,6 +345,33 @@ mod tests {
             assert_eq!(text(&["p@ss/wörd\"1"], &message), "failed: ***.");
         }
         assert_eq!(text(&["p%40ssword"], "failed: p@ssword."), "failed: ***.");
+    }
+
+    #[test]
+    fn any_escapes() {
+        for (secret, written) in [
+            ("abc-def_ghi", "abc%2Ddef%5Fghi"),
+            ("a&b<c>d", r"a\u0026b\u003cc\u003ed"),
+            ("a b+c d", "a+b%2Bc+d"),
+            ("http://x", r"http:\/\/x"),
+            ("a\u{1f600}b\u{f6}", r"a\ud83d\ude00b\u00F6"),
+            ("a\u{f6}'cd", r"a\xc3\xb6\'cd"),
+            ("k=a&b=c", r"k=a\u0026b%3dc"),
+            ("k=a&b=c", r"k%3Da%26b%3Dc"),
+        ] {
+            assert_eq!(text(&[secret], &format!("is {written}!")), "is ***!");
+        }
+        assert_eq!(redact(&["a-c"], "is a%2Dc"), SHORT);
+        // What is not a secret stays as it is.
+        for message in [
+            r"50% \d \u12 \u{zz} \ud83d x \",
+            "a%2Db",
+            "%",
+            r"\u{110000}",
+        ] {
+            assert_eq!(text(&["secret"], message), message);
+        }
+        assert_eq!(text(&["%zz\\q9"], r"is %zz\q9 %FF"), "is *** %FF");
     }
 
     #[test]
@@ -345,6 +511,39 @@ mod tests {
     }
 
     proptest! {
+        /// However an encoder decides for each character.
+        #[test]
+        fn any_choice_of_escapes(
+            chars in prop::collection::vec(
+                (prop::char::any().prop_filter("not around it", |c| !"()".contains(*c)), 0..4_u8),
+                4..20,
+            ),
+            percent in any::<bool>(),
+        ) {
+            let secret: String = chars.iter().map(|(c, _)| c).collect();
+            let mut written = String::new();
+            for (c, how) in chars {
+                if percent {
+                    let bytes = c.to_string().into_bytes();
+                    match how {
+                        0 | 1 if c != '%' => written.push(c),
+                        2 => written.extend(bytes.iter().map(|byte| format!("%{byte:02x}"))),
+                        _ => written.extend(bytes.iter().map(|byte| format!("%{byte:02X}"))),
+                    }
+                } else {
+                    match how {
+                        0 | 1 if c != '\\' => written.push(c),
+                        2 => written.extend(c.escape_unicode()),
+                        _ => {
+                            let units = c.encode_utf16(&mut [0; 2]).to_vec();
+                            written.extend(units.iter().map(|unit| format!("\\u{unit:04x}")));
+                        }
+                    }
+                }
+            }
+            prop_assert_eq!(text(&[&secret], &format!("({written})")), "(***)");
+        }
+
         #[test]
         fn nothing_longer_than_three_is_left(
             secrets in prop::collection::vec(secret(), 1..4),
@@ -377,9 +576,26 @@ mod tests {
                     }
                 }
                 Redacted::Withheld(_) => {
-                    let message = message.to_ascii_lowercase();
-                    let short = |form: &String| (1..4).contains(&form.chars().count());
-                    prop_assert!(forms.iter().any(|form| short(form) && message.contains(form)));
+                    // `\u{0}` stands for an escaped backslash meanwhile.
+                    let unquoted = message
+                        .to_ascii_lowercase()
+                        .replace(r"\\", "\0")
+                        .replace("\\\"", "\"")
+                        .replace(r"\n", "\n")
+                        .replace(r"\u{1}", "\u{1}")
+                        .replace(r"\u{7f}", "\u{7f}")
+                        .replace('\0', r"\");
+                    let decoded = |text: &str| forms_again(text).pop().unwrap();
+                    let views = [
+                        message.clone(),
+                        decoded(&message),
+                        decoded(&unquoted),
+                        unquoted,
+                    ];
+                    let views = views.map(|view| view.to_ascii_lowercase());
+                    let short = |form: &&String| (1..4).contains(&form.chars().count());
+                    let mut short = forms.iter().filter(short);
+                    prop_assert!(short.any(|form| views.iter().any(|view| view.contains(form))));
                 }
             }
         }

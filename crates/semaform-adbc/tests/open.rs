@@ -13,7 +13,8 @@ use adbc_driver_manager::ManagedDriver;
 use common::{load, profile, test_driver};
 use semaform_adbc::{Code, Connection, ConnectionProfile, Connections, Error};
 
-const CONTROL: [&str; 7] = [
+const CONTROL: [&str; 8] = [
+    "test.closed",
     "test.details",
     "test.fail",
     "test.say",
@@ -109,9 +110,11 @@ fn the_code_says_which_call_failed() {
         check_failure(&error, code);
         assert!(error.message().ends_with(": said this"), "{error}");
     }
-    let options = [("test.fail", "open"), ("test.sqlstate", "ab\"c1")];
-    let error = open(&options, "").unwrap_err();
-    assert_eq!(error.driver().unwrap().sqlstate, None);
+    for sqlstate in ["ab\"c1", "28", ""] {
+        let options = [("test.fail", "open"), ("test.sqlstate", sqlstate)];
+        let error = open(&options, "").unwrap_err();
+        assert_eq!(error.driver().unwrap().sqlstate, None);
+    }
 }
 
 /// Runs only in the child process that the next test starts.
@@ -148,12 +151,21 @@ fn another_profile_is_refused() {
     let copy = folder.path().join("copy");
     fs::copy(&library, &copy).unwrap();
     let loaded = load(&profile("test", Some(&library), "")).unwrap();
-    for (driver, path) in [
+    let text = library.to_str().unwrap();
+    let (parent, name) = text.rsplit_once('/').unwrap();
+    // They are equal as `Path`, but not as written.
+    let odd = [
+        format!("{parent}/./{name}"),
+        format!("{parent}//{name}"),
+        format!("{text}/"),
+    ];
+    let odd = odd.each_ref().map(|path| ("test", Some(Path::new(path))));
+    for (driver, path) in odd.into_iter().chain([
         ("other", Some(library.as_path())),
         ("test", Some(copy.as_path())),
         ("test", None),
         ("other", None),
-    ] {
+    ]) {
         let error = loaded.open(&resolved(driver, path)).unwrap_err();
         assert_eq!(error.code(), Code::OtherDriver);
         assert!(!seen.exists());
@@ -231,6 +243,8 @@ fn control_characters_are_escaped() {
         error.message().ends_with("red \\u{1b}[31m\nnext"),
         "{error}"
     );
+    // The limit is for what is shown, too.
+    check_withheld(&said(&"\u{1b}".repeat(12_000), "secret"));
 }
 
 #[test]
@@ -296,10 +310,15 @@ fn details_are_dropped_by_open() {
 
 #[test]
 fn a_connection_outlives_its_driver() {
-    let profile = connection(&[]);
+    let folder = tempfile::tempdir().unwrap();
+    let closed = folder.path().join("closed");
+    let profile = connection(&[("test.closed", closed.to_str().unwrap())]);
     let resolved = profile.resolve(|_| Ok::<_, ()>(None)).unwrap();
     let driver = load(&profile).unwrap();
     let connection = driver.open(&resolved).unwrap();
     drop((driver, resolved, profile));
+    assert!(!closed.exists());
     drop(connection);
+    let closed = fs::read_to_string(&closed).unwrap();
+    assert_eq!(closed, "connection\ndatabase\n");
 }

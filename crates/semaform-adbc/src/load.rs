@@ -11,7 +11,7 @@ use adbc_driver_manager::{ManagedConnection, ManagedDatabase, ManagedDriver};
 
 use crate::error::{Code, DriverFailure, Error, shown, shown_path};
 use crate::pin::PinnedDriver;
-use crate::redact::{Reason, Redacted, Secrets};
+use crate::redact::{MESSAGE_LIMIT, Reason, Redacted, Secrets};
 use crate::reference::ResolvedProfile;
 
 /// A driver that runs. Its library stays loaded until the process ends.
@@ -45,7 +45,9 @@ impl LoadedDriver {
     /// its database, and ADB022 if it fails to connect. The driver's message is included with
     /// all secrets removed, or withheld if that is not possible.
     pub fn open(&self, profile: &ResolvedProfile) -> Result<Connection, Error> {
-        if (&self.driver, &self.path) != (&profile.driver, &profile.path) {
+        // `Path` would call `/a/./b` and `/a/b` equal.
+        let written = |path: &Option<PathBuf>| path.clone().map(PathBuf::into_os_string);
+        if self.driver != profile.driver || written(&self.path) != written(&profile.path) {
             let message = format!(
                 "The connection {} uses {}, but the loaded driver is {}",
                 shown(&profile.name),
@@ -199,12 +201,15 @@ fn driver_error(
     let start = format!("The driver of connection {} {step}", shown(connection));
     let withheld = |why: &str| format!("{start}. Its message is withheld, because {why}");
     let (message, hint) = match secrets.redact(&error.message) {
-        Redacted::Text(text) => (format!("{start}: {}", printable(&text)), None),
+        Redacted::Text(text) => match printable(&text) {
+            Some(text) => (format!("{start}: {text}"), None),
+            None => (withheld(TOO_LONG), None),
+        },
         Redacted::Withheld(Reason::ShortSecret) => (
             withheld("the connection has a secret that is too short to be found in it"),
             Some("list options that are no secrets under `plain`"),
         ),
-        Redacted::Withheld(Reason::TooLong) => (withheld("it is longer than 64 KiB"), None),
+        Redacted::Withheld(Reason::TooLong) => (withheld(TOO_LONG), None),
     };
     let error = Error::new(code, message).with_driver(failure(error));
     match hint {
@@ -213,9 +218,11 @@ fn driver_error(
     }
 }
 
+const TOO_LONG: &str = "it is longer than 64 KiB";
+
 /// The text with control characters escaped, except for line breaks and tabs. A terminal could
-/// take them as commands.
-fn printable(text: &str) -> String {
+/// take them as commands. `None` if that makes it too long.
+fn printable(text: &str) -> Option<String> {
     let mut printable = String::with_capacity(text.len());
     for c in text.chars() {
         if c.is_control() && !matches!(c, '\n' | '\t') {
@@ -224,7 +231,7 @@ fn printable(text: &str) -> String {
             printable.push(c);
         }
     }
-    printable
+    (printable.len() <= MESSAGE_LIMIT).then_some(printable)
 }
 
 /// The message is left out: no value has been looked up yet that it could be compared with,

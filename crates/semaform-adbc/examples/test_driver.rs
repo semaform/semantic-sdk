@@ -10,6 +10,7 @@
 //! | `test.sqlstate` | The SQLSTATE of the error, `28000` if missing |
 //! | `test.details` | With `true`, the error has a detail with all options instead of a vendor code |
 //! | `test.seen` | A file that gets one line for each option |
+//! | `test.closed` | A file that gets a line when the connection is released, and the database |
 //!
 //! With the environment variable `TEST_DRIVER_FAIL_NEW` it fails before any option is set.
 //!
@@ -35,6 +36,19 @@ type Options = Vec<(String, String)>;
 fn option<'a>(options: &'a Options, name: &str) -> Option<&'a str> {
     let found = options.iter().find(|(key, _)| key == name);
     found.map(|(_, value)| value.as_str())
+}
+
+/// Adds a line to the file of `test.closed`, if there is one.
+fn closed(path: Option<&str>, what: &str) {
+    use std::io::Write;
+    if let Some(path) = path {
+        let mut file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(file, "{what}").unwrap();
+    }
 }
 
 /// The message with its placeholders filled in.
@@ -76,7 +90,7 @@ unsafe fn fail(error: *mut FFI_AdbcError, options: &Options) -> AdbcStatusCode {
     let sqlstate = option(options, "test.sqlstate")
         .unwrap_or("28000")
         .as_bytes();
-    error.sqlstate = std::array::from_fn(|i| sqlstate[i] as c_char);
+    error.sqlstate = std::array::from_fn(|i| *sqlstate.get(i).unwrap_or(&0) as c_char);
     error.release = Some(release_error);
     // ADBC reads details only with this vendor code. It has set `private_driver`.
     if option(options, "test.details") == Some("true") {
@@ -161,13 +175,28 @@ unsafe extern "C" fn database_release(
     _: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
     unsafe {
-        drop(Box::from_raw((*database).private_data.cast::<Options>()));
+        let options = Box::from_raw((*database).private_data.cast::<Options>());
+        closed(option(&options, "test.closed"), "database");
         (*database).private_data = std::ptr::null_mut();
     }
     ADBC_STATUS_OK
 }
 
-unsafe extern "C" fn connection_ok(
+unsafe extern "C" fn connection_release(
+    connection: *mut FFI_AdbcConnection,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    unsafe {
+        let path = (*connection).private_data.cast::<Option<String>>();
+        if !path.is_null() {
+            closed(Box::from_raw(path).as_deref(), "connection");
+            (*connection).private_data = std::ptr::null_mut();
+        }
+    }
+    ADBC_STATUS_OK
+}
+
+unsafe extern "C" fn connection_new(
     _: *mut FFI_AdbcConnection,
     _: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
@@ -175,14 +204,18 @@ unsafe extern "C" fn connection_ok(
 }
 
 unsafe extern "C" fn connection_init(
-    _: *mut FFI_AdbcConnection,
+    connection: *mut FFI_AdbcConnection,
     database: *mut FFI_AdbcDatabase,
     error: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
     let options = unsafe { options(database) };
     match option(options, "test.fail") {
         Some("open") => unsafe { fail(error, options) },
-        _ => ADBC_STATUS_OK,
+        _ => {
+            let path = Box::new(option(options, "test.closed").map(str::to_owned));
+            unsafe { (*connection).private_data = Box::into_raw(path).cast() };
+            ADBC_STATUS_OK
+        }
     }
 }
 
@@ -204,9 +237,9 @@ pub unsafe extern "C" fn AdbcDriverInit(
         DatabaseSetOption: Some(database_set_option),
         DatabaseInit: Some(database_init),
         DatabaseRelease: Some(database_release),
-        ConnectionNew: Some(connection_ok),
+        ConnectionNew: Some(connection_new),
         ConnectionInit: Some(connection_init),
-        ConnectionRelease: Some(connection_ok),
+        ConnectionRelease: Some(connection_release),
         ErrorGetDetailCount: Some(detail_count),
         ErrorGetDetail: Some(detail),
         ..FFI_AdbcDriver::default()

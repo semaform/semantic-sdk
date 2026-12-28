@@ -44,6 +44,8 @@ pub fn test_driver() -> PathBuf {
     let this = std::env::current_exe().unwrap();
     let library = this
         .ancestors()
+        // Not above Cargo's own folder, where someone else might have put a file.
+        .take_while(|folder| !folder.join("CACHEDIR.TAG").is_file())
         .map(|folder| folder.join(&name))
         .find(|path| path.is_file());
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver.rs");
