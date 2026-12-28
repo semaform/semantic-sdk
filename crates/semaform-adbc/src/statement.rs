@@ -1,26 +1,23 @@
 //! Running statements.
 #![forbid(unsafe_code)]
 
+use std::fmt;
+use std::iter::FusedIterator;
+
 use adbc_core::{Connection as _, Statement as _};
-use adbc_driver_manager::ManagedStatement;
+use arrow_array::RecordBatch;
+use arrow_schema::SchemaRef;
 
-use crate::connection::{Connection, stopped_error};
-use crate::control::{Control, Helper, Stop};
-use crate::driver::driver_error;
+use crate::connection::{Connection, Running, stopped_error};
+use crate::control::{Control, Stop};
+use crate::driver::{driver_error, text_error};
 use crate::error::{Code, Error, shown};
-
-/// A statement that the driver has. Its helper is dropped first, so that nothing cancels a
-/// statement that is gone.
-struct Running {
-    _helper: Option<Helper>,
-    statement: ManagedStatement,
-}
 
 impl Connection {
     /// Runs one statement that has no result, such as DDL, to its end. Gives how many rows it
     /// has changed if the driver knows that.
     ///
-    /// **Do not use it for a `SELECT`.** The result is not read, and success does not mean that
+    /// **Use [`query`](Self::query) for a `SELECT`.** Here the result is not read, and success does not mean that
     /// all of it could have been computed.
     ///
     /// The SQL goes to the driver as it is. Drivers differ in what they do with several
@@ -42,8 +39,34 @@ impl Connection {
         Ok(changed.and_then(|rows| u64::try_from(rows).ok()))
     }
 
+    /// Runs one statement and gives its result, batch by batch. See [`Rows`] for how to read it.
+    ///
+    /// Values are given as the driver gives them. The SQL goes to the driver as for
+    /// [`execute`](Self::execute).
+    ///
+    /// # Errors
+    ///
+    /// As for [`execute`](Self::execute). More errors can come while the result is read.
+    pub fn query(&mut self, sql: &str, control: &Control) -> Result<Rows<'_>, Error> {
+        let stop = control.start();
+        let mut running = self.give(sql, &stop)?;
+        let result = running.statement.execute();
+        self.go_on(&stop, true)?;
+        let result = result.map_err(|error| self.failed("run the statement", &error, true))?;
+        let schema = result.schema();
+        running.result = Some(result);
+        self.running = Some(running);
+        Ok(Rows {
+            connection: self,
+            stop,
+            schema,
+            done: false,
+        })
+    }
+
     /// Makes a statement and gives the driver its SQL, but does not run it.
     fn give(&mut self, sql: &str, stop: &Stop) -> Result<Running, Error> {
+        self.end_running();
         let unusable = if sql.trim().is_empty() {
             Some("is empty")
         } else if sql.contains('\0') {
@@ -69,6 +92,7 @@ impl Connection {
         })?;
         let mut running = Running {
             _helper: helper,
+            result: None,
             statement,
         };
         self.go_on(stop, false)?;
@@ -95,5 +119,95 @@ impl Connection {
             &self.secrets,
         )
         .with_may_have_run(may_have_run)
+    }
+}
+
+/// The result of a statement: an iterator over its batches. Some of them can have no rows.
+///
+/// **An error can come after good batches.** The result is complete only if `None` comes without
+/// an error before it. After an error there is `None` too. So look at each item, for example with
+/// `?`:
+///
+/// ```no_run
+/// # use semaform_adbc::{Connection, Control, Error};
+/// # fn count(connection: &mut Connection) -> Result<usize, Error> {
+/// let mut count = 0;
+/// for batch in connection.query("SELECT 1 AS a", &Control::default())? {
+///     count += batch?.num_rows();
+/// }
+/// # Ok(count)
+/// # }
+/// ```
+///
+/// Dropping it early ends the statement. A batch can be kept for longer than everything else.
+pub struct Rows<'c> {
+    connection: &'c mut Connection,
+    stop: Stop,
+    schema: SchemaRef,
+    done: bool,
+}
+
+impl Rows<'_> {
+    /// The names and types of the columns.
+    #[must_use]
+    pub fn schema(&self) -> SchemaRef {
+        SchemaRef::clone(&self.schema)
+    }
+
+    fn read(&mut self) -> Result<Option<RecordBatch>, Error> {
+        self.connection.go_on(&self.stop, true)?;
+        let running = self.connection.running.as_mut();
+        let Some(result) = running.and_then(|running| running.result.as_mut()) else {
+            return Ok(None);
+        };
+        let batch = result.next().transpose();
+        // A driver may end a result early when it is cancelled, without an error. So what it
+        // gave counts only if there was no reason to stop.
+        self.connection.go_on(&self.stop, true)?;
+        batch.map_err(|error| {
+            text_error(
+                Code::StatementFailed,
+                &self.connection.name,
+                "failed to read the result",
+                &error.to_string(),
+                &self.connection.secrets,
+            )
+            .with_may_have_run(true)
+        })
+    }
+}
+
+impl Iterator for Rows<'_> {
+    type Item = Result<RecordBatch, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let batch = self.read().transpose();
+        if !matches!(batch, Some(Ok(_))) {
+            self.done = true;
+            self.connection.end_running();
+        }
+        batch
+    }
+}
+
+impl FusedIterator for Rows<'_> {}
+
+impl Drop for Rows<'_> {
+    fn drop(&mut self) {
+        self.connection.end_running();
+    }
+}
+
+impl fmt::Debug for Rows<'_> {
+    /// Without the names of the columns, since some databases take them from the SQL.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Rows")
+            .field("connection", &self.connection.name)
+            .field("columns", &self.schema.fields().len())
+            .field("done", &self.done)
+            .finish_non_exhaustive()
     }
 }

@@ -64,3 +64,17 @@ fn running_took_too_long() {
     assert_eq!((code, may_have_run), (Code::TimeLimit, true));
     assert_eq!(lines, ["new", "sql", "run"]);
 }
+
+#[test]
+fn a_batch_took_too_long() {
+    let sql = "result batches;wait batch 0 300;late";
+    let (error, lines) = too_late(|connection, control| {
+        let mut rows = connection.query(sql, control)?;
+        rows.next().unwrap()
+    });
+    assert_eq!(
+        (error.code(), error.may_have_run()),
+        (Code::TimeLimit, true)
+    );
+    assert_eq!(lines[..4], ["new", "sql", "run", "batch"]);
+}

@@ -1,15 +1,29 @@
 //! An open connection.
 #![forbid(unsafe_code)]
 
-use adbc_driver_manager::{ManagedConnection, ManagedDatabase};
+use adbc_driver_manager::{ManagedConnection, ManagedDatabase, ManagedStatement};
+use arrow_array::RecordBatchReader;
 
-use crate::control::Stopped;
+use crate::control::{Helper, Stopped};
 use crate::error::{Code, Error, shown};
 use crate::redact::Secrets;
 
+/// A statement that the driver has, and its result.
+pub(crate) struct Running {
+    // Fields are dropped in this order, so that nothing cancels what is gone.
+    pub(crate) _helper: Option<Helper>,
+    pub(crate) result: Option<Box<dyn RecordBatchReader + Send>>,
+    pub(crate) statement: ManagedStatement,
+}
+
 /// An open connection. It is closed when it is dropped.
+///
+/// It runs one statement at a time. To run two at once, open two connections.
 pub struct Connection {
     // Fields are dropped in this order.
+    /// The statement whose result is being read. It is here and not in `Rows`, because safe code
+    /// can forget those without a drop.
+    pub(crate) running: Option<Running>,
     pub(crate) connection: ManagedConnection,
     pub(crate) _database: ManagedDatabase,
     /// What must not be in a message.
@@ -29,6 +43,13 @@ impl Connection {
     #[must_use]
     pub fn driver(&self) -> &str {
         &self.driver
+    }
+}
+
+impl Connection {
+    /// Ends the statement whose result was being read, if there is one.
+    pub(crate) fn end_running(&mut self) {
+        self.running = None;
     }
 }
 

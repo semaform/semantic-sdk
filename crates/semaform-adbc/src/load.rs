@@ -75,6 +75,7 @@ impl LoadedDriver {
             .new_connection()
             .map_err(|error| failed(Code::ConnectionFailed, "failed to connect", error))?;
         Ok(Connection {
+            running: None,
             connection,
             _database: database,
             secrets,

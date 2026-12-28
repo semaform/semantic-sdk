@@ -106,6 +106,8 @@ mod redact;
 mod reference;
 mod statement;
 
+pub use {arrow_array, arrow_schema};
+
 pub use connection::Connection;
 pub use connections::{ConnectionProfile, Connections};
 pub use control::{Cancel, Control};
@@ -114,3 +116,4 @@ pub use find::{FoundDriver, Manifest, SearchPaths, platform};
 pub use load::LoadedDriver;
 pub use pin::{DriverPin, DriverPins, PinnedDriver};
 pub use reference::{NotUnicode, ResolvedProfile, environment};
+pub use statement::Rows;

@@ -9,7 +9,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{lines, open, open_with};
-use semaform_adbc::{Cancel, Code, Control, Error};
+use semaform_adbc::arrow_array::RecordBatch;
+use semaform_adbc::{Cancel, Code, Connection, Control, Error};
 use tempfile::TempDir;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -180,6 +181,117 @@ fn failing_too_late_is_the_limit() {
         let error = soon(|| connection.execute(sql, &limit(100)));
         check(&error, Code::TimeLimit, may_have_run);
     }
+}
+
+fn query(
+    connection: &mut Connection,
+    sql: &str,
+    control: &Control,
+) -> Result<Vec<RecordBatch>, Error> {
+    connection.query(sql, control)?.collect()
+}
+
+#[test]
+fn a_limit_or_a_cancel_stops_query() {
+    for step in ["run", "batch 0", "batch 2"] {
+        for code in [Code::TimeLimit, Code::Cancelled] {
+            let (_folder, log) = log();
+            let mut connection = open(&log, "");
+            let sql = format!("result batches;wait {step} 10000");
+            let control = control(code, step.split(' ').next().unwrap(), &log);
+            let error = soon(|| query(&mut connection, &sql, &control));
+            check(&error, code, true);
+            assert_eq!(count(&log, "cancel"), 1);
+            let rest = query(&mut connection, "result batches", &limit(10_000));
+            assert_eq!(rest.unwrap().len(), 3);
+            assert_eq!(count(&log, "cancel"), 1);
+        }
+    }
+}
+
+#[test]
+fn the_time_between_batches_counts() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "");
+    let mut rows = connection.query("result batches", &limit(1000)).unwrap();
+    rows.next().unwrap().unwrap();
+    thread::sleep(Duration::from_millis(1100));
+    let error = rows.next().unwrap().unwrap_err();
+    check(&error, Code::TimeLimit, true);
+    assert!(rows.next().is_none());
+    assert_eq!(count(&log, "batch"), 1);
+}
+
+#[test]
+fn a_result_cut_short_is_no_end() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "");
+    let sql = "result batches;wait batch 1 10000;cut";
+    let error = soon(|| query(&mut connection, sql, &limit(100)));
+    check(&error, Code::TimeLimit, true);
+}
+
+#[test]
+fn a_late_batch_is_not_given() {
+    let (_folder, log) = log();
+    let mut connection = open_with(WITHOUT_CANCEL, &log, "");
+    let sql = "result batches;wait batch 0 300;late";
+    let mut rows = connection.query(sql, &limit(100)).unwrap();
+    check(&rows.next().unwrap().unwrap_err(), Code::TimeLimit, true);
+    assert!(rows.next().is_none());
+}
+
+#[test]
+fn a_forgotten_result_is_ended_first() {
+    for next in ["wait run 600", ""] {
+        let (_folder, log) = log();
+        let mut connection = open(&log, "");
+        let mut rows = connection.query("result batches", &limit(200)).unwrap();
+        rows.next().unwrap().unwrap();
+        std::mem::forget(rows);
+        let result = connection.execute(next, &Control::default());
+        let lines = lines(&log);
+        let at = |line: &str| lines.iter().position(|other| other == line);
+        let released = at("statement released").unwrap();
+        assert!(at("result released").unwrap() < released);
+        if next.is_empty() {
+            assert_eq!(result.unwrap_err().code(), Code::InvalidStatement);
+            assert_eq!(count(&log, "new"), 1);
+        } else {
+            result.unwrap();
+            assert_eq!(lines[released + 1], "new");
+            assert!(!lines[released..].contains(&"cancel".to_owned()));
+        }
+    }
+}
+
+#[test]
+fn a_forgotten_result_is_closed_with_the_connection() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "");
+    std::mem::forget(connection.query("result batches", &limit(10_000)).unwrap());
+    drop(connection);
+    assert_eq!(count(&log, "result released"), 1);
+    assert_eq!(lines(&log).last().unwrap(), "statement released");
+}
+
+#[test]
+fn dropping_rows_with_a_cancel_does_not_hang() {
+    let (_folder, log) = log();
+    let mut connection = open(&log, "");
+    let start = Instant::now();
+    for _ in 0..100 {
+        let cancel = Cancel::new();
+        let control = Control {
+            cancel: Some(cancel.clone()),
+            ..Control::default()
+        };
+        let rows = connection.query("result batches", &control).unwrap();
+        let cancels = thread::spawn(move || cancel.cancel());
+        drop(rows);
+        cancels.join().unwrap();
+    }
+    assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 /// Runs a test of this file in a process in which no thread can be started. True in there.

@@ -28,6 +28,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
+mod result;
 mod statement;
 
 use adbc_core::constants::{

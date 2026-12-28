@@ -10,6 +10,8 @@ publish.workspace = true
 adbc_core = "=0.25.0"
 adbc_driver_manager = "=0.25.0"
 adbc_ffi = "=0.25.0"
+arrow-array = { version = "60", default-features = false }
+arrow-schema = { version = "60", default-features = false }
 libc = "0.2"
 libloading = "0.8"
 sha2 = "0.11"
@@ -17,6 +19,7 @@ toml = { version = "1", default-features = false, features = ["parse", "std"] }
 
 [dev-dependencies]
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
+arrow-buffer = "60"
 proptest = "1.12"
 tempfile = "3"
 

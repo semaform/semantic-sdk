@@ -7,6 +7,7 @@
 //! | `deaf N` | The first N cancels have no effect |
 //! | `late` | Waits for the whole time and then goes on, cancelled or not |
 //! | `cut` | Ends a result without an error when it is cancelled |
+//! | `result NAME` | Which result it has, see `result.rs` |
 //! | `changed N` | How many rows it reports as changed |
 
 use std::ffi::{CStr, c_char};
@@ -47,20 +48,20 @@ impl Cancels {
 pub type Failure = (AdbcStatusCode, String);
 
 #[derive(Clone, Default)]
-struct Statement {
-    options: Options,
+pub struct Statement {
+    pub options: Options,
     /// Set once. Another thread may cancel at the same time.
     sql: OnceLock<String>,
     cancels: Arc<Cancels>,
 }
 
 impl Statement {
-    fn note(&self, what: &str) {
+    pub fn note(&self, what: &str) {
         note(option(&self.options, "test.log"), what);
     }
 
     /// What comes after this in a command that starts with it.
-    fn command(&self, start: &str) -> Option<&str> {
+    pub fn command(&self, start: &str) -> Option<&str> {
         let sql = self.sql.get().map_or("", String::as_str);
         let mut commands = sql.split(';').map(str::trim);
         commands.find_map(|command| {
@@ -74,7 +75,7 @@ impl Statement {
     }
 
     /// Does what the SQL says for this step.
-    fn step(&self, step: &str) -> Result<(), Failure> {
+    pub fn step(&self, step: &str) -> Result<(), Failure> {
         if let Some(time) = self.number(&format!("wait {step}")) {
             let time = Duration::from_millis(time);
             if self.command("late").is_some() {
@@ -143,7 +144,7 @@ pub unsafe extern "C" fn set_sql_query(
 
 pub unsafe extern "C" fn execute_query(
     raw: *mut FFI_AdbcStatement,
-    _result: *mut FFI_ArrowArrayStream,
+    result: *mut FFI_ArrowArrayStream,
     changed: *mut i64,
     error: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
@@ -151,6 +152,9 @@ pub unsafe extern "C" fn execute_query(
     statement.note("run");
     if let Err(failure) = statement.step("run") {
         return unsafe { answer(Err(failure), error, &statement.options) };
+    }
+    if !result.is_null() {
+        unsafe { result.write_unaligned(crate::result::result(statement)) };
     }
     if !changed.is_null() {
         let rows = statement.command("changed");
