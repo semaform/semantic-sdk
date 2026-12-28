@@ -70,6 +70,14 @@ codes! {
     ConnectionFailed = "ADB022",
     /// The connection is for another driver than the loaded one.
     OtherDriver = "ADB023",
+    /// The SQL is empty or has a NUL.
+    InvalidStatement = "ADB030",
+    /// The statement failed.
+    StatementFailed = "ADB031",
+    /// The time limit was reached.
+    TimeLimit = "ADB032",
+    /// The call was cancelled.
+    Cancelled = "ADB033",
 }
 
 impl fmt::Display for Code {
@@ -266,7 +274,6 @@ impl Error {
         self
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "used from Task 3 on"))]
     pub(crate) fn with_may_have_run(mut self, may_have_run: bool) -> Self {
         self.0.may_have_run = may_have_run;
         self

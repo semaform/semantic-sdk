@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use semaform_adbc::{ConnectionProfile, Connections, DriverPins, Error, LoadedDriver, SearchPaths};
+use semaform_adbc::{
+    Connection, ConnectionProfile, Connections, DriverPins, Error, LoadedDriver, SearchPaths,
+};
 
 /// `libNAME.so` or `libNAME.dylib`.
 pub fn library_name(name: &str) -> String {
@@ -38,7 +40,7 @@ pub fn define(name: &str, value: &Path) -> String {
     format!("-D{name}=\"{}\"", value.display())
 }
 
-/// The library of `examples/test_driver.rs`.
+/// The library of `examples/test_driver`.
 pub fn test_driver() -> PathBuf {
     let this = std::env::current_exe().unwrap();
     // Cargo puts tests somewhere in `deps` or `build` of the profile's folder, and examples in
@@ -50,18 +52,30 @@ pub fn test_driver() -> PathBuf {
         .and_then(Path::parent)
         .map(|folder| folder.join("examples").join(library_name("test_driver")))
         .filter(|path| path.is_file());
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver.rs");
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver");
     let changed = |path: &Path| path.metadata().unwrap().modified().unwrap();
+    let sources = std::fs::read_dir(sources).unwrap();
+    let newest = sources.map(|file| changed(&file.unwrap().path())).max();
     match library {
-        Some(library) if changed(&library) >= changed(&source) => library,
+        Some(library) if Some(changed(&library)) >= newest => library,
         _ => panic!("run `cargo build -p semaform-adbc --example test_driver` first"),
     }
 }
 
 /// Loads a driver of the tests with a pin of its own.
 pub fn load(profile: &ConnectionProfile) -> Result<LoadedDriver, Error> {
+    load_with(None, profile)
+}
+
+/// The same with this initializer in the pin.
+fn load_with(
+    initializer: Option<&str>,
+    profile: &ConnectionProfile,
+) -> Result<LoadedDriver, Error> {
     let found = profile.find_driver(&SearchPaths::new([])).unwrap();
-    let pins = DriverPins::new([found.to_pin()]).unwrap();
+    let mut pin = found.to_pin();
+    pin.entrypoint = initializer.map(str::to_owned);
+    let pins = DriverPins::new([pin]).unwrap();
     let pinned = found.check(&pins).unwrap();
     // SAFETY: tests load only fixtures of this crate, which are drivers with the usual
     // initializer, and do not change them meanwhile.
@@ -83,4 +97,29 @@ pub fn profile(driver: &str, path: Option<&Path>, options: &str) -> ConnectionPr
     );
     let connections = Connections::from_text("c.toml", &text).unwrap();
     connections.get("c").unwrap().clone()
+}
+
+/// Opens the test driver. `log` gets a line for each call for a statement or a lookup.
+/// `options` are as in [`profile`].
+pub fn open(log: &Path, options: &str) -> Connection {
+    opened(None, log, options)
+}
+
+/// The same with this initializer of the test driver.
+pub fn open_with(initializer: &str, log: &Path, options: &str) -> Connection {
+    opened(Some(initializer), log, options)
+}
+
+fn opened(initializer: Option<&str>, log: &Path, options: &str) -> Connection {
+    let options = format!("'test.log' = '{}'\n{options}", log.display());
+    let profile = profile("test", Some(&test_driver()), &options);
+    let resolved = profile.resolve(|_| Ok::<_, ()>(None)).unwrap();
+    let driver = load_with(initializer, &profile).unwrap();
+    driver.open(&resolved).unwrap()
+}
+
+/// The lines of a log. It has none if there was no call.
+pub fn lines(log: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
 }

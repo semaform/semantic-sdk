@@ -82,19 +82,29 @@
 //! | ADB021 | The driver failed to set up its database |
 //! | ADB022 | The driver failed to connect |
 //! | ADB023 | The connection is for another driver than the loaded one |
+//! | ADB030 | The SQL is empty or has a NUL |
+//! | ADB031 | The statement failed |
+//! | ADB032 | The time limit was reached |
+//! | ADB033 | The call was cancelled |
+
+// The tests in `held_back` use the helpers of the tests outside the crate.
+#[cfg(test)]
+extern crate self as semaform_adbc;
 
 mod connection;
 mod connections;
-#[cfg_attr(not(test), expect(dead_code, reason = "used from Task 3 on"))]
 mod control;
 mod driver;
 mod error;
 mod file;
 mod find;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod held_back;
 mod load;
 mod pin;
 mod redact;
 mod reference;
+mod statement;
 
 pub use connection::Connection;
 pub use connections::{ConnectionProfile, Connections};

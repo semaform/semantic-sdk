@@ -1118,6 +1118,7 @@ dependencies = [
  "adbc_core",
  "adbc_driver_manager",
  "adbc_ffi",
+ "arrow-array",
  "libc",
  "libloading",
  "proptest",

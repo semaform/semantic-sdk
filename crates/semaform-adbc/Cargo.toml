@@ -16,10 +16,12 @@ sha2 = "0.11"
 toml = { version = "1", default-features = false, features = ["parse", "std"] }
 
 [dev-dependencies]
+arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 proptest = "1.12"
 tempfile = "3"
 
 # The driver for the tests. It says and does what its options ask for.
 [[example]]
 name = "test_driver"
+path = "examples/test_driver/main.rs"
 crate-type = ["cdylib"]
