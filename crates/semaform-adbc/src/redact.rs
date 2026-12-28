@@ -528,11 +528,12 @@ mod tests {
     }
 
     fn secret() -> impl Strategy<Value = String> {
+        // Not `%5C`, since a backslash could make an escape that the test cannot undo.
         prop_oneof![
             "[a-d@/%\" ]{0,12}",
             // No escapes but those that the test can undo itself.
             r"([a-zA-Zäöß:&]|\\c){1,8}",
-            "(%[4-7][0-9A-F]|%F[EF]|[a-c\n\u{1}\u{7f}]){1,8}"
+            "(%[4-7][0-9ABDEF]|%F[EF]|[a-c\n\u{1}\u{7f}]){1,8}"
         ]
     }
 

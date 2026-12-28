@@ -11,6 +11,11 @@ metrics and source columns their names refer to, and reports errors with their p
 document. It also finds how two datasets join, or explains why there is not exactly one way. It checks functions, types and aggregates, finds what a query needs to compute each metric, and lists what only the warehouse can confirm, such as whether source columns exist.
 Run `cargo doc -p semaform-expr --open` for its documentation.
 
+`semaform-adbc` finds [ADBC](https://arrow.apache.org/adbc/) database drivers, compares them with
+the checksums that a project has pinned, and opens connections without showing credentials in
+errors. It does not run queries yet. [Database drivers](docs/drivers.md) explains how to install
+and pin a driver and how to write connections.
+
 The other crates are scaffolding only.
 
 Run `cargo test --workspace --locked` to check the workspace.
