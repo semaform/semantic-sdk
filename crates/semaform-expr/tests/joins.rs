@@ -569,6 +569,20 @@ fn ask(model: &ResolvedModel, from: &str, to: &str) -> String {
             assert_eq!((a, b), (from, to));
             "unconnected".to_owned()
         }
+        Err(PathError::WrongDirection { route }) => {
+            assert_eq!(route.first().map(|it| it.from), Some(from));
+            assert_eq!(route.last().map(|it| it.to), Some(to));
+            assert!(route.windows(2).all(|it| it[0].to == it[1].from));
+            let shown = route.iter().map(|it| {
+                let name = relationship_name(model, it.relationship);
+                match it.kind {
+                    CrossingKind::Step => name.to_owned(),
+                    CrossingKind::OneByKey { opposite } => format!("{name}(one, {opposite:?})"),
+                    CrossingKind::MayMatchSeveral => format!("{name}(several)"),
+                }
+            });
+            format!("wrong way: {}", shown.collect::<Vec<_>>().join(" "))
+        }
         Err(other) => format!("{other:?}"),
     }
 }
@@ -754,4 +768,110 @@ fn models_with_only_dialect_text_have_paths() {
     );
     let model = resolved(&text);
     assert_eq!(ask(&model, "a", "b"), "r");
+}
+
+#[test]
+fn a_connection_against_the_steps_is_shown() {
+    check_paths(
+        "customers* orders* returns*",
+        "o:orders>customers r:returns>customers",
+        &[
+            ("customers", "orders", "wrong way: o(one, DeclaredKey)"),
+            ("orders", "returns", "wrong way: o r(one, DeclaredKey)"),
+        ],
+    );
+    check_paths(
+        "customers* orders returns",
+        "o:orders>customers r:returns>customers",
+        &[
+            ("customers", "orders", "wrong way: o(several)"),
+            ("orders", "returns", "wrong way: o r(several)"),
+            ("returns", "orders", "wrong way: r o(several)"),
+        ],
+    );
+    check_paths(
+        "a b",
+        "r:a<b",
+        &[("a", "b", "wrong way: r(several)"), ("b", "a", "r")],
+    );
+}
+
+#[test]
+fn a_crossing_says_what_supports_the_other_direction() {
+    for (datasets, relationship, support) in [
+        ("a* b*", "r:a>b", "DeclaredKey"),
+        ("a* b", "r:a>b", "DefaultCardinality"),
+        ("a* b", "r:a>>b", "DeclaredCardinality"),
+    ] {
+        let expected = format!("wrong way: r(one, {support})");
+        check_paths(datasets, relationship, &[("b", "a", &expected)]);
+    }
+    check_paths(
+        "a b*",
+        "r:a<b",
+        &[("a", "b", "wrong way: r(one, DeclaredCardinality)")],
+    );
+}
+
+#[test]
+fn the_best_route_is_shown() {
+    // The direct way is as good as any.
+    check_paths(
+        "t s x* y* t2*",
+        "r:t2>s a:x>s b:y>x c:t2>y",
+        &[("s", "t2", "wrong way: r(one, DefaultCardinality)")],
+    );
+    // A long way that matches one row at each step, rather than a short one that may not.
+    let long = "wrong way: b(one, DefaultCardinality) c(one, DeclaredKey) d";
+    check_paths("s x* y* t", "a:t>s b:x>s c:y>x d:y>t", &[("s", "t", long)]);
+    // Fewer crossings of a kind come before fewer relationships.
+    check_paths(
+        "s x y t*",
+        "a:t>s b:s>x c:x>y d:t>y",
+        &[("s", "t", "wrong way: a(one, DefaultCardinality)")],
+    );
+    check_paths(
+        "s x* t* y",
+        "a:x>s b:t>x c:s>y d:t>y",
+        &[("s", "t", "wrong way: c d(one, DefaultCardinality)")],
+    );
+    // Equally good ones go by the order of the document, from the start.
+    check_paths(
+        "s x y t",
+        "a:t>y b:x>s c:y>s d:t>x",
+        &[("s", "t", "wrong way: b(several) d(several)")],
+    );
+    check_paths("s t", "a:t>s b:t>s", &[("s", "t", "wrong way: a(several)")]);
+}
+
+#[test]
+fn a_route_counts_crossings_in_its_own_direction() {
+    check_paths(
+        "s x* t y t2",
+        "a:s>x b:t>x c:s>y d:t2>y",
+        &[
+            ("s", "t", "wrong way: a b(several)"),
+            ("t", "s", "wrong way: b a(several)"),
+        ],
+    );
+    // Through `x` there are only steps from `t` to `s`, but not from `s` to `t`.
+    check_paths(
+        "s* x t* y",
+        "a:x>s b:t>x c:y>s d:y>t",
+        &[("s", "t", "wrong way: c(several) d"), ("t", "s", "b a")],
+    );
+}
+
+#[test]
+fn datasets_without_a_connection_are_unconnected() {
+    check_paths(
+        "a b c d",
+        "r:a>b s:c>c",
+        &[
+            ("a", "c", "unconnected"),
+            ("c", "a", "unconnected"),
+            ("c", "d", "unconnected"),
+            ("c", "c", ""),
+        ],
+    );
 }

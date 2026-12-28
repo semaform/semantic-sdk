@@ -1,8 +1,10 @@
 //! Finding the one path between two datasets, or why there is not exactly one.
 
-use std::collections::VecDeque;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
 
 use super::ids::{DatasetId, RelationshipId};
+use super::joins::{Direction, Link};
 use super::resolved::{ResolvedModel, Step, UniqueBy};
 
 /// The one way to get from a dataset to another by [`Step`]s.
@@ -103,9 +105,16 @@ impl ResolvedModel {
         if self.steps_from(from).is_none() || self.steps_from(to).is_none() {
             return Err(PathError::UnknownId);
         }
+        if from == to {
+            let steps = Vec::new();
+            return Ok(JoinPath { from, to, steps });
+        }
         let steps = &self.joins().steps;
         let Some(first) = shortest(steps, from, to) else {
-            return Err(PathError::Unconnected { from, to });
+            return Err(match route(&self.joins().links, steps.len(), from, to) {
+                Some(route) => PathError::WrongDirection { route },
+                None => PathError::Unconnected { from, to },
+            });
         };
         let path = |steps: &[&Step]| JoinPath {
             from,
@@ -210,8 +219,9 @@ fn detour<'a>(steps: &'a [Vec<Step>], path: &[&'a Step]) -> Option<Detour<'a>> {
     // Shared by all searches. If one of them has been to a dataset and found no way back to
     // the path further on, a later one, which has less of the path ahead, will not either.
     let mut reached = Reached::new(steps.len());
+    let mut queue = VecDeque::new();
     for (leaves_after, own) in path.iter().enumerate() {
-        let mut queue = VecDeque::from([own.from]);
+        queue.push_back(own.from);
         while let Some(at) = queue.pop_front() {
             for step in steps.get(at.index).into_iter().flatten() {
                 match places.get(step.to.index).copied().flatten() {
@@ -238,4 +248,95 @@ fn detour<'a>(steps: &'a [Vec<Step>], path: &[&'a Step]) -> Option<Detour<'a>> {
         }
     }
     None
+}
+
+/// What a route costs: crossings that can match several rows, crossings that only a key
+/// limits to one row, and all crossings. Compared in this order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Cost(usize, usize, usize);
+
+impl Cost {
+    fn and(self, kind: CrossingKind) -> Self {
+        let Self(several, one_by_key, all) = self;
+        match kind {
+            CrossingKind::Step => Self(several, one_by_key, all + 1),
+            CrossingKind::OneByKey { .. } => Self(several, one_by_key + 1, all + 1),
+            CrossingKind::MayMatchSeveral => Self(several + 1, one_by_key, all + 1),
+        }
+    }
+}
+
+fn kind(direction: &Direction, opposite: &Direction) -> CrossingKind {
+    match direction.step.unique_by {
+        _ if direction.is_allowed => CrossingKind::Step,
+        UniqueBy::DeclaredKey => CrossingKind::OneByKey {
+            opposite: opposite.step.unique_by,
+        },
+        _ => CrossingKind::MayMatchSeveral,
+    }
+}
+
+/// The cheapest route over relationships in any direction. Among equally cheap ones, the
+/// one whose relationships come first in the document.
+fn route(links: &[Link], datasets: usize, from: DatasetId, to: DatasetId) -> Option<Vec<Crossing>> {
+    // For each dataset, what starts there, each with its opposite, in document order.
+    let mut leaving = vec![Vec::new(); datasets];
+    for link in links {
+        let [forward, backward] = link.directions();
+        if forward.step.from == forward.step.to {
+            continue;
+        }
+        for (direction, opposite) in [(forward, backward), (backward, forward)] {
+            if let Some(leaving) = leaving.get_mut(direction.step.from.index) {
+                leaving.push((direction, opposite));
+            }
+        }
+    }
+    let leaving = |id: DatasetId| leaving.get(id.index).into_iter().flatten();
+
+    // The least cost from each dataset to the end, found backwards from there.
+    let mut costs = vec![None; datasets];
+    let mut queue = BinaryHeap::from([Reverse((Cost(0, 0, 0), to))]);
+    if let Some(cost) = costs.get_mut(to.index) {
+        *cost = Some(Cost(0, 0, 0));
+    }
+    while let Some(Reverse((cost, at))) = queue.pop() {
+        if at == from {
+            break;
+        }
+        if costs.get(at.index).copied().flatten() != Some(cost) {
+            continue; // A cheaper way was found since.
+        }
+        for (away, towards) in leaving(at) {
+            // The route goes towards `at`. The other direction can cost something else.
+            let cost = cost.and(kind(towards, away));
+            let start = towards.step.from;
+            if let Some(known) = costs.get_mut(start.index)
+                && known.is_none_or(|known| cost < known)
+            {
+                *known = Some(cost);
+                queue.push(Reverse((cost, start)));
+            }
+        }
+    }
+
+    let mut route = Vec::new();
+    let mut at = from;
+    while at != to {
+        let cost = costs.get(at.index).copied().flatten()?;
+        // Every crossing costs something, so this comes closer to the end each time.
+        let (direction, kind) = leaving(at).find_map(|(direction, opposite)| {
+            let kind = kind(direction, opposite);
+            let rest = costs.get(direction.step.to.index).copied().flatten()?;
+            (rest.and(kind) == cost).then_some((direction, kind))
+        })?;
+        route.push(Crossing {
+            relationship: direction.step.relationship,
+            from: at,
+            to: direction.step.to,
+            kind,
+        });
+        at = direction.step.to;
+    }
+    Some(route)
 }
