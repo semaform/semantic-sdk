@@ -98,7 +98,8 @@ struct Parser<'a> {
     positions: HashMap<usize, Remembered>,
     seen: Seen,
     /// What was seen before each unexpected token. A `POSITION` is read in several
-    /// ways, so by the time one failure is chosen, `seen` may be from another.
+    /// ways, so by the time one failure is chosen, `seen` may be from another. At the
+    /// same token the last reading counts, which is the preferred one.
     failures: HashMap<usize, Seen>,
 }
 
@@ -141,8 +142,7 @@ impl Parser<'_> {
     }
 
     fn unexpected(&mut self) -> Failure {
-        let seen = &self.seen;
-        self.failures.entry(self.at).or_insert_with(|| seen.clone());
+        self.failures.insert(self.at, self.seen.clone());
         Failure::Unexpected(self.at)
     }
 

@@ -158,6 +158,7 @@ fn unsupported_sql() {
             ("s.SUM(x)", "s.SUM", "SUM(\u{2026})"),
             ("1 + a.\"b\".f(x)", "a.\"b\".f", "f(\u{2026})"),
             ("x COLLATE y", "COLLATE", ""),
+            ("POSITION(x IN (a) COLLATE y)", "COLLATE", ""),
             ("x AT TIME ZONE 'UTC'", "AT TIME ZONE", ""),
         ]
         .map(|(text, at, hint)| (text, at, if hint.is_empty() { ANY } else { hint })),

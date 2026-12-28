@@ -1,0 +1,345 @@
+# Expressions compared with the reference parser, one per line, valid or not.
+a - b - c
+a - (b - c)
+(a - b) - c
+a + (b + c)
+a || b + c
+a + b || c
+a || (b + c)
+a / (b / c)
+a * (b / c) % d
+a + b * c - d
+a AND (b AND c)
+a AND b AND c
+(a OR b) OR c
+((a))
+c_first_name || ' ' || c_last_name
+NOT a = b AND c
+NOT NOT a
+a BETWEEN b AND c AND d
+a NOT BETWEEN b + 1 AND c
+-a * b
+- - a
+-x + +y * (z - 1) / 2
+a AND b OR c AND d
+a OR b AND NOT c
+(a = b) = c
+a + 1 >= b * 2
+a != b
+x = (NOT a)
+x IN (1, 2, 3)
+x NOT IN ('a')
+x IN ((a = b), c)
+a IN ((b IN (c)))
+s LIKE 'a%'
+s NOT ILIKE 'a' || 'b'
+x IS NULL
+x IS NOT NULL
+a IS DISTINCT FROM b
+a is not distinct from b + 1
+a = b = c
+x = NOT a
+1 + NOT a
+- NOT a
+x IN ()
+x IN (a = b)
+a IN (b IN (c))
+x IN (1,)
+x IN 1
+a IS NULL IS NULL
+a IS
+a IS 1
+x BETWEEN 1
+x BETWEEN 1 5
+x NOT 5
+a LIKE b LIKE c
+date
+date.year
+a.date
+schema.dataset."Field"
+a /* c */ . b
+""""
+SELECT
+interval
+orders.interval
+rows + position
+filter
+over
+range
+DATE '2024-01-15'
+date'x' || time 'y'
+Timestamp_NTZ 'x'
+timestamp 'x'
+true
+False
+NULL
+'it''s'
+1.50e-3
+CURRENT_DATE
+current_date ( )
+CURRENT_TIME
+CURRENT_TIMESTAMP()
+x.order
+a.CURRENT_DATE
+CURRENT_DATE(1)
+a b
+a.
+.a
+a..b
+'a' 'b'
+1.a
+order
+""
+(
+NOT (
+COUNT(*)
+COUNT()
+COUNT(x)
+COUNT(DISTINCT x)
+f(DISTINCT a, b)
+"SUM"(x)
+coalesce(a = b, c OR d, 1)
+date(x)
+position()
+SUM(x) / f(g(y))
+P(1) WITHIN GROUP (ORDER BY x) FILTER (WHERE a) OVER ()
+SUM(
+f(,)
+f(a,)
+f(*, a)
+f(DISTINCT)
+f(DISTINCT *)
+s.SUM(x)
+f(x) FILTER (WHERE a) WITHIN GROUP (ORDER BY x)
+f(x) OVER () FILTER (WHERE a)
+f(x) OVER () OVER ()
+f(x) FILTER (a)
+f(x) WITHIN GROUP (x)
+f(x) OVER w
+case(x)
+f(x) OVER (PARTITION BY a, b ORDER BY c DESC NULLS LAST, d ASC)
+f() OVER (ORDER BY desc DESC)
+f() OVER (ORDER BY desc)
+f() OVER (ORDER BY nulls NULLS FIRST)
+f() OVER (ORDER BY rows BETWEEN 1 AND 2)
+f() OVER (ORDER BY rows ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
+f() OVER (PARTITION BY range RANGE UNBOUNDED PRECEDING)
+f() OVER (ROWS CURRENT ROW)
+f() OVER (ROWS unbounded PRECEDING)
+f() OVER (ROWS (unbounded) PRECEDING)
+f() OVER (ROWS unbounded + 1 PRECEDING)
+f() OVER (ROWS current FOLLOWING)
+f() OVER (ROWS BETWEEN a AND b PRECEDING AND CURRENT ROW)
+f() OVER (ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
+f() OVER (ORDER BY a PARTITION BY b)
+f() OVER (ORDER BY)
+f() OVER (PARTITION a)
+f() OVER (ROWS 1)
+f() OVER (ROWS CURRENT ROW ORDER BY a)
+f() OVER (ROWS BETWEEN 1 PRECEDING)
+f() OVER (GROUPS 1 PRECEDING)
+f() OVER (ORDER BY a NULLS)
+f() OVER (ORDER BY a ASC DESC)
+CASE WHEN a THEN 1 END
+CASE x WHEN 1 THEN 'a' WHEN 2 THEN 'b' ELSE c OR d END
+CASE CASE WHEN a THEN b END WHEN 1 THEN 2 END
+CAST(x AS "My Type"(3))
+CAST(a = b AS DECIMAL(10, 2))
+TRY_CAST(x AS date)
+EXTRACT(date FROM x)
+extract("Year" from a + b)
+CASE END
+CASE x END
+CASE WHEN a END
+CASE WHEN a THEN b
+CASE WHEN a THEN b ELSE END
+CAST(x)
+CAST(x AS)
+CAST(x AS DOUBLE PRECISION)
+CAST(x AS DECIMAL())
+CAST(x AS DECIMAL(1, 2, 3))
+CAST(x AS DECIMAL(a))
+EXTRACT(a.b FROM x)
+EXTRACT(year, x)
+CAST(x AS int) OVER ()
+POSITION('a' IN str)
+POSITION(a, b)
+POSITION(x IN (a))
+POSITION((x IN (a)))
+POSITION(x IN (a), b)
+POSITION(x IN (a) IN (b))
+POSITION(x IN (a) IN (b) IN (c))
+POSITION(x IN (a) IN (b, c))
+POSITION(x IN (a) OR y IN (b))
+POSITION(x IN (a) AND y)
+POSITION(x IN (a) + b)
+POSITION(x IN (a = b))
+POSITION(x IN (a, b) AND y)
+POSITION(x IN (a)) OVER ()
+POSITION(x NOT IN (a))
+POSITION(NOT x IN y)
+POSITION(x BETWEEN 1 AND 2 IN y)
+POSITION(x IN POSITION(y IN (z)))
+position(position(a in b) in c)
+POSITION(x IN y IN (a) OR z IN (b) OR z IN (b))
+POSITION(x IN)
+POSITION(IN x)
+POSITION(x IN y IN z)
+POSITION(x IN y, z)
+POSITION(x IN (a, b) + c)
+POSITION(x IN y) OVER ()
+POSITION(DISTINCT x IN y)
+POSITION(# IN a)
+POSITION(x IN (
+z
+y)
+f(
+POSITION((x IN (a)), b)
+POSITION((x IN (a)) AND y)
+"POSITION"(x IN (a))
+POSITION(x IN (y IN (a, b)))
+x IN ((a OR b), (c = d))
+x IN ((y IN (a)))
+(a = b) = (c = d)
+(a IS NULL) IS NULL
+a - (b - c) - (d + e) || (f * (g / h))
+(a OR b) OR (c OR d) AND (e AND f)
+NOT (a AND b) AND NOT (NOT c)
+- (- a) * - (b * c)
+(a BETWEEN 1 AND 2) BETWEEN (b = c) AND d
+f() OVER (ROWS BETWEEN (unbounded) PRECEDING AND a OR b FOLLOWING)
+f() OVER (ROWS (current) PRECEDING)
+CASE (a = b) WHEN c OR d THEN 1 ELSE 'it''s' END
+CAST(x AS "a""b"(1, 2))
+PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x DESC NULLS LAST) FILTER (WHERE y)
+COALESCE(x,,9)
+(a
+a)
+a * * b
+a IS = b
+x NOT NULL
+CAST(x AS int = 3)
+a 'x'
+SUM(x) FILTER (x > 0)
+f(x) OVER (ORDER BY x ROWS 1)
+a.b.
+select + b c
+POSITION(a IN b + )
+= a
+IN (a)
+(= a)
+a groups
+CASE WHEN x IS NULL THEN 1 exclude
+'open
+a + "open b
+a /* open
+/* open
+select /* open
+a # b
+$a
+a & b
+a !b
+POSITION(# IN a + )
+a + b
+name = ‘x’
+a ]
+a : b
+SELECT a FROM t
+SELECT * FROM t
+SELECT DISTINCT a FROM t
+(SELECT 1)
+x IN (SELECT id FROM t)
+EXISTS (SELECT 1)
+x::int
+a + t.x::int
+(a + b) :: int
+x::
+INTERVAL '7 days'
+d + INTERVAL 7 DAY
+select::int
+x::DECIMAL(10, 2)
+x::varchar(5) + 1
+x::numeric(p)
+CASE WHEN a THEN b END::int
+ARRAY[1, 2]
+x[1]
+[1]
+{'a': 1}
+?
+a = ?
+:start_date
+a > @start_date
+x LIKE 'a' ESCAPE '!'
+SUM(x) OVER w
+f(x) OVER (w)
+f(x) OVER date
+f(x) OVER (date)
+f(x) OVER (w ORDER BY x)
+f(x) OVER (ROWS 2 PRECEDING EXCLUDE CURRENT ROW)
+f(x) OVER (ROWS CURRENT ROW EXCLUDE TIES)
+f(x) OVER (ORDER BY x GROUPS 2 PRECEDING)
+ROWS
+f(x) OVER (GROUPS 2 PRECEDING)
+*
+t.*
+SUM(t.*)
+COUNT(DISTINCT *)
+1 + a."b".f(x)
+x COLLATE y
+POSITION(x IN (a) COLLATE y)
+x AT TIME ZONE 'UTC'
+a = b <> c
+x AND (a) = b LIKE c
+write `((a) = b) LIKE …`
+x IN (1) NOT IN (2)
+write `(x IN (1)) NOT …`
+x IN (NOT a)
+x IN (1, NOT a)
+x BETWEEN NOT a AND b
+x BETWEEN a AND NOT b
+x IS DISTINCT FROM NOT a
+x LIKE NOT a
+x IN (c, a IS NULL)
+x IN (a OR b)
+x IN (a AND b)
+x IN (a, b = c)
+POSITION(x IN (a, b = c))
+POSITION(x IN (a, b) = c)
+write `(x IN (a, b)) = …`
+f(POSITION(x IN (a, b = c)))
+-- todo
+sum(interval)
+exclude
+groups
+escape
+SELECT(a)
+with + at
+collate
+f(x) OVER (ORDER BY groups)
+array
+a ? + b
+ſum(x)
+caſt(x AS int)
+Key
+café + größe
+𐐀
+á
+a٣
+a$b
+a€
+Ⅰ
+ͅ
+࢏
+/* a /* b */ c
+a -- b
+a/**/+/**/b
+a.1
+1..2
+1.e5
+1a
+=<>
+a<>b!=c
+"a""b"."c"
+''''
+10.
+.5

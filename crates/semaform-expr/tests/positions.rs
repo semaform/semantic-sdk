@@ -74,6 +74,9 @@ fn errors_are_placed_in_every_style() {
         "|\n        a +\n        b\n        ^c^",
         ">\n        a +\n        b +\n        c ^d^\n        + e",
         ">-\n        SUM(\n        a^^",
+        "|\n        SUM(\n        a\n^^",
+        "'SUM(a^^'",
+        "\"SUM(a^^\"",
     ] {
         check(&yaml(sql), Format::Yaml);
     }
