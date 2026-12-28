@@ -20,6 +20,7 @@ fn show(text: &str) -> Vec<String> {
             RequirementKind::Family(family) => format!("{family:?}"),
             RequirementKind::Value(rule) => format!("{rule:?}"),
             RequirementKind::SameFamily(other) => format!("like {}", at(*other)),
+            RequirementKind::OneFamily => "one family".to_owned(),
             RequirementKind::Comparable(other) => format!("beside {}", at(*other)),
             RequirementKind::DeclaredType(datatype) => format!("declared {datatype}"),
             RequirementKind::JoinComparable { pair } => format!("pair {pair}"),
@@ -105,21 +106,16 @@ fn values_beside_others() {
     );
     of_fields(
         &[("f", "a IN (NULL, 'x', 5)", "")],
-        &[
-            "SourceColumn: a",
-            "beside a: 'x'",
-            "beside 5: 'x'",
-            "beside a: 5",
-        ],
+        &["SourceColumn: a", "beside a: 'x'", "beside a: 5"],
     );
     // A string may be converted to either, but then the others still have to fit.
     of_fields(
         &[("f", "'1' IN (1, flag)", "")],
         &[
+            "one family: '1' IN (1, flag)",
             "beside '1': 1",
             "SourceColumn: flag",
             "beside '1': flag",
-            "beside 1: flag",
         ],
     );
     of_fields(&[("f", "'a' = 'b'", "")], &[]);
@@ -134,18 +130,23 @@ fn values_beside_others() {
     );
     of_fields(
         &[("f", "'5' BETWEEN x AND 'b'", "")],
-        &["SourceColumn: x", "beside '5': x", "beside x: 'b'"],
+        &["SourceColumn: x", "beside '5': x"],
     );
-    // Both can fit a string and still not each other.
     of_fields(
-        &[("f", "'1' IN (amount, flag)", "")],
+        &[("f", "'1' IN (code, amount, flag)", "")],
         &[
+            "one family: '1' IN (code, amount, flag)",
+            "SourceColumn: code",
+            "beside '1': code",
             "SourceColumn: amount",
             "beside '1': amount",
             "SourceColumn: flag",
             "beside '1': flag",
-            "beside amount: flag",
         ],
+    );
+    of_fields(
+        &[("f", "x IN (1, 2)", "")],
+        &["SourceColumn: x", "beside x: 1", "beside x: 2"],
     );
     of_fields(
         &[("f", "CASE x WHEN '1' THEN 1 WHEN 'bad' THEN 2 END", "")],
@@ -565,6 +566,35 @@ datasets:
         .flat_map(|id| model.resolved().keys(id))
         .collect();
     assert_eq!(keys, expected);
+}
+
+#[test]
+fn an_aliased_primary_key_stays_in_its_dataset() {
+    let text = "version: \"0.3.0.dev0\"
+name: m
+datasets:
+  - name: s
+    source: s.s
+    primary_key: &pk [id]
+    fields:
+      - {name: id, expression: {sql: a}}
+  - name: t
+    source: s.t
+    primary_key: *pk
+    fields:
+      - {name: id, expression: {sql: b}}
+";
+    assert_eq!(
+        show(text),
+        [
+            "UniqueValues: id",
+            "RowIdentity: id",
+            "SourceColumn: a",
+            "UniqueValues: id",
+            "RowIdentity: id",
+            "SourceColumn: b",
+        ]
+    );
 }
 
 #[test]

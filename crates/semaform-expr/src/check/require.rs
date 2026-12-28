@@ -54,6 +54,9 @@ pub enum RequirementKind {
     SameFamily(ExprId),
     /// The warehouse can compare the two: they are in one family, or it converts one.
     Comparable(ExprId),
+    /// The values that the part compares are all in one family, except for strings, which
+    /// have their own `Comparable`. The operand of a `CASE` and its `WHEN`s are such values.
+    OneFamily,
     /// A string, or the warehouse converts it to one, beside `||` or in `CONCAT`.
     Text,
     /// The field or metric has its declared type.
@@ -379,12 +382,14 @@ fn of_key(model: &ResolvedModel, id: KeyId) -> Option<Group> {
         KeyKind::Primary => &[RequirementKind::UniqueValues, RequirementKind::RowIdentity][..],
         KeyKind::Unique => &[RequirementKind::UniqueValues],
     };
+    // The key can be an alias of one before this dataset.
+    let start = model.dataset(id.dataset)?.span().start.offset;
     let requirements = kinds.iter().map(|kind| Requirement {
         kind: kind.clone(),
         subject: RequirementSubject::Key(id),
     });
     Some(Group {
-        offset: key(model, id)?.span().start.offset,
+        offset: key(model, id)?.span().start.offset.max(start),
         requirements: requirements.collect(),
         of_parts: None,
     })

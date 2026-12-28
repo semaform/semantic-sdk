@@ -328,24 +328,34 @@ impl<'a> Walk<'a> {
     /// do not already say so. A warehouse that can convert one string may fail on another.
     ///
     /// The others also have to fit each other: `'1'` may be comparable with both `1` and
-    /// `TRUE`. `known` is the first that is known not to be a string. Without one, the first
-    /// of an unknown family stands for it.
-    fn note_comparable(&mut self, known: Option<&Operand>, items: &[Operand]) {
+    /// `TRUE`. `index` is the part that compares them.
+    fn note_comparable(&mut self, index: usize, items: &[Operand]) {
         let mut others = items
             .iter()
             .filter(|it| it.facts.value_type != ValueType::Null);
         let Some(first) = others.next() else {
             return;
         };
-        let second = known.or_else(|| others.clone().find(|it| it.family().is_none()));
-        let second = second.filter(|it| it.index != first.index);
+        let open = others.clone().filter(|it| it.family().is_none()).count();
+        // Those that are known fit each other, or there is an error.
+        let has_known = others
+            .clone()
+            .any(|it| it.family().is_some_and(|it| it != Family::String));
+        if open > 0
+            && open + usize::from(has_known) > 1
+            && let Some(part) = self.parts.get(index)
+        {
+            self.noted.push(Noted {
+                kind: RequirementKind::OneFamily,
+                index,
+                range: part.expr.range(),
+                name: None,
+            });
+        }
+        let other = ExprId::new(self.owner, first.index);
         for it in others {
-            for other in [Some(first), second].into_iter().flatten() {
-                let is_known = it.family().is_some() && it.family() == other.family();
-                if !is_known && it.index != other.index {
-                    let other = ExprId::new(self.owner, other.index);
-                    self.note(RequirementKind::Comparable(other), it);
-                }
+            if it.family().is_none() || it.family() != first.family() {
+                self.note(RequirementKind::Comparable(other), it);
             }
         }
     }
@@ -357,15 +367,16 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Reports each value that is known not to fit with the others.
-    pub(super) fn fit(&mut self, what: &str, fit: Fit, items: &[Operand]) {
+    /// Reports each value that is known not to fit with the others. `index` is the part that
+    /// they are in.
+    pub(super) fn fit(&mut self, index: usize, what: &str, fit: Fit, items: &[Operand]) {
         let families = items.iter().map(|it| (it, it.family()));
         let first = families
             .filter_map(|(it, family)| Some((it, family?)))
             .find(|(_, family)| fit == Fit::Same || *family != Family::String);
         match fit {
             Fit::Same => self.note_same(first, items),
-            Fit::Comparable => self.note_comparable(first.map(|it| it.0), items),
+            Fit::Comparable => self.note_comparable(index, items),
         }
         let Some((first, expected)) = first else {
             return;
@@ -467,7 +478,7 @@ impl<'a> Walk<'a> {
                 (Typed::proven(value_type), Nullability::NonNull)
             }
             ExprKind::Chain(it) => return self.chain(index, it, &operands),
-            ExprKind::Case(it) => self.case(it, &operands),
+            ExprKind::Case(it) => self.case(index, it, &operands),
             ExprKind::Cast(it) => self.cast(it, &operands),
             ExprKind::Extract(it) => {
                 let result = self.extract(it, &operands);
@@ -484,20 +495,20 @@ impl<'a> Walk<'a> {
             }
             ExprKind::IsNull(_) => (BOOLEAN, Nullability::NonNull),
             ExprKind::IsDistinctFrom(_) => {
-                self.fit("`IS DISTINCT FROM`", Fit::Comparable, &operands);
+                self.fit(index, "`IS DISTINCT FROM`", Fit::Comparable, &operands);
                 (BOOLEAN, Nullability::NonNull)
             }
             ExprKind::Comparison(it) => {
                 let what = format!("`{}`", symbol(it.op));
-                self.fit(&what, Fit::Comparable, &operands);
+                self.fit(index, &what, Fit::Comparable, &operands);
                 (BOOLEAN, either(&operands))
             }
             ExprKind::Between(_) => {
-                self.fit("`BETWEEN`", Fit::Comparable, &operands);
+                self.fit(index, "`BETWEEN`", Fit::Comparable, &operands);
                 (BOOLEAN, either(&operands))
             }
             ExprKind::InList(_) => {
-                self.fit("`IN`", Fit::Comparable, &operands);
+                self.fit(index, "`IN`", Fit::Comparable, &operands);
                 (BOOLEAN, either(&operands))
             }
             ExprKind::Not(_) => {
@@ -721,7 +732,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn case(&mut self, case: &Case, operands: &[Operand]) -> (Typed, Nullability) {
+    fn case(&mut self, index: usize, case: &Case, operands: &[Operand]) -> (Typed, Nullability) {
         let has_operand = case.operand.is_some();
         let (operand, rest) = operands.split_at(usize::from(has_operand).min(operands.len()));
         let (branches, otherwise) = rest.split_at((case.branches.len() * 2).min(rest.len()));
@@ -733,11 +744,11 @@ impl<'a> Walk<'a> {
         }
         results.extend_from_slice(otherwise);
         if has_operand {
-            self.fit("`CASE`", Fit::Comparable, &conditions);
+            self.fit(index, "`CASE`", Fit::Comparable, &conditions);
         } else {
             self.all("`WHEN`", Family::Boolean, &conditions);
         }
-        self.fit("`CASE`", Fit::Same, &results);
+        self.fit(index, "`CASE`", Fit::Same, &results);
         let nullability = match case.otherwise {
             Some(_) => either(&results),
             None => Nullability::Nullable,

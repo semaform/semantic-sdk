@@ -21,6 +21,8 @@ use crate::tree::{
 
 /// The arguments of a call. One is missing if it is a unit of time, which has no value.
 struct Given<'a> {
+    /// The part that is the call.
+    index: usize,
     signature: &'static Signature,
     /// The function in backticks.
     what: String,
@@ -86,6 +88,7 @@ pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) 
         };
     }
     let given = Given {
+        index,
         signature,
         what,
         operands: arguments(items.len(), children),
@@ -261,6 +264,7 @@ pub(super) fn position(walk: &mut Walk<'_>, index: usize) -> ExprFacts {
         return unknown;
     };
     let given = Given {
+        index,
         signature,
         what: "`POSITION`".to_owned(),
         operands: arguments(2, children),
@@ -372,8 +376,13 @@ fn check_arguments(walk: &mut Walk<'_>, given: &Given<'_>) {
             walk.keep(what, rule, operand, expr);
         }
     }
-    walk.fit(what, Fit::Same, &given.all(Need::Same));
-    walk.fit(what, Fit::Comparable, &given.all(Need::Comparable));
+    walk.fit(given.index, what, Fit::Same, &given.all(Need::Same));
+    walk.fit(
+        given.index,
+        what,
+        Fit::Comparable,
+        &given.all(Need::Comparable),
+    );
 }
 
 fn result(given: &Given<'_>) -> Typed {
