@@ -46,28 +46,40 @@ pub(crate) fn parse(text: &str) -> Result<Expr, ParseError> {
         depth: 0,
         deepest: 0,
         positions: HashMap::new(),
-        value_end: 0,
-        test: 0..0,
+        seen: Seen::default(),
+        failures: HashMap::new(),
     };
     let parsed = parser.expression().and_then(|expr| match parser.peek() {
         TokenKind::End => Ok(expr),
         _ => Err(parser.unexpected()),
     });
     parsed.map_err(|failure| match failure {
-        Failure::Unexpected(at) => Rejection {
-            text,
-            tokens: &parser.tokens,
-            at,
-            value_end: parser.value_end,
-            test: parser.test.clone(),
+        Failure::Unexpected(at) => {
+            let seen = parser.failures.remove(&at).unwrap_or_default();
+            Rejection {
+                text,
+                tokens: &parser.tokens,
+                at,
+                value_end: seen.value_end,
+                test: seen.test,
+            }
+            .explain()
         }
-        .explain(),
         Failure::TooDeep(at) => ParseError::new(
             Code::OverLimit,
             parser.range_at(at),
             format!("the expression is nested over {MAX_NESTING} levels deep"),
         ),
     })
+}
+
+/// What was read last, for explaining errors.
+#[derive(Clone, Default)]
+struct Seen {
+    /// The token after the last value.
+    value_end: Option<usize>,
+    /// The tokens of the last comparison or test.
+    test: Option<Range<usize>>,
 }
 
 struct Parser<'a> {
@@ -84,10 +96,10 @@ struct Parser<'a> {
     deepest: usize,
     /// Every `POSITION` read so far, by its first token.
     positions: HashMap<usize, Remembered>,
-    /// The token after the last value read. Only for explaining errors, like `test`.
-    value_end: usize,
-    /// The tokens of the last comparison or test read.
-    test: Range<usize>,
+    seen: Seen,
+    /// What was seen before each unexpected token. A `POSITION` is read in several
+    /// ways, so by the time one failure is chosen, `seen` may be from another.
+    failures: HashMap<usize, Seen>,
 }
 
 impl Parser<'_> {
@@ -128,7 +140,9 @@ impl Parser<'_> {
         start..end.max(start)
     }
 
-    fn unexpected(&self) -> Failure {
+    fn unexpected(&mut self) -> Failure {
+        let seen = &self.seen;
+        self.failures.entry(self.at).or_insert_with(|| seen.clone());
         Failure::Unexpected(self.at)
     }
 
@@ -377,7 +391,7 @@ impl Parser<'_> {
     }
 
     fn close_test(&mut self, start: usize, kind: ExprKind) -> Expr {
-        self.test = start..self.at;
+        self.seen.test = Some(start..self.at);
         self.close(start, kind)
     }
 
@@ -411,7 +425,7 @@ impl Parser<'_> {
             };
             let term = chain(factors, last, self.range_from(term_start));
             let Some(op) = additive_op(self.peek()) else {
-                self.value_end = self.at;
+                self.seen.value_end = Some(self.at);
                 return Ok(chain(terms, term, self.range_from(start)));
             };
             terms.push((term, op, self.advance()));

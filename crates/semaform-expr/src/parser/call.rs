@@ -390,8 +390,12 @@ impl Parser<'_> {
         }
         let after = self.at;
         if ordinary.is_err() || !self.at_call_end() {
-            if ordinary.is_ok() && self.peek() == TokenKind::Word(Some(Keyword::In)) {
-                notes.push(self.note()?);
+            if ordinary.is_ok() {
+                // Remembers what was seen, in case this is the error to report.
+                self.unexpected();
+                if self.peek() == TokenKind::Word(Some(Keyword::In)) {
+                    notes.push(self.note()?);
+                }
             }
             // What follows this `IN` reads the same after any earlier one, so no other
             // needs to be tried.

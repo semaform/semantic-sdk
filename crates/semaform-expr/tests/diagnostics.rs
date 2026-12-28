@@ -50,6 +50,11 @@ fn unexpected_text() {
             ("a.b.", "", ""),
             ("select + b c", "c", ""),
             ("POSITION(a IN b + )", ")", ""),
+            ("= a", "=", ""),
+            ("IN (a)", "IN", ""),
+            ("(= a)", "=", ""),
+            ("a groups", "groups", ""),
+            ("CASE WHEN x IS NULL THEN 1 exclude", "exclude", ""),
         ],
     );
     let error = error("SUM(");
@@ -67,6 +72,7 @@ fn unclosed_text() {
             ("a + \"open b", "\"", ""),
             ("a /* open", "/*", ""),
             ("/* open", "/*", ""),
+            ("select /* open", "/*", ""),
         ],
     );
 }
@@ -114,6 +120,11 @@ fn unsupported_sql() {
             ("x::", "::", "CAST(x AS \u{2026})"),
             ("INTERVAL '7 days'", "INTERVAL '7 days'", "DATEADD"),
             ("d + INTERVAL 7 DAY", "INTERVAL 7", "DATEADD"),
+            ("select::int", "::", "CAST(select AS int)"),
+            ("x::DECIMAL(10, 2)", "::", "CAST(x AS DECIMAL(10, 2))"),
+            ("x::varchar(5) + 1", "::", "CAST(x AS varchar(5))"),
+            ("x::numeric(p)", "::", "CAST(x AS \u{2026})"),
+            ("CASE WHEN a THEN b END::int", "::", "CAST(\u{2026} AS int)"),
             ("ARRAY[1, 2]", "[", ""),
             ("x[1]", "[", ""),
             ("[1]", "[", ""),
@@ -125,6 +136,8 @@ fn unsupported_sql() {
             ("x LIKE 'a' ESCAPE '!'", "ESCAPE", ""),
             ("SUM(x) OVER w", "w", "OVER (\u{2026})"),
             ("f(x) OVER (w)", "w", "OVER (\u{2026})"),
+            ("f(x) OVER date", "date", "OVER (\u{2026})"),
+            ("f(x) OVER (date)", "date", "OVER (\u{2026})"),
             ("f(x) OVER (w ORDER BY x)", "w", "OVER (\u{2026})"),
             (
                 "f(x) OVER (ROWS 2 PRECEDING EXCLUDE CURRENT ROW)",
@@ -183,6 +196,16 @@ fn missing_parentheses() {
             ("x LIKE NOT a", "NOT", "write `(NOT \u{2026})`"),
             ("x IN (a = b)", "=", "x IN ((a = b))"),
             ("x IN (c, a IS NULL)", "IS", "x IN ((a = b))"),
+            ("x IN (a OR b)", "OR", "x IN ((a = b))"),
+            ("x IN (a AND b)", "AND", "x IN ((a = b))"),
+            ("x IN (a, b = c)", "=", "x IN ((a = b))"),
+            ("POSITION(x IN (a, b = c))", "=", "x IN ((a = b))"),
+            (
+                "POSITION(x IN (a, b) = c)",
+                "=",
+                "write `(x IN (a, b)) = \u{2026}`",
+            ),
+            ("f(POSITION(x IN (a, b = c)))", "=", "x IN ((a = b))"),
         ],
     );
 }
@@ -248,6 +271,11 @@ fn messages_quote_little_of_the_text() {
     // Strings are data, so they stay out of messages.
     assert!(!error("a 'secret'").to_string().contains("secret"));
     assert!(!error("a = 'secret' = b").to_string().contains("secret"));
+    assert!(
+        !error("a /* secret */ = b = c")
+            .to_string()
+            .contains("secret")
+    );
     // A message is one line, whatever the text has.
     assert!(!error("a \"b\nc\"").message.contains('\n'));
 }
