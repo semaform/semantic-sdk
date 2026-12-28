@@ -122,8 +122,8 @@ for all options of a connection together.
 Drivers repeat what they were given, also passwords. So a driver's message is searched before
 anyone sees it. Secrets are all values that were looked up, and all options that are not `plain`.
 Wherever a message has 4 or more characters in a row in common with a secret, `***` is shown
-instead. Upper and lower case do not matter. Secrets are also found if the message has them with
-percent or backslash escapes.
+instead. Upper and lower case of the letters A to Z do not matter. Secrets are also found if the message
+has them with percent or backslash escapes, or with one inside the other.
 
 A secret of 1 to 3 characters cannot be replaced sensibly. If a message has one, the whole
 message is withheld. So is one of more than 64 KiB. The error still has its code and ADBC's
@@ -136,7 +136,8 @@ are secrets nevertheless.
 
 - up to 3 characters in a row of a longer secret
 - a credential of up to 3 characters that is only a part of an option
-- a secret that the driver shows in another way, for example in Base64
+- a secret that the driver shows in another way, for example in Base64, escaped three times,
+  or with an `ä` changed to `Ä`
 - what a driver prints or logs itself
 - credentials that a driver reads from its own files or variables
 

@@ -36,11 +36,12 @@
 //!
 //! # Credentials
 //!
-//! No error and no `Debug` output of this crate shows an option's value. Drivers do repeat
-//! them, so secrets are taken out of their messages. Secrets are all values that were looked
-//! up, and all options that the file does not list under `plain`. What has 4 or more
-//! characters in a row in common with one becomes `***`, also if it is escaped. A message
-//! with a secret of 1 to 3 characters is withheld.
+//! Secrets are all values that were looked up, and all options that the file does not list
+//! under `plain`. The crate's own errors and `Debug` output show none. Drivers do repeat them,
+//! so they are taken out of a driver's message. What has 4 or more characters in a row in
+//! common with a secret becomes `***`, also if it is escaped up to twice. A message with a
+//! secret of 1 to 3 characters is withheld. The written text of `plain` options can be shown,
+//! but not the values that they refer to.
 //!
 //! This has limits. Up to 3 characters of a longer secret can be left, and a driver can show
 //! one in an unknown form such as Base64, print it itself, or use credentials from elsewhere.
