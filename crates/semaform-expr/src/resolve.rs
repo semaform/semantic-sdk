@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
-use semaform_model::{Expression, SemanticModel, Severity, SourceText};
+use semaform_model::{Expression, Metric, SemanticModel, Severity, SourceText};
 
 use crate::error::{Code, Diagnostic, ParseError, Report, Subject};
 use crate::names::SqlName;
@@ -20,7 +20,7 @@ use crate::parser;
 use crate::place;
 use crate::token::lex;
 use crate::tree::{Expr, ExprKind};
-use ids::{DatasetId, FieldId, ModelId};
+use ids::{DatasetId, DatasetMetricId, FieldId, ModelId};
 use limits::ResolveLimits;
 use resolved::{Inner, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target};
 use scope::{Outcome, Problem, Resolver, Scope};
@@ -115,11 +115,12 @@ pub fn resolve_with(
             reader.warn_of_shadows(field.expression(), own, sql, &columns, &subject);
         }
         fields.push(all(resolved));
-        let read = |metric| {
+        let read = |(index, metric): (usize, &Metric)| {
+            let own = DatasetMetricId { dataset: id, index };
             let subject = Subject::dataset_metric(dataset, metric);
-            reader.read(metric.expression(), Scope::DatasetMetric(id), &subject)
+            reader.read(metric.expression(), Scope::DatasetMetric(own), &subject)
         };
-        dataset_metrics.push(all(dataset.metrics().iter().map(read)));
+        dataset_metrics.push(all(dataset.metrics().iter().enumerate().map(read)));
     }
     let read = |metric| {
         let subject = Subject::model_metric(metric);

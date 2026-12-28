@@ -318,7 +318,7 @@ fn a_dataset_metric_uses_its_dataset() {
             ("SUM(source.a.b)", "EXP023"),
             ("total", "EXP024"),
             ("AGG(total)", "EXP024"),
-            ("mine", "EXP024"),
+            ("mine", "EXP024 -> source.mine"),
             ("AGG(amount)", "EXP023"),
             ("AGG(sales)", "EXP023 -> source.sales"),
             ("AGG(orders.total)", "EXP023"),
@@ -499,7 +499,7 @@ fn references_cannot_form_a_cycle() {
     assert_eq!(targets(&fields, sql), ["column b"]);
     check(
         as_dataset_metric,
-        &[("total", "EXP024"), ("mine", "EXP024")],
+        &[("total", "EXP024"), ("mine", "EXP024 -> source.mine")],
     );
     check(as_model_metric, &[("grand", "EXP024"), ("mine", "EXP024")]);
     check(as_model_metric, &[("AGG(mine)", "EXP024")]);
@@ -644,4 +644,143 @@ fn resolving_takes_linear_time() {
         let _ = writeln!(text, "metrics: [{{name: m, expression: {{sql: {sql}}}}}]");
         time(text)
     });
+}
+
+#[test]
+fn a_metric_named_after_what_it_uses_gets_the_right_hint() {
+    check(
+        as_dataset_metric,
+        &[
+            ("SUM(mine)", "EXP024 -> source.mine"),
+            ("AGG(mine)", "EXP024 -> source.mine"),
+            // Another metric may well be what was meant, and cannot be used.
+            ("SUM(total)", "EXP024"),
+            ("AGG(total)", "EXP024"),
+        ],
+    );
+    let hidden = |sql: &str| as_dataset_metric(sql).replace("name: id,", "name: source,");
+    let hidden = |sql: &str| hidden(sql).replace("COUNT(id)", "COUNT(*)");
+    check(hidden, &[("SUM(mine)", "EXP024")]);
+    let document = |sql: &str| as_model_metric(sql).replace("name: grand,", "name: total,");
+    check(
+        document,
+        &[
+            ("AGG(total) / 2", "EXP024 -> orders.total"),
+            ("total / 2", "EXP024 -> AGG(orders.total)"),
+        ],
+    );
+    let same = |sql: &str| as_model_metric(sql).replace("name: mine,", "name: total,");
+    check(same, &[("AGG(total)", "EXP024 -> orders.total")]);
+    // Two datasets have it.
+    let both = |sql: &str| document(sql).replace("name: headcount,", "name: total,");
+    check(both, &[("AGG(total)", "EXP024"), ("total", "EXP024")]);
+}
+
+#[test]
+fn uses_of_a_reported_name_are_not_reported_again() {
+    let dotless = "\u{131}";
+    // Two datasets.
+    let datasets = |sql: &str| {
+        let text = as_model_metric(sql).replace("orders", "i");
+        text.replace("name: customers", &format!("name: {dotless}"))
+    };
+    check(
+        datasets,
+        &[("SUM(i.amount) + SUM(i.zz) + AGG(i.zz)", "EXP027")],
+    );
+    // Two metrics of a dataset.
+    let named = |text: String| {
+        let text = text.replace("name: total,", "name: i,");
+        text.replace("name: foreign,", &format!("name: {dotless},"))
+    };
+    check(
+        |sql| named(as_dataset_metric(sql)),
+        &[("i + AGG(i)", "EXP027")],
+    );
+    check(
+        |sql| named(as_model_metric(sql)),
+        &[("orders.i + AGG(orders.i)", "EXP027")],
+    );
+    // Two metrics of the model.
+    let metrics = |sql: &str| {
+        let text = as_model_metric(sql).replace("name: grand,", "name: i,");
+        text.replace(
+            "name: amount, expression: {sql: SUM",
+            &format!("name: {dotless}, expression: {{sql: SUM"),
+        )
+    };
+    check(metrics, &[("i + AGG(i)", "EXP027")]);
+    // A name that is too long.
+    let long = "n".repeat(129);
+    let too_long = |text: String| {
+        text.replace(
+            "name: id, expression: {sql: o_id}",
+            &format!("name: {long}, expression: {{sql: o_id}}"),
+        )
+    };
+    let (own, qualified) = (format!("SUM({long})"), format!("SUM(orders.{long})"));
+    check(|sql| too_long(as_dataset_metric(sql)), &[(&own, "EXP030")]);
+    check(
+        |sql| too_long(as_model_metric(sql)),
+        &[(&qualified, "EXP030")],
+    );
+}
+
+#[test]
+fn a_name_is_reported_once_inside_agg_and_once_outside() {
+    check(
+        as_model_metric,
+        &[("nope + AGG(nope) + NOPE + AGG(NOPE)", "EXP023, EXP023")],
+    );
+}
+
+#[test]
+fn hints_are_left_out_when_they_would_mislead() {
+    // `id` alone would be another column.
+    let field = |sql: &str| as_dataset_metric("COUNT(*)").replace("amount_cents / 100", sql);
+    let error = resolve(load(&field("customers.id"))).expect_err("it is rejected");
+    assert_eq!(error.report.diagnostics[0].code, Code::WrongQualifier);
+    assert_eq!(error.report.diagnostics[0].hint, None);
+
+    // Two datasets have a field `id`, so the one metric `id` may not be what was meant.
+    let returns = "  - name: returns\n    source: s.returns\n    \
+                   metrics: [{name: id, expression: {sql: COUNT(*)}}]\nmetrics:\n";
+    let text = as_model_metric("id").replace(
+        "metrics:\n  - {name: grand",
+        &format!("{returns}  - {{name: grand"),
+    );
+    assert!(text.contains("returns"));
+    assert_eq!(outcome(&text), "EXP023");
+
+    let hint = |sql: &str| {
+        let error = resolve(load(&as_model_metric(sql))).expect_err("it is rejected");
+        let [problem] = error.report.diagnostics.as_slice() else {
+            panic!("{error}");
+        };
+        assert_eq!(problem.code, Code::ReservedMetric);
+        problem.hint.is_some()
+    };
+    assert!(hint("METRIC(SUM(orders.id))"));
+    assert!(!hint("METRIC(orders.id, orders.id)"));
+    assert!(!hint("METRIC(DISTINCT orders.id)"));
+    assert!(!hint("METRIC(orders.id) FILTER (WHERE orders.id > 1)"));
+    assert!(!hint("METRIC(orders.id) OVER (ORDER BY orders.id)"));
+    assert!(!hint("METRIC(orders.id) WITHIN GROUP (ORDER BY orders.id)"));
+}
+
+#[test]
+fn a_field_with_only_dialect_text_shadows_nothing() {
+    let text = with_fields(&[("a", "x"), ("b", "a + 1")]).replace(
+        "{sql: x}",
+        "{nonportable_dialects: [{dialect: SNOWFLAKE, expression: x}]}",
+    );
+    let resolved = resolve(load(&text)).expect("it resolves");
+    assert_eq!(resolved.report, Report::default());
+}
+
+#[test]
+fn diagnostics_at_one_place_are_sorted_by_code() {
+    let (first, second) = ("i".repeat(129), "\u{131}".repeat(129));
+    let text = with_fields(&[(&first, "x"), (&second, "x")]);
+    assert_eq!(outcome(&text), "EXP030, EXP027, EXP030");
 }

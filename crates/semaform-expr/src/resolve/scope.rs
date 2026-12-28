@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use semaform_model::{Field, Related, SemanticModel};
 
-use super::ids::{DatasetId, FieldId};
+use super::ids::{DatasetId, DatasetMetricId, FieldId};
 use super::resolved::{DatePart, Target};
 use super::symbols::{Lookup, Member, Symbols};
 use super::walk::{AggProblem, Found};
@@ -16,7 +16,7 @@ use crate::tree::{Ident, QualifiedName};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     Field(DatasetId),
-    DatasetMetric(DatasetId),
+    DatasetMetric(DatasetMetricId),
     Model,
 }
 
@@ -159,10 +159,8 @@ impl Resolver<'_> {
     fn meaning(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Outcome {
         match self.scope {
             Scope::Field(dataset) => self.in_field(dataset, name, range),
-            Scope::DatasetMetric(dataset) if inside_agg => {
-                self.source_measure(dataset, name, range)
-            }
-            Scope::DatasetMetric(dataset) => self.in_dataset_metric(dataset, name, range),
+            Scope::DatasetMetric(id) if inside_agg => self.source_measure(id.dataset, name, range),
+            Scope::DatasetMetric(id) => self.in_dataset_metric(id.dataset, name, range),
             Scope::Model if inside_agg => self.dataset_metric(name, range),
             Scope::Model => self.in_model_metric(name, range),
         }
@@ -208,7 +206,7 @@ impl Resolver<'_> {
         let key = SqlName::written(field);
         match self.symbols.member(dataset, &key) {
             Lookup::Found(Member::Field(id)) => Outcome::Target(Target::Field(id)),
-            Lookup::Found(Member::Metric(_)) => sibling_metric(name, range).into(),
+            Lookup::Found(Member::Metric(id)) => self.sibling_metric(id, name, range).into(),
             Lookup::Reported => Outcome::Nothing,
             Lookup::Missing => {
                 let near = self.near_field(dataset, &key);
@@ -234,7 +232,9 @@ impl Resolver<'_> {
                 return self.source_name(dataset, measure, range, Target::SourceMeasure);
             }
             [measure] => match self.symbols.member(dataset, &SqlName::written(measure)) {
-                Lookup::Found(Member::Metric(_)) => return sibling_metric(name, range).into(),
+                Lookup::Found(Member::Metric(id)) => {
+                    return self.sibling_metric(id, name, range).into();
+                }
                 Lookup::Reported => return Outcome::Nothing,
                 Lookup::Found(Member::Field(_)) => {}
                 Lookup::Missing => instead = self.source_column(dataset, measure),
@@ -318,7 +318,7 @@ impl Resolver<'_> {
             [metric] => {
                 let key = SqlName::written(metric);
                 match self.symbols.model_metric(&key) {
-                    Lookup::Found(_) => return model_metric(name, range).into(),
+                    Lookup::Found(_) => return self.model_metric(name, range, true).into(),
                     Lookup::Reported => return Outcome::Nothing,
                     Lookup::Missing => {}
                 }
@@ -368,7 +368,7 @@ impl Resolver<'_> {
         // A metric is often named after the field it adds up. The field was meant then.
         if !is_field {
             match self.symbols.model_metric(&key) {
-                Lookup::Found(_) => return model_metric(name, range).into(),
+                Lookup::Found(_) => return self.model_metric(name, range, false).into(),
                 Lookup::Reported => return Outcome::Nothing,
                 Lookup::Missing => {}
             }
@@ -385,6 +385,39 @@ impl Resolver<'_> {
         Problem::new(Code::WrongQualifier, range, message)
             .write(field.or_else(|| metric.map(|it| format!("AGG({it})"))))
             .into()
+    }
+
+    /// A dataset's metric uses a metric of the same dataset.
+    fn sibling_metric(
+        &self,
+        used: DatasetMetricId,
+        name: &QualifiedName,
+        range: Range<usize>,
+    ) -> Problem {
+        // Many metrics have the name of the column they add up. That was meant then.
+        let own = name
+            .parts
+            .first()
+            .filter(|_| self.scope == Scope::DatasetMetric(used));
+        let instead = own.and_then(|column| self.source_column(used.dataset, column));
+        let message = format!(
+            "`{}` is a metric, and a dataset's metric cannot use another one or itself",
+            show(name)
+        );
+        Problem::new(Code::MisplacedMetric, range, message).write(instead)
+    }
+
+    /// Something uses a metric of the model. A dataset's metric may have the same name.
+    fn model_metric(&self, name: &QualifiedName, range: Range<usize>, inside_agg: bool) -> Problem {
+        let key = name.parts.first().map(SqlName::written);
+        let meant = key.and_then(|key| self.symbols.only_metric(&key));
+        let meant = meant.and_then(|id| self.reference(Member::Metric(id)));
+        let message = format!(
+            "`{}` is a metric of the model, which no expression can use",
+            show(name)
+        );
+        let instead = meant.map(|it| if inside_agg { it } else { format!("AGG({it})") });
+        Problem::new(Code::MisplacedMetric, range, message).write(instead)
     }
 
     /// The dataset that a qualifier names, or what to say instead.
@@ -503,28 +536,12 @@ fn is_source(qualifier: &Ident) -> bool {
     SqlName::written(qualifier) == SqlName::source()
 }
 
-fn model_metric(name: &QualifiedName, range: Range<usize>) -> Problem {
-    let message = format!(
-        "`{}` is a metric of the model, which no expression can use",
-        show(name)
-    );
-    Problem::new(Code::MisplacedMetric, range, message)
-}
-
 fn too_many_parts(name: &QualifiedName, range: Range<usize>) -> Problem {
     let message = format!(
         "`{}` has too many parts: the model's metrics use names like `orders.amount`",
         show(name)
     );
     Problem::new(Code::WrongQualifier, range, message)
-}
-
-fn sibling_metric(name: &QualifiedName, range: Range<usize>) -> Problem {
-    let message = format!(
-        "`{}` is a metric, and a dataset's metric cannot use another one or itself",
-        show(name)
-    );
-    Problem::new(Code::MisplacedMetric, range, message)
 }
 
 fn too_long(ident: &Ident) -> Option<Problem> {
