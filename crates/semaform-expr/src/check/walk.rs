@@ -495,15 +495,15 @@ impl<'a> Walk<'a> {
             ExprKind::Comparison(it) => {
                 let what = format!("`{}`", symbol(it.op));
                 self.fit(index, &what, Fit::Comparable, &operands);
-                (BOOLEAN, either(&operands))
+                (BOOLEAN, compared(&operands))
             }
             ExprKind::Between(_) => {
                 self.fit(index, "`BETWEEN`", Fit::Comparable, &operands);
-                (BOOLEAN, either(&operands))
+                (BOOLEAN, compared(&operands))
             }
             ExprKind::InList(_) => {
                 self.fit(index, "`IN`", Fit::Comparable, &operands);
-                (BOOLEAN, either(&operands))
+                (BOOLEAN, compared(&operands))
             }
             ExprKind::Not(_) => {
                 self.all("`NOT`", Family::Boolean, &operands);
@@ -782,6 +782,19 @@ impl<'a> Walk<'a> {
             Some((_, value_type))
                 if cast.target.arguments.is_empty() || *value_type == ValueType::Decimal =>
             {
+                let from = operands.first().map(|it| it.facts.value_type);
+                let is_safe = match (from, value_type) {
+                    (_, ValueType::String) | (Some(ValueType::Integer), ValueType::Float) => true,
+                    // It can have too few digits.
+                    (_, ValueType::Decimal) => false,
+                    (from, to) => from == Some(*to),
+                };
+                // Some warehouses give null for what they cannot convert.
+                let nullability = if is_safe {
+                    nullability
+                } else {
+                    nullability.at_most_unknown()
+                };
                 return (Typed::proven(*value_type), nullability);
             }
             Some((name, _)) => format!("`{name}` takes no numbers in `CAST`"),
@@ -819,6 +832,21 @@ impl<'a> Walk<'a> {
 }
 
 pub(super) const BOOLEAN: Typed = Typed::proven(ValueType::Boolean);
+
+/// Of a comparison of all of these. If a string has to be converted for it, some warehouses
+/// give null for one that they cannot convert.
+fn compared(operands: &[Operand]) -> Nullability {
+    let mut families = operands
+        .iter()
+        .filter(|it| it.facts.value_type != ValueType::Null)
+        .map(Operand::family);
+    let first = families.next().flatten();
+    if families.all(|it| it.is_some() && it == first) {
+        either(operands)
+    } else {
+        either(operands).at_most_unknown()
+    }
+}
 
 /// Of a value that is null if and only if one of these is.
 pub(super) fn either(operands: &[Operand]) -> Nullability {

@@ -27,8 +27,8 @@ impl CallKind {
             (Kind::Scalar, _) => Self::Scalar,
             (Kind::Agg, _) => Self::Agg,
             (Kind::Aggregate(_), false) => Self::Aggregate,
-            (Kind::Aggregate(_) | Kind::Window, true) => Self::Window,
-            (Kind::Window, false) => Self::WindowWithoutOver,
+            (Kind::Aggregate(_) | Kind::Window { .. }, true) => Self::Window,
+            (Kind::Window { .. }, false) => Self::WindowWithoutOver,
         }
     }
 }

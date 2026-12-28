@@ -23,7 +23,8 @@
 # nulls       of the result if no input is null: never, inputs (never), maybe, always
 #             (possible), or a rule: concat, choice, first, offset, remainder
 # empty       over no rows: null, zero, unknown, or - for what is no aggregate
-# clauses     distinct star within filter over, or needs-over
+# clauses     distinct star within filter over, or needs-over with needs-order (in the window)
+#             and frame (it may have one; an aggregate always may)
 # level       required, recommended, experimental
 # chosen      what the specification leaves open and is chosen here: p(arameters), r(esult),
 #             n(ulls), e(mpty)
@@ -45,16 +46,16 @@ PERCENTILE_DISC	number!fraction; any	sort	no	always	null	within filter over	requ
 APPROX_COUNT_DISTINCT	any	Numeric	no	always	unknown	filter over	recommended	rne
 APPROX_PERCENTILE	number, number!fraction	Numeric	no	always	unknown	filter over	recommended	prne
 ROW_NUMBER		Integer	no	never	-	needs-over	required	-
-RANK		Integer	no	never	-	needs-over	required	-
-DENSE_RANK		Integer	no	never	-	needs-over	required	-
-NTILE	number!whole>0	Integer	no	never	-	needs-over	required	p
-PERCENT_RANK		Numeric	no	never	-	needs-over	required	r
-CUME_DIST		Numeric	no	never	-	needs-over	required	r
-LAG	same, number!whole>=0?, same?	hold	no	offset	-	needs-over	required	p
-LEAD	same, number!whole>=0?, same?	hold	no	offset	-	needs-over	required	p
-FIRST_VALUE	any	#1	no	always	-	needs-over	required	-
-LAST_VALUE	any	#1	no	always	-	needs-over	required	-
-NTH_VALUE	any, number!whole>0	#1	no	always	-	needs-over	required	p
+RANK		Integer	no	never	-	needs-over needs-order	required	-
+DENSE_RANK		Integer	no	never	-	needs-over needs-order	required	-
+NTILE	number!whole>0	Integer	no	never	-	needs-over needs-order	required	p
+PERCENT_RANK		Numeric	no	never	-	needs-over needs-order	required	r
+CUME_DIST		Numeric	no	never	-	needs-over needs-order	required	r
+LAG	same, number!whole>=0?, same?	hold	no	offset	-	needs-over needs-order	required	p
+LEAD	same, number!whole>=0?, same?	hold	no	offset	-	needs-over needs-order	required	p
+FIRST_VALUE	any	#1	no	always	-	needs-over frame	required	-
+LAST_VALUE	any	#1	no	always	-	needs-over frame	required	-
+NTH_VALUE	any, number!whole>0	#1	no	always	-	needs-over frame	required	p
 YEAR	date	Integer	yes	inputs	-		required	n
 QUARTER	date	Integer	yes	inputs	-		required	n
 MONTH	date	Integer	yes	inputs	-		required	n
@@ -67,10 +68,10 @@ DATE_PART	part/EXTRACT, date/part	Integer	yes	inputs	-		required	pn
 DATE_TRUNC	part/DATE_TRUNC, date	moved#2	yes	inputs	-		required	rn
 DATEADD	unit, number:whole, date	moved#3	yes	inputs	-		required	prn
 DATEDIFF	unit, date, date	Integer	yes	inputs	-		required	n
-TO_DATE	string	Date	yes	inputs	-		required	n
-TO_DATE	string, string	Date	yes	inputs	-		experimental	n
-TO_TIMESTAMP	string	Timestamp	yes	inputs	-		required	n
-TO_TIMESTAMP	string, string	Timestamp	yes	inputs	-		experimental	n
+TO_DATE	string	Date	yes	maybe	-		required	n
+TO_DATE	string, string	Date	yes	maybe	-		experimental	n
+TO_TIMESTAMP	string	Timestamp	yes	maybe	-		required	n
+TO_TIMESTAMP	string, string	Timestamp	yes	maybe	-		experimental	n
 TO_CHAR	datetime, string	String	yes	inputs	-		experimental	pn
 CONCAT	text, text, text...	String	no	concat	-		required	pn
 LENGTH	string	Integer	yes	inputs	-		required	n

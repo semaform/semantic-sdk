@@ -51,6 +51,7 @@ pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) 
     let what = format!("`{}`", signature.name);
     check_place(walk, index, expr, kind, &what);
     check_clauses(walk, signature, call, expr, &what);
+    check_window(walk, signature, call, &what);
     let of_role = |role| -> Vec<Operand> {
         let all = children.iter().filter(|it| it.0 == role);
         all.map(|it| it.1.clone()).collect()
@@ -138,7 +139,7 @@ fn check_clauses(walk: &mut Walk<'_>, signature: &Signature, call: &Call, expr: 
         Kind::Aggregate(it) => Some(it),
         // Checked while resolving.
         Kind::Agg => return,
-        Kind::Scalar | Kind::Window => None,
+        Kind::Scalar | Kind::Window { .. } => None,
     };
     let mut refuse = |clause: &str, range: Range<usize>| {
         let message = format!("{what} does not take `{clause}`");
@@ -171,6 +172,28 @@ fn check_clauses(walk: &mut Walk<'_>, signature: &Signature, call: &Call, expr: 
             walk.fault(Code::WrongCall, expr.range(), message, None);
         }
         _ => {}
+    }
+}
+
+/// Checks what a function that is always a window needs in its `OVER`.
+fn check_window(walk: &mut Walk<'_>, signature: &Signature, call: &Call, what: &str) {
+    let Kind::Window {
+        needs_order,
+        takes_frame,
+    } = signature.kind
+    else {
+        return;
+    };
+    let Some(window) = &call.over else {
+        return;
+    };
+    if let (Some(frame), false) = (&window.frame, takes_frame) {
+        let message = format!("{what} does not take a frame");
+        walk.fault(Code::WrongCall, frame.range.clone(), message, None);
+    }
+    if needs_order && window.order_by.is_none() {
+        let message = format!("{what} needs `ORDER BY` in its `OVER`");
+        walk.fault(Code::WrongCall, window.range.clone(), message, None);
     }
 }
 

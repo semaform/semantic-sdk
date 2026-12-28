@@ -298,7 +298,7 @@ fn blockers_have_the_codes_of_the_specification() {
         codes.collect::<Vec<_>>()
     };
     let grain = Some("E_AMBIGUOUS_MEASURE_GRAIN");
-    let sql = "orders.cost + RANK() OVER () + COUNT(*) + SUM(orders.id * customers.id) \
+    let sql = "orders.cost + RANK() OVER (ORDER BY 1) + COUNT(*) + SUM(orders.id * customers.id) \
                + AGG(orders.running)";
     let expected = [
         (

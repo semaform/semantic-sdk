@@ -290,7 +290,11 @@ pub(crate) enum Kind {
     /// Takes no clauses.
     Scalar,
     /// Needs `OVER` and takes no other clause.
-    Window,
+    Window {
+        /// Whether the window has to have an `ORDER BY`.
+        needs_order: bool,
+        takes_frame: bool,
+    },
     /// Takes `FILTER`, and with `OVER` it is a window function.
     Aggregate(Aggregate),
     /// `AGG`. Resolving names has checked its form.
@@ -407,8 +411,33 @@ impl Signature {
         Self {
             null_for_null: false,
             nulls,
-            kind: Kind::Window,
+            kind: Kind::Window {
+                needs_order: false,
+                takes_frame: false,
+            },
             ..Self::new(name, function, parameters, result)
+        }
+    }
+
+    /// A window function that depends on the order of the rows.
+    const fn ordered(self) -> Self {
+        Self {
+            kind: Kind::Window {
+                needs_order: true,
+                takes_frame: false,
+            },
+            ..self
+        }
+    }
+
+    /// A window function that reads the rows of a frame.
+    const fn framed(self) -> Self {
+        Self {
+            kind: Kind::Window {
+                needs_order: false,
+                takes_frame: true,
+            },
+            ..self
         }
     }
 
@@ -516,16 +545,16 @@ pub(crate) const TABLE: &[Signature] = &[
     Sig::aggregate("APPROX_COUNT_DISTINCT", F::ApproxCountDistinct, &[ANY], NUMERIC).unknown_over_no_rows(),
     Sig::aggregate("APPROX_PERCENTILE", F::ApproxPercentile, &[N, FRACTION], NUMERIC).unknown_over_no_rows(),
     Sig::window("ROW_NUMBER", F::RowNumber, &[], INTEGER, Nulls::Never),
-    Sig::window("RANK", F::Rank, &[], INTEGER, Nulls::Never),
-    Sig::window("DENSE_RANK", F::DenseRank, &[], INTEGER, Nulls::Never),
-    Sig::window("NTILE", F::Ntile, &[COUNT], INTEGER, Nulls::Never),
-    Sig::window("PERCENT_RANK", F::PercentRank, &[], NUMERIC, Nulls::Never),
-    Sig::window("CUME_DIST", F::CumeDist, &[], NUMERIC, Nulls::Never),
-    Sig::window("LAG", F::Lag, &[SAME, OFFSET, SAME], Gives::Same, Nulls::Offset).least(1),
-    Sig::window("LEAD", F::Lead, &[SAME, OFFSET, SAME], Gives::Same, Nulls::Offset).least(1),
-    Sig::window("FIRST_VALUE", F::FirstValue, &[ANY], Gives::Parameter(0), Nulls::Always),
-    Sig::window("LAST_VALUE", F::LastValue, &[ANY], Gives::Parameter(0), Nulls::Always),
-    Sig::window("NTH_VALUE", F::NthValue, &[ANY, COUNT], Gives::Parameter(0), Nulls::Always),
+    Sig::window("RANK", F::Rank, &[], INTEGER, Nulls::Never).ordered(),
+    Sig::window("DENSE_RANK", F::DenseRank, &[], INTEGER, Nulls::Never).ordered(),
+    Sig::window("NTILE", F::Ntile, &[COUNT], INTEGER, Nulls::Never).ordered(),
+    Sig::window("PERCENT_RANK", F::PercentRank, &[], NUMERIC, Nulls::Never).ordered(),
+    Sig::window("CUME_DIST", F::CumeDist, &[], NUMERIC, Nulls::Never).ordered(),
+    Sig::window("LAG", F::Lag, &[SAME, OFFSET, SAME], Gives::Same, Nulls::Offset).least(1).ordered(),
+    Sig::window("LEAD", F::Lead, &[SAME, OFFSET, SAME], Gives::Same, Nulls::Offset).least(1).ordered(),
+    Sig::window("FIRST_VALUE", F::FirstValue, &[ANY], Gives::Parameter(0), Nulls::Always).framed(),
+    Sig::window("LAST_VALUE", F::LastValue, &[ANY], Gives::Parameter(0), Nulls::Always).framed(),
+    Sig::window("NTH_VALUE", F::NthValue, &[ANY, COUNT], Gives::Parameter(0), Nulls::Always).framed(),
     Sig::new("YEAR", F::Year, &[D], INTEGER),
     Sig::new("QUARTER", F::Quarter, &[D], INTEGER),
     Sig::new("MONTH", F::Month, &[D], INTEGER),
@@ -538,8 +567,8 @@ pub(crate) const TABLE: &[Signature] = &[
     Sig::new("DATE_TRUNC", F::DateTrunc, &[needs(Need::Part(PartsOf::DateTrunc)), D], Gives::MovedDate(1)),
     Sig::new("DATEADD", F::DateAdd, &[UNIT, WHOLE, D], Gives::MovedDate(2)),
     Sig::new("DATEDIFF", F::DateDiff, &[UNIT, D, D], INTEGER),
-    Sig::new("TO_DATE", F::ToDate, &[S, S], Gives::Type(ValueType::Date)).least(1),
-    Sig::new("TO_TIMESTAMP", F::ToTimestamp, &[S, S], Gives::Type(ValueType::Timestamp)).least(1),
+    Sig::new("TO_DATE", F::ToDate, &[S, S], Gives::Type(ValueType::Date)).least(1).nulls(Nulls::Maybe),
+    Sig::new("TO_TIMESTAMP", F::ToTimestamp, &[S, S], Gives::Type(ValueType::Timestamp)).least(1).nulls(Nulls::Maybe),
     Sig::new("TO_CHAR", F::ToChar, &[DT, S], STRING),
     Sig::new("CONCAT", F::Concat, &[TEXT, TEXT], STRING).repeats_last().own_nulls(Nulls::Concat),
     Sig::new("LENGTH", F::Length, &[S], INTEGER),
@@ -772,7 +801,14 @@ mod tests {
     fn show_kind(kind: Kind) -> (&'static str, String) {
         let it = match kind {
             Kind::Scalar => return ("-", String::new()),
-            Kind::Window => return ("-", "needs-over".to_owned()),
+            Kind::Window {
+                needs_order,
+                takes_frame,
+            } => {
+                let order = if needs_order { " needs-order" } else { "" };
+                let frame = if takes_frame { " frame" } else { "" };
+                return ("-", format!("needs-over{order}{frame}"));
+            }
             Kind::Agg => return ("-", "agg".to_owned()),
             Kind::Aggregate(it) => it,
         };

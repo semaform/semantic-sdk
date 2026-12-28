@@ -138,13 +138,15 @@ impl Writer {
 
     /// A window call over values that are aggregates already.
     fn window(&mut self, a: &str, b: &str) -> String {
-        let call = match self.choose(4) {
-            0 => "RANK()".to_owned(),
-            1 => format!("SUM({a})"),
-            2 => format!("LAG({a}, 1, {b})"),
-            _ => "NTILE(4)".to_owned(),
-        };
         let frame = self.pick(&["", " ROWS 2 PRECEDING", " RANGE UNBOUNDED PRECEDING"]);
+        // Only the first two take a frame.
+        let (call, frame) = match self.choose(5) {
+            0 => (format!("SUM({a})"), frame),
+            1 => (format!("LAST_VALUE({a})"), frame),
+            2 => ("RANK()".to_owned(), ""),
+            3 => (format!("LAG({a}, 1, {b})"), ""),
+            _ => ("NTILE(4)".to_owned(), ""),
+        };
         let family = FAMILIES[self.choose(FAMILIES.len())];
         let partition = self.scalar(family, 1);
         format!("{call} OVER (PARTITION BY {partition} ORDER BY {b}{frame})")

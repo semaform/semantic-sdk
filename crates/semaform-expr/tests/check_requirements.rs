@@ -182,10 +182,10 @@ fn rules_for_values() {
         ],
     );
     of_fields(
-        &[("f", "NTILE(2 + 2) OVER ()", "")],
+        &[("f", "NTILE(2 + 2) OVER (ORDER BY 1)", "")],
         &["WholeOverZero: 2 + 2"],
     );
-    of_fields(&[("f", "NTILE(4) OVER ()", "")], &[]);
+    of_fields(&[("f", "NTILE(4) OVER (ORDER BY 1)", "")], &[]);
     // An integer is whole, but can be negative.
     of_fields(
         &[

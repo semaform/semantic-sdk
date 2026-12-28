@@ -178,8 +178,8 @@ fn clauses_belong_to_certain_functions() {
             "EXP041 COUNT() FILTER (WHERE 1), EXP046 1",
         ),
         (
-            "LAG() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING)",
-            "EXP041 LAG() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING), EXP048 - 1",
+            "FIRST_VALUE() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING)",
+            "EXP041 FIRST_VALUE() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING), EXP048 - 1",
         ),
         (
             "LOWER('a') FILTER (WHERE 1) || MIN(status)",
@@ -620,7 +620,11 @@ fn result_types() {
         ("LAG(x, 1, 1)", "Unknown Unestablished Nullable"),
         ("LAG(1, 1)", "Integer Proven Nullable"),
     ] {
-        assert_eq!(field_facts(&format!("{sql} OVER ()")), expected, "{sql}");
+        assert_eq!(
+            field_facts(&format!("{sql} OVER (ORDER BY 1)")),
+            expected,
+            "{sql}"
+        );
     }
 }
 
@@ -631,7 +635,11 @@ fn each_clause_is_only_where_the_specification_has_it() {
             continue;
         }
         let base = call(&row, "id");
-        let over = if row.is_aggregate() { "" } else { " OVER ()" };
+        let over = if row.is_aggregate() {
+            ""
+        } else {
+            " OVER (ORDER BY id)"
+        };
         let faults_of = |sql: &str| {
             // What a dataset's metric may hold is not the question here.
             let found = faults(&of_model(&sql.replace("id", "orders.id")));
@@ -659,6 +667,13 @@ fn each_clause_is_only_where_the_specification_has_it() {
         let sql = format!("{base} FILTER (WHERE orders.active){over}");
         let sql = sql.replace("orders.active", "TRUE");
         assert_eq!(faults_of(&sql), is(row.takes("filter")), "{sql}");
+        if row.takes("over") || row.takes("needs-over") {
+            let sql = format!("{base} OVER ()");
+            assert_eq!(faults_of(&sql), is(!row.takes("needs-order")), "{sql}");
+            let sql = format!("{base} OVER (ORDER BY id ROWS 1 PRECEDING)");
+            let has_frame = row.is_aggregate() || row.takes("frame");
+            assert_eq!(faults_of(&sql), is(has_frame), "{sql}");
+        }
         if row.sort_item.is_none() {
             let sql = format!("{base} WITHIN GROUP (ORDER BY id){over}");
             assert_eq!(faults_of(&sql), is(false), "{sql}");
