@@ -150,7 +150,7 @@ impl View {
 
     /// Marks what the view has in common with a form. Gives `false` if it has a short one.
     fn hide(&self, forms: &[Vec<char>], hidden: &mut [bool]) -> bool {
-        let chars: Vec<char> = self.chars.iter().map(char::to_ascii_lowercase).collect();
+        let chars: Vec<char> = self.chars.iter().map(|c| folded(*c)).collect();
         let mut short: HashSet<&[char]> = HashSet::new();
         for length in 1..RUN {
             short.extend(chars.windows(length));
@@ -230,17 +230,21 @@ fn escape(chars: &[char]) -> Option<(Unit, usize)> {
     Some((Unit::Char(c), 2))
 }
 
-/// How a driver may write a secret, each once and in lower case. Escapes in the message are
+/// The character as it is compared. In the query of a URL, `+` is a space.
+fn folded(c: char) -> char {
+    match c {
+        '+' => ' ',
+        c => c.to_ascii_lowercase(),
+    }
+}
+
+/// How a driver may write a secret, each once and [`folded`]. Escapes in the message are
 /// undone as well, but a message can be cut in the middle of one.
 fn forms(secret: &str) -> Vec<Vec<char>> {
     let forms = [
         secret.to_owned(),
-        // As in the query of a URL. A `+` in the secret is escaped there.
-        secret.replace(' ', "+"),
         encoded(secret),
         decoded(secret),
-        // A `+` can be itself or a space.
-        decoded(&secret.replace('+', " ")),
         // JSON may leave some control characters as they are. Then as in Rust, in JSON, and
         // twice as in Go.
         quoted(secret, String::from),
@@ -261,7 +265,7 @@ fn forms(secret: &str) -> Vec<Vec<char>> {
             different.push(form);
         }
     }
-    let folded = |form: &String| form.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let folded = |form: &String| form.chars().map(folded).collect();
     different.iter().map(folded).collect()
 }
 
@@ -372,6 +376,8 @@ mod tests {
             ("a\"b\"", r#"a\\\"b\\\""#),
             ("ab\u{1f600}c", r"ab\U0001F600c"),
             ("abc+def+ghi", "abc def ghi"),
+            ("abc%20def%20ghi", "abc+def+ghi"),
+            ("abc%20def%20ghi", "abc%2Bdef+ghi"),
             ("a+b%2Bc+d", "a b+c d"),
             ("a+b%2Bc+d", "a+b+c+d"),
         ] {
@@ -524,7 +530,8 @@ mod tests {
     fn secret() -> impl Strategy<Value = String> {
         prop_oneof![
             "[a-d@/%\" ]{0,12}",
-            "[a-zA-Zäöß:&\\\\]{1,8}",
+            // No escapes but those that the test can undo itself.
+            r"([a-zA-Zäöß:&]|\\c){1,8}",
             "(%[4-7][0-9A-F]|%F[EF]|[a-c\n\u{1}\u{7f}]){1,8}"
         ]
     }
@@ -540,7 +547,10 @@ mod tests {
             percent in any::<bool>(),
         ) {
             let secret: String = chars.iter().map(|(c, _)| c).collect();
-            prop_assume!(super::forms(&secret).iter().all(|form| form.len() >= RUN));
+            // Then nothing is withheld, and nothing around the secret looks like a part of it.
+            let forms = super::forms(&secret);
+            let usable = |form: &Vec<char>| form.len() >= RUN && !form.iter().any(|c| "()".contains(*c));
+            prop_assume!(forms.iter().all(usable));
             let mut written = String::new();
             for (c, how) in chars {
                 if percent {
