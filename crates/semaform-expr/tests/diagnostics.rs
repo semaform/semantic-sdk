@@ -63,6 +63,11 @@ fn unexpected_text() {
             ("x IN (NOT, 1)", "NOT", ""),
             ("1 > NOT AND a", "NOT", ""),
             ("x IN (CASE WHEN y BETWEEN 1 OR 2 THEN 3 END)", "OR", ""),
+            (
+                "x IN (CASE WHEN y BETWEEN CASE WHEN a AND b THEN 1 END OR 2 THEN 3 END)",
+                "OR",
+                "",
+            ),
             ("CASE WHEN x IS NULL THEN 1 exclude", "exclude", ""),
         ],
     );

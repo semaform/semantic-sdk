@@ -378,9 +378,15 @@ impl Rejection<'_> {
         let mut depth = 0_usize;
         for token in self.tokens.iter().take(self.at).rev() {
             match token.kind {
-                TokenKind::Symbol(Symbol::Close) => depth += 1,
-                TokenKind::Symbol(Symbol::Open) if depth == 0 => return false,
-                TokenKind::Symbol(Symbol::Open) => depth -= 1,
+                TokenKind::Symbol(Symbol::Close) | TokenKind::Word(Some(Keyword::End)) => {
+                    depth += 1;
+                }
+                TokenKind::Symbol(Symbol::Open) | TokenKind::Word(Some(Keyword::Case)) => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
                 TokenKind::Word(Some(Keyword::Between)) if depth == 0 => return true,
                 TokenKind::Symbol(Symbol::Comma) | TokenKind::Word(Some(Keyword::And))
                     if depth == 0 =>
