@@ -211,6 +211,12 @@
 //! | EXP047 | The expression cannot have the declared type |
 //! | EXP048 | A constant is needed here, or this one is out of range |
 //! | EXP049 | Not a type that `CAST` knows |
+//! | EXP060 | No query can use the metric: it has a field outside every aggregate |
+//! | EXP061 | No query can use the metric: it has a window function |
+//! | EXP062 | No query can use the metric: the arguments of an aggregate read no dataset |
+//! | EXP063 | No query can use the metric: the arguments of an aggregate read several datasets |
+//! | EXP064 | No query can use the metric: it has no aggregate |
+//! | EXP065 | No query can use the metric: one that it uses with `AGG` is blocked |
 
 mod check;
 mod debug;
@@ -224,6 +230,7 @@ mod tree;
 
 pub use check::function::{Function, Level, ValueRule};
 pub use check::limits::CheckLimits;
+pub use check::metric::{Blocker, BlockerKind, Component, ComponentSource, EmptyInput, Queryable};
 pub use check::model::{
     CheckedField, CheckedMetric, CheckedModel, ExprFacts, ExprId, Owner, Stage,
 };

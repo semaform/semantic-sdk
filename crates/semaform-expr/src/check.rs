@@ -4,6 +4,7 @@ mod call;
 mod context;
 pub(crate) mod function;
 pub(crate) mod limits;
+pub(crate) mod metric;
 pub(crate) mod model;
 mod parts;
 pub(crate) mod types;
@@ -18,10 +19,11 @@ use crate::place;
 use crate::resolve::diagnostic;
 use crate::resolve::ids::MetricId;
 use crate::resolve::resolved::{ResolvedExpression, ResolvedModel};
-use crate::resolve::scope::{Problem, Scope};
+use crate::resolve::scope::Problem;
 use crate::resolve::sink::Sink;
 use limits::CheckLimits;
-use model::{CheckedField, CheckedMetric, CheckedModel, Checking, Inner, Known};
+use metric::Outcome;
+use model::{CheckedField, CheckedMetric, CheckedModel, Checking, Inner, Known, Owner};
 use types::{TypeEvidence, Typed, ValueType};
 use walk::walk;
 
@@ -76,11 +78,11 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
             let mut one = One {
                 known: &known,
                 sink: &mut sink,
-                scope: Scope::Field(id.dataset()),
+                owner: Owner::Field(id),
                 source: field.expression().sql(),
                 subject: Subject::field(dataset, field),
             };
-            let expression = one.expression(model.field_expression(id));
+            let expression = one.expression(model.field_expression(id)).map(|it| it.0);
             let (types, seen) = one.types(field.datatype(), expression.as_ref());
             fields.push(CheckedField {
                 types,
@@ -97,9 +99,9 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
         let metrics = model.metrics_of(id).zip(dataset.metrics());
         let metrics = metrics.map(|(id, metric)| {
             let subject = Subject::dataset_metric(dataset, metric);
-            let expression = model.metric_expression(MetricId::Dataset(id));
-            let scope = Scope::DatasetMetric(id);
-            check_metric(&known, &mut sink, metric, expression, scope, subject)
+            let id = MetricId::Dataset(id);
+            let expression = model.metric_expression(id);
+            check_metric(&known, &mut sink, metric, expression, id, subject)
         });
         let metrics = metrics.collect();
         known.dataset_metrics.push(metrics);
@@ -107,8 +109,9 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
     let metrics = model.model_metrics().zip(model.model().metrics());
     let metrics = metrics.map(|(id, metric)| {
         let subject = Subject::model_metric(metric);
-        let expression = model.metric_expression(MetricId::Model(id));
-        check_metric(&known, &mut sink, metric, expression, Scope::Model, subject)
+        let id = MetricId::Model(id);
+        let expression = model.metric_expression(id);
+        check_metric(&known, &mut sink, metric, expression, id, subject)
     });
     let metrics = metrics.collect();
     known.metrics = metrics;
@@ -129,7 +132,7 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
 struct One<'a> {
     known: &'a Known,
     sink: &'a mut Sink,
-    scope: Scope,
+    owner: Owner,
     /// `None` if there is only text for single dialects.
     source: Option<&'a SourceText>,
     subject: Subject,
@@ -140,22 +143,26 @@ fn check_metric(
     sink: &mut Sink,
     metric: &Metric,
     expression: Option<&ResolvedExpression>,
-    scope: Scope,
+    id: MetricId,
     subject: Subject,
 ) -> CheckedMetric {
     let mut one = One {
         known,
         sink,
-        scope,
+        owner: Owner::Metric(id),
         source: metric.expression().sql(),
         subject,
     };
-    let expression = one.expression(expression);
+    let (expression, outcome) = match one.expression(expression) {
+        Some((checking, outcome)) => (Some(checking), outcome),
+        None => (None, Outcome::unread()),
+    };
     let (types, seen) = one.types(metric.datatype(), expression.as_ref());
     CheckedMetric {
         types,
         seen,
         expression,
+        outcome,
     }
 }
 
@@ -165,17 +172,20 @@ impl One<'_> {
         self.sink.push(found);
     }
 
-    fn expression(&mut self, expression: Option<&ResolvedExpression>) -> Option<Checking> {
+    fn expression(
+        &mut self,
+        expression: Option<&ResolvedExpression>,
+    ) -> Option<(Checking, Outcome)> {
         let source = self.source?;
         let Some(ResolvedExpression::Portable(sql)) = expression else {
             return None;
         };
-        let (checking, faults) = walk(sql, source.as_str(), self.known, self.scope);
+        let (checking, outcome, faults) = walk(sql, source.as_str(), self.known, self.owner);
         for fault in faults {
             let problem = fault.into_problem(|range| place(source, range).0);
             self.push(source, problem);
         }
-        Some(checking)
+        Some((checking, outcome))
     }
 
     /// Compares the declared type with the one that the expression has, and gives also what

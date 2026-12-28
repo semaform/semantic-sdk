@@ -8,7 +8,8 @@ use semaform_model::{Related, Span};
 use super::call;
 use super::context::{CallKind, Context, InWindow, contexts};
 use super::function::{Function, PartsOf, ValueRule, is_zero_number};
-use super::model::{Checking, ExprFacts, Known, Stage};
+use super::metric::Outcome;
+use super::model::{Checking, ExprFacts, Known, Owner, Stage};
 use super::parts::{Part, Role, parts};
 use super::types::{Basis, Family, Nullability, Typed, ValueType};
 use crate::error::Code;
@@ -75,7 +76,8 @@ pub(super) enum Fit {
 pub(super) struct Walk<'a> {
     sql: &'a ResolvedSql,
     pub(super) text: &'a str,
-    known: &'a Known,
+    pub(super) known: &'a Known,
+    pub(super) owner: Owner,
     pub(super) scope: Scope,
     pub(super) parts: Vec<Part<'a>>,
     /// For each part.
@@ -92,14 +94,15 @@ pub(super) fn walk(
     sql: &ResolvedSql,
     text: &str,
     known: &Known,
-    scope: Scope,
-) -> (Checking, Vec<Fault>) {
+    owner: Owner,
+) -> (Checking, Outcome, Vec<Fault>) {
     let parts = parts(sql.expr());
     let mut walk = Walk {
         sql,
         text,
         known,
-        scope,
+        owner,
+        scope: owner.scope(),
         contexts: contexts(&parts),
         facts: vec![facts(Typed::UNKNOWN, Nullability::Unknown, Stage::Constant); parts.len()],
         parts,
@@ -125,7 +128,9 @@ pub(super) fn walk(
         }
     }
     walk.has_an_aggregate();
-    walk.finish()
+    let outcome = Outcome::of(&walk);
+    let (checking, faults) = walk.finish();
+    (checking, outcome, faults)
 }
 
 pub(super) fn facts(typed: Typed, nullability: Nullability, stage: Stage) -> ExprFacts {
@@ -433,6 +438,24 @@ impl<'a> Walk<'a> {
             let message = "a dataset's metric needs an aggregate, such as `SUM`";
             self.fault(Code::NotAggregated, self.sql.expr().range(), message, None);
         }
+    }
+
+    pub(super) fn target(&self, part: &Expr) -> Option<&'a Target> {
+        self.sql.target(part)
+    }
+
+    /// The parts directly inside another, each with those inside it.
+    pub(super) fn inside(&self, index: usize) -> Vec<(Role, Range<usize>)> {
+        let mut found = Vec::new();
+        let end = self.parts.get(index).map_or(index, |it| it.end);
+        let mut next = index + 1;
+        while let Some(part) = self.parts.get(next)
+            && next < end
+        {
+            found.push((part.role, next..part.end));
+            next = part.end;
+        }
+        found
     }
 
     /// The datasets that a name in these parts belongs to, each with its first name.

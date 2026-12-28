@@ -103,6 +103,18 @@ codes! {
     WrongConstant = "EXP048",
     /// Not a type that `CAST` knows.
     UnknownCastType = "EXP049",
+    /// No query can use the metric: it has a field outside every aggregate.
+    UnaggregatedField = "EXP060",
+    /// No query can use the metric: it has a window function.
+    WindowInMetric = "EXP061",
+    /// No query can use the metric: the arguments of an aggregate read no dataset.
+    NoHomeDataset = "EXP062",
+    /// No query can use the metric: the arguments of an aggregate read several datasets.
+    SeveralHomeDatasets = "EXP063",
+    /// No query can use the metric: it has no aggregate.
+    NoAggregate = "EXP064",
+    /// No query can use the metric: one that it uses with `AGG` is blocked.
+    BlockedMetric = "EXP065",
 }
 
 impl fmt::Display for Code {

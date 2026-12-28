@@ -173,20 +173,12 @@ fn check_clauses(walk: &mut Walk<'_>, signature: &Signature, call: &Call, expr: 
 
 /// Reports a filter that reads another dataset than what is aggregated.
 fn check_filter(walk: &mut Walk<'_>, index: usize) {
-    let Some(end) = walk.parts.get(index).map(|it| it.end) else {
-        return;
-    };
     let mut aggregated = BTreeMap::new();
     let mut filtering = BTreeMap::new();
-    let mut next = index + 1;
-    while let Some(part) = walk.parts.get(next)
-        && next < end
-    {
-        let inside = next..part.end;
-        next = part.end;
-        match part.role {
-            Role::Argument(_) | Role::WithinGroup => aggregated.extend(walk.datasets(inside)),
-            Role::Filter => filtering = walk.datasets(inside),
+    for (role, parts) in walk.inside(index) {
+        match role {
+            Role::Argument(_) | Role::WithinGroup => aggregated.extend(walk.datasets(parts)),
+            Role::Filter => filtering = walk.datasets(parts),
             _ => {}
         }
     }

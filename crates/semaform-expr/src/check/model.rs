@@ -4,9 +4,11 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use super::function::Function;
+use super::metric::{Blocker, Outcome, Queryable};
 use super::types::{Basis, Nullability, TypeEvidence, Typed, ValueType};
 use crate::resolve::ids::{FieldId, MetricId};
 use crate::resolve::resolved::ResolvedModel;
+use crate::resolve::scope::Scope;
 use crate::tree::{Expr, ExprKind};
 
 /// A model whose expressions make sense, and what is known about each part of them.
@@ -56,6 +58,17 @@ pub enum Owner {
     Metric(MetricId),
 }
 
+impl Owner {
+    /// Where names in the expression are looked up.
+    pub(super) fn scope(self) -> Scope {
+        match self {
+            Self::Field(id) => Scope::Field(id.dataset()),
+            Self::Metric(MetricId::Dataset(id)) => Scope::DatasetMetric(id),
+            Self::Metric(MetricId::Model(_)) => Scope::Model,
+        }
+    }
+}
+
 /// A part of one expression of a [`CheckedModel`] and its clones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ExprId {
@@ -65,6 +78,11 @@ pub struct ExprId {
 }
 
 impl ExprId {
+    /// `index` is that of a part.
+    pub(super) fn new(owner: Owner, index: usize) -> Self {
+        Self { owner, index }
+    }
+
     /// The field or metric that has the expression.
     #[must_use]
     pub fn owner(self) -> Owner {
@@ -156,12 +174,26 @@ pub struct CheckedMetric {
     pub(super) seen: Typed,
     /// `None` if there is only text for single dialects.
     pub(super) expression: Option<Checking>,
+    pub(super) outcome: Outcome,
 }
 
 impl CheckedMetric {
     #[must_use]
     pub fn types(&self) -> &TypeEvidence {
         &self.types
+    }
+
+    /// What a query needs to compute the metric, or why none can. A blocked metric is not
+    /// an error in the model, so it is not in the report of `check`.
+    #[must_use]
+    pub fn queryable(&self) -> Queryable<'_> {
+        self.outcome.queryable()
+    }
+
+    /// The reason that a query must report, by the order of the specification.
+    #[must_use]
+    pub fn primary_blocker(&self) -> Option<&Blocker> {
+        self.outcome.primary_blocker()
     }
 }
 
