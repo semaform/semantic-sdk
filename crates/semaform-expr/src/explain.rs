@@ -151,12 +151,12 @@ impl Rejection<'_> {
         None
     }
 
-    /// Whether the token at fault is directly in `OVER (…)`.
-    fn in_window(&self) -> bool {
+    /// Whether the token at fault is directly in the parentheses after `keyword`.
+    fn is_directly_in(&self, keyword: Keyword) -> bool {
         let before = self
             .opener()
             .and_then(|at| self.tokens.get(at.checked_sub(1)?));
-        before.is_some_and(|token| token.kind == TokenKind::Word(Some(Keyword::Over)))
+        before.is_some_and(|token| token.kind == TokenKind::Word(Some(keyword)))
     }
 
     /// `SELECT` or `WITH` at the start of the innermost open parentheses.
@@ -182,8 +182,7 @@ impl Rejection<'_> {
         let one = self.range(at..at + 1);
         let found = |what, hint: &str| Some((one.clone(), what, hint.to_owned()));
         let after_value = self.value_end == Some(at);
-        let is_name = matches!(self.kind(0), TokenKind::QuotedName | TokenKind::Word(None))
-            || matches!(self.kind(0), TokenKind::Word(Some(word)) if word.is_name());
+        let is_name = self.kind(0).is_name();
         let window = "write the window out, as in `OVER (\u{2026})`";
         match self.kind(0) {
             TokenKind::Bad(Bad::Character) => self.unsupported_character(),
@@ -225,12 +224,14 @@ impl Rejection<'_> {
                 let hint = "convert the time zone in the dataset's source".to_owned();
                 Some((self.range(at..at + 3), "`AT TIME ZONE` is", hint))
             }
-            TokenKind::Word(None) if self.is_word(0, "GROUPS") && self.in_window() => {
+            TokenKind::Word(None)
+                if self.is_word(0, "GROUPS") && self.is_directly_in(Keyword::Over) =>
+            {
                 found("a `GROUPS` frame is", "use `ROWS` or `RANGE`")
             }
             TokenKind::Word(None)
                 if self.is_word(0, "EXCLUDE")
-                    && self.in_window()
+                    && self.is_directly_in(Keyword::Over)
                     && matches!(
                         self.kind(-1),
                         TokenKind::Word(Some(
@@ -240,7 +241,10 @@ impl Rejection<'_> {
             {
                 found("`EXCLUDE` in a frame is", "end the frame at its last bound")
             }
-            _ if is_name && self.is_symbol(-1, Symbol::Open) && self.in_window() => {
+            _ if is_name
+                && self.is_symbol(-1, Symbol::Open)
+                && self.is_directly_in(Keyword::Over) =>
+            {
                 found("a named window is", window)
             }
             _ => None,
@@ -285,6 +289,13 @@ impl Rejection<'_> {
     /// The type that starts at token `start`, for a hint.
     fn cast_target(&self, start: usize) -> &str {
         let is = |at: usize, kind| self.tokens.get(at).is_some_and(|token| token.kind == kind);
+        let is_name = self
+            .tokens
+            .get(start)
+            .is_some_and(|token| token.kind.is_name());
+        if !is_name {
+            return LEFT_OUT;
+        }
         if !is(start + 1, TokenKind::Symbol(Symbol::Open)) {
             return self.example(start..start + 1);
         }
@@ -308,6 +319,14 @@ impl Rejection<'_> {
 
     /// What to say if parentheses would help.
     fn parentheses(&self) -> Option<(&'static str, String)> {
+        // `NOT` with no test after it is a mistake that parentheses do not fix.
+        let is_stray_not = self.is_keyword(0, Keyword::Not)
+            && !matches!(
+                self.kind(1),
+                TokenKind::Word(Some(
+                    Keyword::Between | Keyword::In | Keyword::Like | Keyword::Ilike
+                ))
+            );
         let is_test = match self.kind(0) {
             TokenKind::Symbol(symbol) => matches!(
                 symbol,
@@ -332,18 +351,21 @@ impl Rejection<'_> {
         if let Some(test) = self
             .test
             .clone()
-            .filter(|test| is_test && test.end == self.at)
+            .filter(|test| is_test && test.end == self.at && !is_stray_not)
         {
             let (left, op) = (self.example(test), self.token(0));
             let hint = format!("write `({left}) {op} {LEFT_OUT}`");
             return Some(("comparisons and tests do not chain", hint));
         }
-        let is_logic = self.is_keyword(0, Keyword::And) || self.is_keyword(0, Keyword::Or);
-        if (is_test || is_logic) && self.value_end == Some(self.at) {
+        // An `OR` in `BETWEEN` more likely stands for the `AND`.
+        let is_logic = (self.is_keyword(0, Keyword::And) || self.is_keyword(0, Keyword::Or))
+            && self.is_directly_in(Keyword::In);
+        if (is_test && !is_stray_not || is_logic) && self.value_end == Some(self.at) {
             let hint = "write it in parentheses, as in `x IN ((a = b))`".to_owned();
             return Some(("a condition needs parentheses here", hint));
         }
-        if self.is_keyword(0, Keyword::Not) && self.at > 0 && self.wants_value() {
+        let goes_on = self.kind(1) != TokenKind::End;
+        if self.is_keyword(0, Keyword::Not) && self.at > 0 && goes_on && self.wants_value() {
             let hint = format!("write `(NOT {LEFT_OUT})`");
             return Some(("`NOT` needs parentheses here", hint));
         }
@@ -354,6 +376,8 @@ impl Rejection<'_> {
     fn wants_value(&self) -> bool {
         match self.kind(-1) {
             TokenKind::Symbol(Symbol::Close | Symbol::Dot) => false,
+            // As in `COUNT(*)`.
+            TokenKind::Symbol(Symbol::Star) => !self.is_symbol(-2, Symbol::Open),
             TokenKind::Symbol(Symbol::Open) => self.is_keyword(-2, Keyword::In),
             TokenKind::Symbol(_) => true,
             TokenKind::Word(Some(Keyword::From)) => self.is_keyword(-2, Keyword::Distinct),

@@ -30,6 +30,17 @@ pub(crate) enum TokenKind {
     End,
 }
 
+impl TokenKind {
+    /// Whether it can be the grammar's `identifier`.
+    pub(crate) fn is_name(self) -> bool {
+        match self {
+            Self::QuotedName => true,
+            Self::Word(keyword) => keyword.is_none_or(Keyword::is_name),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bad {
     /// A string, quoted name or comment that is not closed.

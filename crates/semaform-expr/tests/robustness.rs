@@ -300,6 +300,24 @@ const LEVELS: &[(&str, &str)] = &[
         "f(x) OVER (ROWS BETWEEN 1 PRECEDING AND b AND x BETWEEN 1 AND 2 * ",
         " FOLLOWING)",
     ),
+    (
+        "POSITION(a) OVER (ORDER BY c OR x IN (1, 2 + 3 * ",
+        ") DESC)",
+    ),
+    (
+        "POSITION(a) OVER (ROWS BETWEEN CURRENT ROW AND b OR c IN (1, 2 + 3 * ",
+        ") FOLLOWING)",
+    ),
+    (
+        "POSITION(a) OVER (PARTITION BY b OR c BETWEEN 1 AND 2 + 3 * ",
+        ")",
+    ),
+    ("POSITION(a, b OR c IN (1, 2 + 3 * ", "))"),
+    (
+        "POSITION(a) WITHIN GROUP (ORDER BY a OR x IN (1, 2 + 3 * ",
+        "))",
+    ),
+    ("POSITION(a) FILTER (WHERE a OR x IN (1, 2 + 3 * ", "))"),
     ("EXTRACT(year FROM ", ")"),
     ("(NOT ", ")"),
     ("f(DISTINCT 1, ", ") FILTER (WHERE a)"),

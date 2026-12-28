@@ -261,6 +261,11 @@ fn position_time_grows_linearly() {
         start.elapsed()
     };
     assert_near_linear(64, |levels| time(&nested_positions(levels)));
+    // The same through the clauses of ordinary calls inside.
+    assert_near_linear(32, |levels| {
+        let (open, close) = ("POSITION(x IN (POSITION(a) OVER (ORDER BY ", ")))");
+        time(&format!("{}a{}", open.repeat(levels), close.repeat(levels)))
+    });
     // The innermost error is found again from every level.
     assert_near_linear(64, |levels| {
         time(&nested_positions(levels).replace('a', "a +"))

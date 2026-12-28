@@ -17,10 +17,19 @@ pub(super) struct Note {
     pub(super) several: bool,
 }
 
+/// What is in the parentheses of a `POSITION`.
+#[derive(Clone)]
+enum Reading {
+    /// The special form, complete.
+    Special(Expr),
+    /// The arguments of an ordinary call, which goes on with its closing parenthesis.
+    Ordinary(Vec<Expr>),
+}
+
 /// What a `POSITION` gave the first time it was read.
 #[derive(Clone)]
 pub(super) struct Remembered {
-    result: Parsed<Expr>,
+    result: Parsed<Reading>,
     /// The token after it.
     end: usize,
     /// How many levels it nests.
@@ -187,18 +196,31 @@ impl Parser<'_> {
         };
         let between = self.eat_word(Keyword::Between);
         let start = self.frame_bound()?;
-        let frame = window.frame.insert(Frame {
+        let end = if between {
+            self.expect_word(Keyword::And)?;
+            Some(self.frame_bound()?)
+        } else {
+            None
+        };
+        self.close_frame(first, unit, start, end, window);
+        Ok(())
+    }
+
+    /// Apart from `frame`, for the same reason as `close_between`.
+    fn close_frame(
+        &self,
+        first: usize,
+        unit: FrameUnit,
+        start: FrameBound,
+        end: Option<FrameBound>,
+        window: &mut Window,
+    ) {
+        window.frame = Some(Frame {
             unit,
             start,
-            end: None,
-            range: 0..0,
+            end,
+            range: self.range_from(first),
         });
-        if between {
-            self.expect_word(Keyword::And)?;
-            frame.end = Some(self.frame_bound()?);
-        }
-        frame.range = self.range_from(first);
-        Ok(())
     }
 
     fn frame_bound(&mut self) -> Parsed<FrameBound> {
@@ -339,9 +361,6 @@ impl Parser<'_> {
     }
 
     /// `POSITION(needle IN haystack)`, or an ordinary call of that name.
-    ///
-    /// Reading one can take several attempts, and each reads what is nested in it. The
-    /// result is remembered, so that the attempts do not multiply.
     pub(super) fn position(&mut self) -> Parsed<Expr> {
         if matches!(
             self.peek_after(2),
@@ -350,6 +369,25 @@ impl Parser<'_> {
         ) {
             return self.call();
         }
+        let start = self.at;
+        match self.position_arguments()? {
+            Reading::Special(position) => Ok(position),
+            // Its clauses can nest too. By now, the methods that chose between the two
+            // forms have returned their stack.
+            Reading::Ordinary(items) => {
+                self.enter(start)?;
+                let end = std::mem::replace(&mut self.at, start);
+                let mut call = self.new_call()?;
+                self.at = end;
+                call.arguments = Arguments::Ordinary(items);
+                self.finish_call(start, call)
+            }
+        }
+    }
+
+    /// Reading a `POSITION` can take several attempts, and each reads what is nested in it.
+    /// The result is remembered, so that the attempts do not multiply.
+    fn position_arguments(&mut self) -> Parsed<Reading> {
         let start = self.at;
         let depth = self.depth;
         // Past the limit, reading it again finds the token that is too deep.
@@ -377,7 +415,7 @@ impl Parser<'_> {
     }
 
     /// Both readings give at most one tree each. The special form is preferred.
-    fn read_position(&mut self) -> Parsed<Expr> {
+    fn read_position(&mut self) -> Parsed<Reading> {
         let start = self.at;
         self.enter(start)?;
         let depth = self.depth;
@@ -385,8 +423,8 @@ impl Parser<'_> {
         let first = self.at;
         let mut notes = Vec::new();
         let ordinary = self.expression_noting(Some(&mut notes));
-        if matches!(ordinary, Err(Failure::TooDeep(_))) {
-            return ordinary;
+        if let Err(limit @ Failure::TooDeep(_)) = ordinary {
+            return Err(limit);
         }
         let after = self.at;
         if ordinary.is_err() || !self.at_call_end() {
@@ -411,16 +449,22 @@ impl Parser<'_> {
                         self.depth = depth;
                         self.at = after;
                         if self.peek() == TokenKind::Symbol(Symbol::Close) {
-                            return self.position_call(start, first);
+                            return Ok(Reading::Ordinary(vec![first]));
                         }
                         return Err(Failure::Unexpected(at.max(after)));
                     }
-                    (special, _) => return special,
+                    (special, _) => return special.map(Reading::Special),
                 }
             }
         }
-        let first = ordinary?;
-        self.position_call(start, first)
+        let mut items = vec![ordinary?];
+        while self.eat(TokenKind::Symbol(Symbol::Comma)) {
+            items.push(self.expression()?);
+        }
+        if self.peek() != TokenKind::Symbol(Symbol::Close) {
+            return Err(self.unexpected());
+        }
+        Ok(Reading::Ordinary(items))
     }
 
     /// Whether only an ordinary call can go on like this after its first argument.
@@ -471,18 +515,5 @@ impl Parser<'_> {
         self.leave(1);
         let position = Position { needle, haystack };
         Ok(self.close(start, ExprKind::Position(position)))
-    }
-
-    /// The ordinary call, after its first argument.
-    fn position_call(&mut self, start: usize, first: Expr) -> Parsed<Expr> {
-        let end = std::mem::replace(&mut self.at, start);
-        let mut call = self.new_call()?;
-        self.at = end;
-        let mut items = vec![first];
-        while self.eat(TokenKind::Symbol(Symbol::Comma)) {
-            items.push(self.expression()?);
-        }
-        call.arguments = Arguments::Ordinary(items);
-        self.finish_call(start, call)
     }
 }

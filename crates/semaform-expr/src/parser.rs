@@ -343,6 +343,18 @@ impl Parser<'_> {
         let low = self.value()?;
         self.expect_word(Keyword::And)?;
         let high = self.value()?;
+        Ok(self.close_between(start, negated, op_range, [operand, low, high]))
+    }
+
+    /// Apart from `between`, so that building the result takes no stack while operands
+    /// are read.
+    fn close_between(
+        &mut self,
+        start: usize,
+        negated: bool,
+        op_range: Range<usize>,
+        [operand, low, high]: [Expr; 3],
+    ) -> Expr {
         let between = Between {
             negated,
             op_range,
@@ -350,7 +362,7 @@ impl Parser<'_> {
             low,
             high,
         };
-        Ok(self.close_test(start, ExprKind::Between(between)))
+        self.close_test(start, ExprKind::Between(between))
     }
 
     fn in_list(
