@@ -111,7 +111,12 @@ pub(super) fn walk(
     for index in (0..walk.parts.len()).rev() {
         let count = walk.faults.len();
         let mut found = walk.part(index);
-        if walk.faults.len() > count {
+        // The steps of a chain say it of themselves.
+        let is_chain = walk
+            .parts
+            .get(index)
+            .is_some_and(|it| matches!(it.expr.kind(), ExprKind::Chain(_)));
+        if walk.faults.len() > count && !is_chain {
             // What is around a wrong part must not find fault with it again.
             found = found.without_type();
         }

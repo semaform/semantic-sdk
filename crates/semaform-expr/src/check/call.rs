@@ -49,24 +49,14 @@ pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) 
     let what = format!("`{}`", signature.name);
     check_place(walk, index, expr, kind, &what);
     check_clauses(walk, signature, call, expr, &what);
-    let items = match &call.arguments {
-        Arguments::Star(_) => &[][..],
-        Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => items,
-    };
-    let is_star = matches!(call.arguments, Arguments::Star(_));
-    if !is_star && !takes(signature, items.len()) {
-        wrong_count(walk, signature, expr, items);
-        return ExprFacts {
-            function: Some(signature.function),
-            ..facts(Typed::UNKNOWN, Nullability::Unknown, stage)
-        };
-    }
     let of_role = |role| -> Vec<Operand> {
         let all = children.iter().filter(|it| it.0 == role);
         all.map(|it| it.1.clone()).collect()
     };
-    walk.all("`FILTER`", Family::Boolean, &of_role(Role::Filter));
-    check_filter(walk, index);
+    if call.filter.is_some() && matches!(signature.kind, Kind::Aggregate(_)) {
+        walk.all("`FILTER`", Family::Boolean, &of_role(Role::Filter));
+        check_filter(walk, index);
+    }
     let sort_items = of_role(Role::WithinGroup);
     if let Kind::Aggregate(Aggregate {
         within_group: Some(Need::Number),
@@ -82,6 +72,18 @@ pub(super) fn call(walk: &mut Walk<'_>, index: usize, expr: &Expr, call: &Call) 
             &of_role(Role::Offset),
             &of_role(Role::OrderBy),
         );
+    }
+    let items = match &call.arguments {
+        Arguments::Star(_) => &[][..],
+        Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => items,
+    };
+    let is_star = matches!(call.arguments, Arguments::Star(_));
+    if !is_star && !takes(signature, items.len()) {
+        wrong_count(walk, signature, expr, items);
+        return ExprFacts {
+            function: Some(signature.function),
+            ..facts(Typed::UNKNOWN, Nullability::Unknown, stage)
+        };
     }
     let given = Given {
         signature,

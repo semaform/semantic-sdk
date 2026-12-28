@@ -173,6 +173,18 @@ fn clauses_belong_to_certain_functions() {
         ("LAG(amount)", "EXP043 LAG(amount)"),
         ("LISTAGG(status)", "EXP040 LISTAGG"),
         ("SUM(amount) FILTER (WHERE 1)", "EXP046 1"),
+        (
+            "COUNT() FILTER (WHERE 1)",
+            "EXP041 COUNT() FILTER (WHERE 1), EXP046 1",
+        ),
+        (
+            "LAG() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING)",
+            "EXP041 LAG() OVER (ORDER BY SUM(amount) ROWS - 1 PRECEDING), EXP048 - 1",
+        ),
+        (
+            "LOWER('a') FILTER (WHERE 1) || MIN(status)",
+            "EXP041 FILTER (WHERE 1)",
+        ),
         ("SUM(amount) FILTER (WHERE status)", "EXP046 status"),
         ("COUNT(*) FILTER (WHERE anything)", ""),
         ("SUM(DISTINCT amount) + COUNT(DISTINCT status)", ""),
@@ -293,8 +305,40 @@ fn constants_read_no_rows() {
 }
 
 #[test]
+fn aggregates_need_the_right_families() {
+    let values = [
+        ("number", "amount"),
+        ("string", "status"),
+        ("boolean", "active"),
+        ("date", "day"),
+    ];
+    for row in rows().iter().filter(|row| row.is_aggregate()) {
+        let needed = match row.sort_item {
+            Some(item) => item.need,
+            None => row.parameters.first().map_or("any", |it| it.need),
+        };
+        for (family, value) in values {
+            let aggregated = format!("MIN({value})");
+            let windowed = format!("{} OVER (ORDER BY COUNT(*))", call(row, &aggregated));
+            for (sql, value) in [(call(row, value), value), (windowed, &aggregated)] {
+                let expected = if needed == "any" || needed == family {
+                    String::new()
+                } else {
+                    format!("EXP046 {value}")
+                };
+                assert_eq!(faults(&of_orders(&sql)).join(", "), expected, "{sql}");
+            }
+        }
+    }
+}
+
+#[test]
 fn filters_stay_in_their_dataset() {
     for (sql, expected) in [
+        (
+            "LOWER(MIN(orders.status)) FILTER (WHERE customers.active)",
+            "EXP041 FILTER (WHERE customers.active)",
+        ),
         ("SUM(orders.amount) FILTER (WHERE orders.active)", ""),
         (
             "SUM(orders.amount) FILTER (WHERE orders.active AND customers.active AND customers.id = 1)",

@@ -578,6 +578,21 @@ fn one_mistake_gives_one_error() {
         ("CAST(x AS nope) + 1", "EXP049 nope"),
         ("LEFT(x, 1, 2) + 1", "EXP041 LEFT(x, 1, 2)"),
         ("COALESCE(ROUND(1, 0.5), TRUE, FALSE)", "EXP048 0.5"),
+        // The last step is a string whatever the first gives.
+        (
+            "ABS(TRUE + 1 || 'x')",
+            "EXP046 TRUE + 1 || 'x', EXP046 TRUE",
+        ),
+        (
+            "ABS((TRUE + 1) || 'x')",
+            "EXP046 (TRUE + 1) || 'x', EXP046 TRUE",
+        ),
+        ("LOWER(TRUE + 1)", "EXP046 TRUE"),
+        ("LOWER(TRUE + 1 + 2)", "EXP046 TRUE + 1 + 2, EXP046 TRUE"),
+        (
+            "LOWER((TRUE + 1) + 2)",
+            "EXP046 (TRUE + 1) + 2, EXP046 TRUE",
+        ),
         ("LOWER(DATE_PART('epoch', x))", "EXP029 'epoch'"),
         ("LOWER(EXTRACT(epoch FROM x))", "EXP029 epoch"),
         ("CASE WHEN 1 THEN 2 END || 'a' LIKE 'b'", "EXP046 1"),
