@@ -324,7 +324,10 @@ fn key(problem: &Problem, found: &Found<'_>) -> (Code, bool, Vec<SqlName>, Optio
         } => (problem.code, *inside_agg, parts(name), None),
         Found::DateUnit { name, .. } => (problem.code, false, parts(name), None),
         // Calls are told apart by their place.
-        Found::Quoted { range, .. } | Found::Agg { range, .. } | Found::Metric { range, .. } => {
+        Found::Quoted { written, .. } => {
+            (problem.code, false, Vec::new(), Some(written.range.start))
+        }
+        Found::Agg { range, .. } | Found::Metric { range, .. } => {
             (problem.code, false, Vec::new(), Some(range.start))
         }
     }

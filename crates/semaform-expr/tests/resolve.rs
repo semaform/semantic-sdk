@@ -808,6 +808,8 @@ fn quoted_functions_that_change_names_are_reported() {
             panic!("{error}");
         };
         assert_eq!(problem.code, Code::UnknownFunction);
+        let written = slice(&document, problem.span).replace('\\', "");
+        assert!(problem.message.contains(&written), "{}", problem.message);
         problem.hint.clone()
     };
     let without = Some("leave out the quoted word".to_owned());

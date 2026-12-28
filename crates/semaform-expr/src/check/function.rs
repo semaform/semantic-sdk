@@ -782,6 +782,26 @@ mod tests {
     }
 
     #[test]
+    fn names_lead_to_their_function() {
+        let aliases = [
+            ("CEILING", "CEIL"),
+            ("CHARINDEX", "POSITION"),
+            ("IFF", "IF"),
+            ("IFNULL", "COALESCE"),
+            ("NVL", "COALESCE"),
+            ("STDDEV_SAMP", "STDDEV"),
+            ("TRUNCATE", "TRUNC"),
+            ("VAR_SAMP", "VARIANCE"),
+        ];
+        for row in TABLE {
+            let alias = aliases.iter().find(|it| it.0 == row.name);
+            let expected = alias.map_or(row.name, |it| it.1).replace('_', "");
+            let found = format!("{:?}", Function::named(row.name).expect(row.name));
+            assert_eq!(found.to_uppercase(), expected);
+        }
+    }
+
+    #[test]
     fn aliases_share_a_function() {
         let mut names: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for row in TABLE {

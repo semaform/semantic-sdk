@@ -101,12 +101,16 @@ impl Resolver<'_> {
             } => self.name(name, node.range(), *inside_agg),
             Found::DateUnit { node, name } => date_unit(name, node.range()),
             Found::Quoted {
-                range,
+                written,
                 name,
                 can_drop_name,
             } => {
-                let message = format!("`\"{name}\"` is no function, since no function has quotes");
-                let mut problem = Problem::new(Code::UnknownFunction, range.clone(), message);
+                let message = format!(
+                    "`{}` is no function, since no function has quotes",
+                    excerpt(&as_written(written))
+                );
+                let mut problem =
+                    Problem::new(Code::UnknownFunction, written.range.clone(), message);
                 problem.hint = match *name {
                     "METRIC" => can_drop_name.then(|| "leave out the quoted word".to_owned()),
                     // It would be the next error.

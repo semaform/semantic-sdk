@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use crate::tree::{Arguments, Call, Expr, ExprKind, Frame, FrameBoundKind, OrderBy, QualifiedName};
+use crate::tree::{
+    Arguments, Call, Expr, ExprKind, Frame, FrameBoundKind, Ident, OrderBy, QualifiedName,
+};
 
 /// Something in an expression that resolving has to look at.
 #[derive(Debug)]
@@ -21,7 +23,7 @@ pub(crate) enum Found<'a> {
     /// A call of a function that changes what names mean, with quotes around its name.
     /// Nothing inside it is looked at.
     Quoted {
-        range: Range<usize>,
+        written: &'a Ident,
         /// The name without quotes, in upper case.
         name: &'static str,
         /// Whether the call without its name is an expression in parentheses.
@@ -53,9 +55,8 @@ impl Found<'_> {
     fn start(&self) -> usize {
         match self {
             Self::Name { node, .. } | Self::DateUnit { node, .. } => node.range().start,
-            Self::Quoted { range, .. } | Self::Agg { range, .. } | Self::Metric { range, .. } => {
-                range.start
-            }
+            Self::Quoted { written, .. } => written.range.start,
+            Self::Agg { range, .. } | Self::Metric { range, .. } => range.start,
         }
     }
 }
@@ -95,7 +96,7 @@ fn visit_call<'a>(
         && let Some(name) = special.into_iter().find(|name| is(name))
     {
         found.push(Found::Quoted {
-            range: call.name.range.clone(),
+            written: &call.name,
             name,
             can_drop_name,
         });
