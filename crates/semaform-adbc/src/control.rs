@@ -191,33 +191,27 @@ impl Drop for Helper {
 }
 
 fn help(shared: &Shared, ended: &AtomicBool, deadline: Option<Instant>, handle: &dyn CancelHandle) {
+    let is_ended = || ended.load(Ordering::SeqCst);
     let mut guard = shared.lock();
-    while !ended.load(Ordering::SeqCst) {
+    while !is_ended() {
         let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-        let due = shared.cancelled.load(Ordering::SeqCst) || left == Some(Duration::ZERO);
-        let wait = if due {
+        if shared.cancelled.load(Ordering::SeqCst) || left == Some(Duration::ZERO) {
             drop(guard);
             // Some drivers say that there is nothing to cancel yet. The next time can help.
             let _ = handle.try_cancel();
-            guard = shared.lock();
-            // This may have been set in the meantime, and no signal comes for that any more.
-            if ended.load(Ordering::SeqCst) {
-                return;
-            }
-            Some(AGAIN)
+            // The end of other calls with the same `Cancel` wakes this one too, but is no reason
+            // to repeat.
+            let waited = shared
+                .changed
+                .wait_timeout_while(shared.lock(), AGAIN, |()| !is_ended());
+            guard = waited.unwrap_or_else(PoisonError::into_inner).0;
+        } else if let Some(left) = left {
+            let waited = shared.changed.wait_timeout(guard, left);
+            guard = waited.unwrap_or_else(PoisonError::into_inner).0;
         } else {
-            left
-        };
-        guard = match wait {
-            Some(wait) => {
-                let waited = shared.changed.wait_timeout(guard, wait);
-                waited.unwrap_or_else(PoisonError::into_inner).0
-            }
-            None => {
-                let waited = shared.changed.wait(guard);
-                waited.unwrap_or_else(PoisonError::into_inner)
-            }
-        };
+            let waited = shared.changed.wait(guard);
+            guard = waited.unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 
@@ -399,15 +393,32 @@ mod tests {
         let stop = control.start();
         let helper = stop.watch(calls.handle()).unwrap();
         thread::sleep(Duration::from_millis(20));
-        assert_eq!(
-            stop.check(),
-            Err(Stopped::TimeLimit(Duration::from_millis(10)))
-        );
-        assert_eq!(calls.count(), 0);
-        assert!(!cancel.is_ending());
+        let seen = (stop.check(), calls.count(), cancel.is_ending());
+        // A failed assertion would otherwise wait for the helper, which waits for this.
         drop(held);
+        let limit = Stopped::TimeLimit(Duration::from_millis(10));
+        assert_eq!(seen, (Err(limit), 0, false));
         drop(helper);
         assert!(cancel.is_ending());
+    }
+
+    #[test]
+    fn the_end_of_another_call_is_no_reason_to_repeat() {
+        let cancel = Cancel::new();
+        let calls = Calls::default();
+        let watch = |calls: &Calls| by(&cancel).start().watch(calls.handle()).unwrap();
+        let _helper = watch(&calls);
+        let others: Vec<_> = (0..20).map(|_| watch(&Calls::default())).collect();
+        let start = Instant::now();
+        cancel.cancel();
+        calls.wait_for(1);
+        for other in others {
+            drop(other);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let count = calls.count();
+        let at_most = 1 + start.elapsed().as_secs();
+        assert!(count as u64 <= at_most, "{count} calls");
     }
 
     #[test]
