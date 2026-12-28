@@ -134,7 +134,18 @@ fn values_beside_others() {
     );
     of_fields(
         &[("f", "'5' BETWEEN x AND 'b'", "")],
-        &["SourceColumn: x", "beside '5': x"],
+        &["SourceColumn: x", "beside '5': x", "beside x: 'b'"],
+    );
+    // Both can fit a string and still not each other.
+    of_fields(
+        &[("f", "'1' IN (amount, flag)", "")],
+        &[
+            "SourceColumn: amount",
+            "beside '1': amount",
+            "SourceColumn: flag",
+            "beside '1': flag",
+            "beside amount: flag",
+        ],
     );
     of_fields(
         &[("f", "CASE x WHEN '1' THEN 1 WHEN 'bad' THEN 2 END", "")],
@@ -520,6 +531,40 @@ datasets:
         (Code::ContradictingUses, 7)
     );
     assert_eq!(found.related[0].span.start.line, 11);
+}
+
+#[test]
+fn an_aliased_key_does_not_change_the_order() {
+    let text = "version: \"0.3.0.dev0\"
+name: m
+datasets:
+  - name: s
+    source: s.s
+    unique_keys: [&id_key [id]]
+    fields:
+      - {name: id, expression: {sql: '1'}}
+  - name: t
+    source: s.t
+    unique_keys: [[code], *id_key]
+    fields:
+      - {name: id, expression: {sql: '1'}}
+      - {name: code, expression: {sql: '2'}}
+";
+    let model = common::checking::checked(text);
+    let keys: Vec<_> = model
+        .requirements()
+        .iter()
+        .filter_map(|it| match it.subject {
+            RequirementSubject::Key(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = model
+        .resolved()
+        .datasets()
+        .flat_map(|id| model.resolved().keys(id))
+        .collect();
+    assert_eq!(keys, expected);
 }
 
 #[test]

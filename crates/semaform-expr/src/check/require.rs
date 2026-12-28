@@ -357,24 +357,37 @@ fn report(
 }
 
 fn of_keys(model: &ResolvedModel) -> Vec<Group> {
-    let keys = model.datasets().flat_map(|id| model.keys(id));
-    keys.filter_map(|id| {
-        let start = model.dataset(id.dataset)?.span().start.offset;
-        let kinds = match model.key_kind(id)? {
-            KeyKind::Primary => &[RequirementKind::UniqueValues, RequirementKind::RowIdentity][..],
-            KeyKind::Unique => &[RequirementKind::UniqueValues],
+    let mut groups = Vec::new();
+    for id in model.datasets() {
+        let start = groups.len();
+        groups.extend(model.keys(id).filter_map(|id| of_key(model, id)));
+        let Some(dataset) = model.dataset(id) else {
+            continue;
         };
-        let requirements = kinds.iter().map(|kind| Requirement {
-            kind: kind.clone(),
-            subject: RequirementSubject::Key(id),
-        });
-        Some(Group {
-            offset: key(model, id)?.span().start.offset.max(start),
-            requirements: requirements.collect(),
-            of_parts: None,
-        })
+        // The primary key is not in the list of the others, and can be after it.
+        let unique = start + usize::from(dataset.primary_key().is_some());
+        let from = dataset.span().start.offset;
+        if let Some(unique) = groups.get_mut(unique..) {
+            keep_order(unique, from);
+        }
+    }
+    groups
+}
+
+fn of_key(model: &ResolvedModel, id: KeyId) -> Option<Group> {
+    let kinds = match model.key_kind(id)? {
+        KeyKind::Primary => &[RequirementKind::UniqueValues, RequirementKind::RowIdentity][..],
+        KeyKind::Unique => &[RequirementKind::UniqueValues],
+    };
+    let requirements = kinds.iter().map(|kind| Requirement {
+        kind: kind.clone(),
+        subject: RequirementSubject::Key(id),
+    });
+    Some(Group {
+        offset: key(model, id)?.span().start.offset,
+        requirements: requirements.collect(),
+        of_parts: None,
     })
-    .collect()
 }
 
 fn of_relationships(model: &ResolvedModel, known: &Known, sink: &mut Sink) -> Vec<Group> {

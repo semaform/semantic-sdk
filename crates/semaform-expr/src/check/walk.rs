@@ -327,18 +327,20 @@ impl<'a> Walk<'a> {
     /// Asks that the first value can be compared with each of the others, if their families
     /// do not already say so. A warehouse that can convert one string may fail on another.
     ///
-    /// `known` is the first that is known not to be a string. If that is another value, the
-    /// others have to fit it too: `'1'` may be comparable with both `1` and `TRUE`.
+    /// The others also have to fit each other: `'1'` may be comparable with both `1` and
+    /// `TRUE`. `known` is the first that is known not to be a string. Without one, the first
+    /// of an unknown family stands for it.
     fn note_comparable(&mut self, known: Option<&Operand>, items: &[Operand]) {
-        let mut items = items
+        let mut others = items
             .iter()
             .filter(|it| it.facts.value_type != ValueType::Null);
-        let Some(first) = items.next() else {
+        let Some(first) = others.next() else {
             return;
         };
-        let known = known.filter(|it| it.index != first.index);
-        for it in items {
-            for other in [Some(first), known].into_iter().flatten() {
+        let second = known.or_else(|| others.clone().find(|it| it.family().is_none()));
+        let second = second.filter(|it| it.index != first.index);
+        for it in others {
+            for other in [Some(first), second].into_iter().flatten() {
                 let is_known = it.family().is_some() && it.family() == other.family();
                 if !is_known && it.index != other.index {
                     let other = ExprId::new(self.owner, other.index);
