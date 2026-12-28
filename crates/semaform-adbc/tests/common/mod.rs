@@ -55,7 +55,9 @@ pub fn test_driver() -> PathBuf {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/test_driver");
     let changed = |path: &Path| path.metadata().unwrap().modified().unwrap();
     let sources = std::fs::read_dir(sources).unwrap();
-    let newest = sources.map(|file| changed(&file.unwrap().path())).max();
+    let sources = sources.map(|file| file.unwrap().path());
+    let sources = sources.filter(|path| path.extension().is_some_and(|end| end == "rs"));
+    let newest = sources.map(|path| changed(&path)).max();
     match library {
         Some(library) if Some(changed(&library)) >= newest => library,
         _ => panic!("run `cargo build -p semaform-adbc --example test_driver` first"),

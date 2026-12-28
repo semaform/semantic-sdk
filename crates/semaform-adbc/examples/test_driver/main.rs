@@ -12,7 +12,7 @@
 //! | `test.seen` | A file that gets one line for each option |
 //! | `test.closed` | A file that gets a line when the connection is released, and the database |
 //! | `test.log` | A file that gets a line for each call for a statement or a lookup |
-//! | `test.statement` | Making a statement fails (`fail`), or takes this many milliseconds |
+//! | `test.statement` | Making a statement takes this many milliseconds, and then fails with `N fail` |
 //!
 //! The SQL of a statement says what it does, see `statement.rs`. The initializer
 //! `TestDriverWithoutCancel` makes a driver that has no functions for cancelling.

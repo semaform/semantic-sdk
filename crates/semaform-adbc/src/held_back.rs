@@ -14,12 +14,11 @@ use crate::{Cancel, Code, Connection, Control, Error};
 
 /// Makes a call with a limit of 100 ms, and gives its error and the first words of the log.
 fn too_late<T>(
-    options: &str,
     call: impl FnOnce(&mut Connection, &Control) -> Result<T, Error>,
 ) -> (Error, Vec<String>) {
     let folder = tempfile::tempdir().unwrap();
     let log = folder.path().join("log");
-    let mut connection = open(&log, options);
+    let mut connection = open(&log, "");
     let cancel = Cancel::new();
     let control = Control {
         timeout: Some(Duration::from_millis(100)),
@@ -47,30 +46,21 @@ fn too_late<T>(
     (error, lines)
 }
 
-fn execute(options: &str, sql: &str) -> (Code, bool, Vec<String>) {
-    let (error, lines) = too_late(options, |connection, control| {
-        connection.execute(sql, control)
-    });
+fn execute(sql: &str) -> (Code, bool, Vec<String>) {
+    let (error, lines) = too_late(|connection, control| connection.execute(sql, control));
     (error.code(), error.may_have_run(), lines)
 }
 
 #[test]
-fn making_took_too_long() {
-    let (code, may_have_run, lines) = execute("'test.statement' = 300", "x");
-    assert_eq!((code, may_have_run), (Code::TimeLimit, false));
-    assert_eq!(lines, ["new"]);
-}
-
-#[test]
 fn accepting_took_too_long() {
-    let (code, may_have_run, lines) = execute("", "wait accept 300;late");
+    let (code, may_have_run, lines) = execute("wait accept 300;late");
     assert_eq!((code, may_have_run), (Code::TimeLimit, true));
     assert_eq!(lines, ["new", "sql"]);
 }
 
 #[test]
 fn running_took_too_long() {
-    let (code, may_have_run, lines) = execute("", "wait run 300;late");
+    let (code, may_have_run, lines) = execute("wait run 300;late");
     assert_eq!((code, may_have_run), (Code::TimeLimit, true));
     assert_eq!(lines, ["new", "sql", "run"]);
 }

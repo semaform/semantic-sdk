@@ -54,7 +54,7 @@ fn nothing_to_run() {
 #[test]
 fn failures_of_execute() {
     let (_folder, log) = log();
-    let error = execute(&mut open(&log, "'test.statement' = 'fail'"), "x").unwrap_err();
+    let error = execute(&mut open(&log, "'test.statement' = '0 fail'"), "x").unwrap_err();
     assert_eq!(error.code(), Code::StatementFailed);
     assert_eq!(
         error.message(),

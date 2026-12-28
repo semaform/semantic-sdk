@@ -115,13 +115,13 @@ pub unsafe extern "C" fn new(
         ..Statement::default()
     };
     made.note("new");
-    match option(&made.options, "test.statement") {
-        Some("fail") => {
+    if let Some(does) = option(&made.options, "test.statement") {
+        let (time, fails) = does.split_once(' ').unwrap_or((does, ""));
+        std::thread::sleep(Duration::from_millis(time.parse().unwrap()));
+        if fails == "fail" {
             let text = message(&made.options);
             return unsafe { fail(error, &made.options, ADBC_STATUS_INTERNAL, text) };
         }
-        Some(time) => std::thread::sleep(Duration::from_millis(time.parse().unwrap())),
-        None => {}
     }
     unsafe { (*statement).private_data = Box::into_raw(Box::new(made)).cast() };
     ADBC_STATUS_OK

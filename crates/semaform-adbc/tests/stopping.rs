@@ -29,25 +29,30 @@ fn limit(milliseconds: u64) -> Control {
     }
 }
 
-/// Is used by another thread after 100 ms.
-fn cancelled_soon() -> Control {
+/// Is used by another thread as soon as each log has this line.
+fn cancel_at(line: &'static str, logs: &[&Path]) -> Control {
     let cancel = Cancel::new();
     let control = Control {
         cancel: Some(cancel.clone()),
         ..Control::default()
     };
+    let logs: Vec<PathBuf> = logs.iter().map(|log| log.to_path_buf()).collect();
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        // If it never comes, the calls take too long, and the test fails because of that.
+        while start.elapsed() < SOON && logs.iter().any(|log| count(log, line) == 0) {
+            thread::sleep(Duration::from_millis(1));
+        }
         cancel.cancel();
     });
     control
 }
 
-/// One that stops a call with this code.
-fn control(code: Code) -> Control {
+/// One that stops a call with this code, once the log has this line.
+fn control(code: Code, line: &'static str, log: &Path) -> Control {
     match code {
         Code::TimeLimit => limit(100),
-        _ => cancelled_soon(),
+        _ => cancel_at(line, &[log]),
     }
 }
 
@@ -81,7 +86,7 @@ fn a_limit_or_a_cancel_stops_execute() {
     ] {
         let (_folder, log) = log();
         let mut connection = open(&log, "");
-        let error = soon(|| connection.execute("wait run 10000", &control(code)));
+        let error = soon(|| connection.execute("wait run 10000", &control(code, "run", &log)));
         check(&error, code, true);
         let message = format!("The statement on connection `c` {says}");
         assert_eq!(error.message(), message);
@@ -146,17 +151,35 @@ fn a_used_cancel_sends_nothing() {
 
 #[test]
 fn one_cancel_stops_two_connections() {
-    let control = cancelled_soon();
+    let (_folder, first) = log();
+    let (_folder2, second) = log();
+    let control = cancel_at("run", &[&first, &second]);
     thread::scope(|scope| {
-        for _ in 0..2 {
-            scope.spawn(|| {
-                let (_folder, log) = log();
-                let mut connection = open(&log, "");
-                let error = soon(|| connection.execute("wait run 10000", &control));
+        for log in [&first, &second] {
+            let control = &control;
+            scope.spawn(move || {
+                let mut connection = open(log, "");
+                let error = soon(|| connection.execute("wait run 10000", control));
                 check(&error, Code::Cancelled, true);
+                assert_eq!(count(log, "cancel"), 1);
             });
         }
     });
+}
+
+#[test]
+fn failing_too_late_is_the_limit() {
+    let options = "'test.statement' = '300 fail'";
+    for (options, sql, may_have_run) in [
+        (options, "x", false),
+        ("", "wait accept 300;late;fail accept no", true),
+        ("", "wait run 300;late;fail run no", true),
+    ] {
+        let (_folder, log) = log();
+        let mut connection = open(&log, options);
+        let error = soon(|| connection.execute(sql, &limit(100)));
+        check(&error, Code::TimeLimit, may_have_run);
+    }
 }
 
 /// Runs a test of this file in a process in which no thread can be started. True in there.

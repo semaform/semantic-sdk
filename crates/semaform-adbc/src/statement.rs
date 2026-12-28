@@ -57,11 +57,12 @@ impl Connection {
         }
         self.go_on(stop, false)?;
         let made = self.connection.new_statement();
+        self.go_on(stop, false)?;
         let statement = made.map_err(|error| self.failed("make a statement", &error, false))?;
         let helper = stop.watch(statement.get_cancel_handle()).map_err(|_| {
             let message = format!(
                 "The statement on connection {} was not started, because the system has no thread \
-                 for its time limit",
+                 that could stop it",
                 shown(&self.name)
             );
             Error::new(Code::StatementFailed, message)
