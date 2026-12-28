@@ -43,11 +43,13 @@ pub enum PathError {
     Ambiguous(Box<Ambiguity>),
     /// There is none, but relationships connect the datasets if some are crossed in a
     /// direction that their cardinality does not allow.
+    #[non_exhaustive]
     WrongDirection {
         /// Such a connection, with as few crossings that can match several rows as possible.
         route: Vec<Crossing>,
     },
     /// No relationships connect the datasets.
+    #[non_exhaustive]
     Unconnected { from: DatasetId, to: DatasetId },
 }
 
@@ -77,12 +79,17 @@ pub struct Crossing {
 }
 
 /// What a crossing does with rows.
+///
+/// There may be more kinds later. Take one that you do not know for one that can match
+/// several rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CrossingKind {
     /// It is a [`Step`].
     Step,
     /// The cardinality does not allow it, but the columns where it ends include a declared
     /// key, so a row matches at most one row.
+    #[non_exhaustive]
     OneByKey {
         /// What supports the other direction, which is a step.
         opposite: UniqueBy,

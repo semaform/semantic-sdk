@@ -28,7 +28,26 @@ struct Link {
 }
 
 /// One crossing: the position of the relationship, its ends, and what kind it is.
-type Move = (usize, usize, usize, CrossingKind);
+type Move = (usize, usize, usize, Kind);
+
+/// Like [`CrossingKind`], which only the crate itself can construct.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Step,
+    OneByKey { opposite: UniqueBy },
+    MayMatchSeveral,
+}
+
+impl From<CrossingKind> for Kind {
+    fn from(kind: CrossingKind) -> Self {
+        match kind {
+            CrossingKind::Step => Self::Step,
+            CrossingKind::OneByKey { opposite, .. } => Self::OneByKey { opposite },
+            CrossingKind::MayMatchSeveral => Self::MayMatchSeveral,
+            other => panic!("{other:?} is not known here"),
+        }
+    }
+}
 
 fn graphs() -> impl Strategy<Value = Graph> {
     let key = select(vec![&["k"][..], &["m"], &["k", "m"], &["m", "k"]]);
@@ -111,12 +130,12 @@ impl Graph {
                     continue;
                 }
                 let kind = if cardinality == one_way || cardinality == "OneToOne" {
-                    CrossingKind::Step
+                    Kind::Step
                 } else if self.support(link, end) == UniqueBy::DeclaredKey {
                     let opposite = self.support(link, start);
-                    CrossingKind::OneByKey { opposite }
+                    Kind::OneByKey { opposite }
                 } else {
-                    CrossingKind::MayMatchSeveral
+                    Kind::MayMatchSeveral
                 };
                 moves.push((position, start, end, kind));
             }
@@ -143,7 +162,7 @@ impl Graph {
     fn expected(&self, from: usize, to: usize) -> Answer {
         let mut routes = Vec::new();
         self.routes(from, to, &mut Vec::new(), &mut routes);
-        let is_path = |route: &&Vec<Move>| route.iter().all(|it| it.3 == CrossingKind::Step);
+        let is_path = |route: &&Vec<Move>| route.iter().all(|it| it.3 == Kind::Step);
         let mut paths: Vec<_> = routes.iter().filter(is_path).cloned().collect();
         paths.sort_by_key(|path| (path.len(), positions(path)));
         match &*paths {
@@ -165,11 +184,9 @@ fn positions(route: &[Move]) -> Vec<usize> {
 }
 
 /// How many crossings can match several rows, and how many only a key limits to one.
-fn costs(kinds: impl Iterator<Item = CrossingKind> + Clone) -> (usize, usize) {
-    let several = kinds
-        .clone()
-        .filter(|it| *it == CrossingKind::MayMatchSeveral);
-    let one = kinds.filter(|it| matches!(it, CrossingKind::OneByKey { .. }));
+fn costs(kinds: impl Iterator<Item = Kind> + Clone) -> (usize, usize) {
+    let several = kinds.clone().filter(|it| *it == Kind::MayMatchSeveral);
+    let one = kinds.filter(|it| matches!(it, Kind::OneByKey { .. }));
     (several.count(), one.count())
 }
 
@@ -232,7 +249,7 @@ fn actual(model: &ResolvedModel, from: usize, to: usize) -> Answer {
                     position(it.relationship),
                     dataset(it.from),
                     dataset(it.to),
-                    CrossingKind::Step,
+                    Kind::Step,
                 )
             })
             .collect()
@@ -242,7 +259,7 @@ fn actual(model: &ResolvedModel, from: usize, to: usize) -> Answer {
             position(it.relationship),
             dataset(it.from),
             dataset(it.to),
-            it.kind,
+            it.kind.into(),
         )
     };
     match model.path(datasets[from], datasets[to]) {
@@ -253,7 +270,7 @@ fn actual(model: &ResolvedModel, from: usize, to: usize) -> Answer {
             parts_at: dataset(found.parts_at),
             meets_at: dataset(found.meets_at),
         },
-        Err(PathError::WrongDirection { route }) => {
+        Err(PathError::WrongDirection { route, .. }) => {
             Answer::WrongDirection(route.iter().map(crossing).collect())
         }
         Err(PathError::Unconnected { .. }) => Answer::Unconnected,

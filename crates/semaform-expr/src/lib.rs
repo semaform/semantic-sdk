@@ -119,7 +119,7 @@
 //! // One customer can have several orders.
 //! let error = shop.path(customers, orders).unwrap_err();
 //! match &error {
-//!     PathError::WrongDirection { route } => assert_eq!(route.len(), 1),
+//!     PathError::WrongDirection { route, .. } => assert_eq!(route.len(), 1),
 //!     PathError::Ambiguous(two) => panic!("{:?} and {:?}", two.first, two.second),
 //!     PathError::Unconnected { .. } => panic!("no relationships connect them"),
 //!     other => panic!("{other}"),
@@ -131,6 +131,9 @@
 //! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! If a metric needs the path, [`PathError::diagnostic`] gives an error with its place in
+//! the document.
 //!
 //! A step says in [`UniqueBy`] why it should match at most one row: a declared key, a
 //! written cardinality, or only the default. Code that must not guess can refuse the last.

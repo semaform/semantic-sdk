@@ -519,11 +519,11 @@ fn ask(model: &ResolvedModel, from: &str, to: &str) -> String {
                 dataset_name(model, found.meets_at)
             )
         }
-        Err(PathError::Unconnected { from: a, to: b }) => {
+        Err(PathError::Unconnected { from: a, to: b, .. }) => {
             assert_eq!((a, b), (from, to));
             "unconnected".to_owned()
         }
-        Err(PathError::WrongDirection { route }) => {
+        Err(PathError::WrongDirection { route, .. }) => {
             assert_eq!(route.first().map(|it| it.from), Some(from));
             assert_eq!(route.last().map(|it| it.to), Some(to));
             assert!(route.windows(2).all(|it| it[0].to == it[1].from));
@@ -531,8 +531,9 @@ fn ask(model: &ResolvedModel, from: &str, to: &str) -> String {
                 let name = relationship_name(model, it.relationship);
                 match it.kind {
                     CrossingKind::Step => name.to_owned(),
-                    CrossingKind::OneByKey { opposite } => format!("{name}(one, {opposite:?})"),
+                    CrossingKind::OneByKey { opposite, .. } => format!("{name}(one, {opposite:?})"),
                     CrossingKind::MayMatchSeveral => format!("{name}(several)"),
+                    other => panic!("no text for {other:?}"),
                 }
             });
             format!("wrong way: {}", shown.collect::<Vec<_>>().join(" "))
@@ -1120,8 +1121,6 @@ fn an_error_does_not_name_another_model() {
         "the datasets are from another resolved model"
     );
     assert_eq!(error.related(&model), []);
-    let nothing = PathError::WrongDirection { route: Vec::new() };
-    assert!(!nothing.message(&model).is_empty());
 }
 
 /// Datasets and relationships as [`graph`] takes them, and the ends of a question.

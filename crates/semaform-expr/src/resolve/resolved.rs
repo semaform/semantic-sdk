@@ -181,7 +181,11 @@ impl Step {
 
 /// The best reason to believe that a step matches at most one row. The model only claims
 /// it: nothing is checked against data.
+///
+/// There may be more reasons later. One that you do not know is not good enough if you need
+/// a certain one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UniqueBy {
     /// The columns where the step ends include all fields of a declared key.
     DeclaredKey,

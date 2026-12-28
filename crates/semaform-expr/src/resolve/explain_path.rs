@@ -1,13 +1,14 @@
 //! What to tell people about a [`PathError`].
 
 use std::fmt;
+use std::ops::Range;
 
-use semaform_model::{Related, Spanned};
+use semaform_model::{Related, Severity, Spanned};
 
-use super::ids::{DatasetId, RelationshipId};
+use super::ids::{DatasetId, MetricId, RelationshipId};
 use super::path::{Ambiguity, Crossing, CrossingKind, PathError};
 use super::resolved::{ResolvedModel, Step, UniqueBy};
-use crate::error::Code;
+use crate::error::{Code, Diagnostic, Subject};
 use crate::names::excerpt;
 
 /// Most relationships that a message names for one path.
@@ -27,10 +28,58 @@ impl PathError {
         }
     }
 
+    /// The error to report if a metric needs this path. `model` is the one that gave the
+    /// error, and `range` is the part of the metric's portable text that needs the path, such
+    /// as the [`range`](crate::Expr::range) of a name.
+    ///
+    /// If the text has no such range, this is about the whole text, or about the metric's name
+    /// if it has only text for single dialects. `None` for [`PathError::UnknownId`], or if the
+    /// metric or this error is from another resolved model.
+    ///
+    /// For a path that no metric needs, use [`code`](Self::code), [`message`](Self::message)
+    /// and [`related`](Self::related).
+    #[must_use]
+    pub fn diagnostic(
+        &self,
+        model: &ResolvedModel,
+        metric: MetricId,
+        range: Range<usize>,
+    ) -> Option<Diagnostic> {
+        let declared = model.metric(metric)?;
+        let subject = match metric {
+            MetricId::Dataset(id) => Subject::dataset_metric(model.dataset(id.dataset)?, declared),
+            MetricId::Model(_) => Subject::model_metric(declared),
+        };
+        let (range, (span, span_is_exact)) = match declared.expression().sql() {
+            Some(source) if source.as_str().get(range.clone()).is_some() => {
+                (Some(range.clone()), crate::place(source, range))
+            }
+            Some(source) => (Some(0..source.as_str().len()), (source.span(), false)),
+            None => (None, (declared.name().span, true)),
+        };
+        Some(Diagnostic {
+            code: self.code()?,
+            severity: Severity::Error,
+            message: self.explain(model)?,
+            subject,
+            range,
+            span,
+            span_is_exact,
+            related: self.related(model),
+            hint: None,
+        })
+    }
+
     /// The message for a diagnostic about this. `model` is the one that gave the error.
     #[must_use]
     pub fn message(&self, model: &ResolvedModel) -> String {
-        let message = match self {
+        self.explain(model)
+            .unwrap_or_else(|| "the datasets are from another resolved model".to_owned())
+    }
+
+    /// `None` if the datasets are from another model.
+    fn explain(&self, model: &ResolvedModel) -> Option<String> {
+        match self {
             Self::UnknownId => None,
             Self::Ambiguous(found) => ambiguous(found, model),
             Self::WrongDirection { route } => wrong_direction(route, model),
@@ -38,8 +87,7 @@ impl PathError {
                 let (from, to) = (names.dataset(*from), names.dataset(*to));
                 format!("no relationships connect {from} and {to}")
             }),
-        };
-        message.unwrap_or_else(|| "the datasets are from another resolved model".to_owned())
+        }
     }
 
     /// The relationships that matter most, up to 16. `model` is the one that gave the error.
@@ -306,4 +354,22 @@ fn wrong_direction_places(route: &[Crossing], model: &ResolvedModel) -> Option<V
 fn place(model: &ResolvedModel, id: RelationshipId, message: String) -> Option<Related> {
     let span = model.relationship(id)?.name().span;
     Some(Related { message, span })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use semaform_model::{Format, load_str};
+
+    use super::*;
+
+    #[test]
+    fn an_empty_route_does_no_harm() {
+        let text = "{version: 0.3.0.dev0, name: m, datasets: [{name: d, source: s.t}]}";
+        let model = load_str("m", text, Format::Yaml).expect("it loads").model;
+        let model = crate::resolve(Arc::new(model)).expect("it resolves").model;
+        let nothing = PathError::WrongDirection { route: Vec::new() };
+        assert!(!nothing.message(&model).is_empty() && nothing.related(&model).is_empty());
+    }
 }
