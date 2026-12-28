@@ -142,7 +142,16 @@
       "validate_sql": "valid"
     },
     "field_calls_metric.yaml": {
-      "sha256": "02aa1f348a5c353d18110f197eb3edc26ce25166ea8f29583bb837b995d4de09",
+      "sha256": "1f928c0dd241e7f9438072b82c8662eb044c6f5d43852d3fb5b0ea5b36082e81",
+      "validate_metric_references": "valid",
+      "validate_metric_scoping": "valid",
+      "validate_field_scoping": "valid",
+      "validate_agg_placement": "valid",
+      "validate_field_shadowing": "valid",
+      "validate_sql": "invalid"
+    },
+    "field_calls_quoted_metric.yaml": {
+      "sha256": "6ef7eb4fb2b95fa25378d8519932c203cc215e57477c1bb419b8912262a290bb",
       "validate_metric_references": "valid",
       "validate_metric_scoping": "valid",
       "validate_field_scoping": "valid",

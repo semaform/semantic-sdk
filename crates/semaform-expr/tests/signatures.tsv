@@ -1,0 +1,131 @@
+# What each function of the pinned specification takes and gives. Written by hand from
+# core-spec/expression_language.md, and not from the code that it tests.
+#
+# parameters  what each one needs, and
+#               ?        it may be left out
+#               ...      it may be repeated
+#               !rule    it must be constant and keep the rule
+#               :rule    every value must keep the rule
+#             number string boolean any
+#             date       a date or timestamp
+#             datetime   that or a time
+#             date/part  a date or timestamp, or a time if the part is an hour or smaller
+#             text       a string, or converted to one
+#             unit       a unit of time without quotes
+#             part/A     a string literal with a part that A knows
+#             same       in one family with the others marked so
+#             like       can be compared with the other marked so
+#             a sort item in WITHIN GROUP comes after `;`
+# result      a type; #n, that of parameter n; hold, the smallest that holds all marked same;
+#             hold+Integer, that and Integer; moved#n, #n but Temporal for a date; remainder,
+#             as for %; sort, that of the sort item
+# null->null  whether any null input makes the result null
+# nulls       of the result if no input is null: never, inputs (never), maybe, always
+#             (possible), or a rule: concat, choice, first, offset, remainder
+# empty       over no rows: null, zero, unknown, or - for what is no aggregate
+# clauses     distinct star within filter over, or needs-over
+# level       required, recommended, experimental
+# chosen      what the specification leaves open and is chosen here: p(arameters), r(esult),
+#             n(ulls), e(mpty)
+# name	parameters	result	null->null	nulls	empty	clauses	level	chosen
+SUM	number	Numeric	no	always	null	distinct filter over	required	r
+COUNT	any	Integer	no	never	zero	distinct star filter over	required	-
+AVG	number	Numeric	no	always	null	filter over	required	r
+MIN	any	#1	no	always	null	filter over	required	pe
+MAX	any	#1	no	always	null	filter over	required	pe
+STDDEV	number	Numeric	no	always	null	filter over	required	re
+STDDEV_POP	number	Numeric	no	always	null	filter over	required	re
+STDDEV_SAMP	number	Numeric	no	always	null	filter over	required	re
+VARIANCE	number	Numeric	no	always	null	filter over	required	re
+VAR_POP	number	Numeric	no	always	null	filter over	required	re
+VAR_SAMP	number	Numeric	no	always	null	filter over	required	re
+MEDIAN	number	Numeric	no	always	null	filter over	required	re
+PERCENTILE_CONT	number!fraction; number	Numeric	no	always	null	within filter over	required	pre
+PERCENTILE_DISC	number!fraction; any	sort	no	always	null	within filter over	required	pe
+APPROX_COUNT_DISTINCT	any	Numeric	no	always	unknown	filter over	recommended	rne
+APPROX_PERCENTILE	number, number!fraction	Numeric	no	always	unknown	filter over	recommended	prne
+ROW_NUMBER		Integer	no	never	-	needs-over	required	-
+RANK		Integer	no	never	-	needs-over	required	-
+DENSE_RANK		Integer	no	never	-	needs-over	required	-
+NTILE	number!whole>0	Integer	no	never	-	needs-over	required	p
+PERCENT_RANK		Numeric	no	never	-	needs-over	required	r
+CUME_DIST		Numeric	no	never	-	needs-over	required	r
+LAG	same, number!whole>=0?, same?	hold	no	offset	-	needs-over	required	p
+LEAD	same, number!whole>=0?, same?	hold	no	offset	-	needs-over	required	p
+FIRST_VALUE	any	#1	no	always	-	needs-over	required	-
+LAST_VALUE	any	#1	no	always	-	needs-over	required	-
+NTH_VALUE	any, number!whole>0	#1	no	always	-	needs-over	required	p
+YEAR	date	Integer	yes	inputs	-		required	n
+QUARTER	date	Integer	yes	inputs	-		required	n
+MONTH	date	Integer	yes	inputs	-		required	n
+DAY	date	Integer	yes	inputs	-		required	n
+DAYOFYEAR	date	Integer	yes	inputs	-		required	n
+HOUR	datetime	Integer	yes	inputs	-		required	pn
+MINUTE	datetime	Integer	yes	inputs	-		required	pn
+SECOND	datetime	Integer	yes	inputs	-		required	pn
+DATE_PART	part/EXTRACT, date/part	Integer	yes	inputs	-		required	pn
+DATE_TRUNC	part/DATE_TRUNC, date	moved#2	yes	inputs	-		required	rn
+DATEADD	unit, number:whole, date	moved#3	yes	inputs	-		required	prn
+DATEDIFF	unit, date, date	Integer	yes	inputs	-		required	n
+TO_DATE	string	Date	yes	inputs	-		required	n
+TO_DATE	string, string	Date	yes	inputs	-		experimental	n
+TO_TIMESTAMP	string	Timestamp	yes	inputs	-		required	n
+TO_TIMESTAMP	string, string	Timestamp	yes	inputs	-		experimental	n
+TO_CHAR	datetime, string	String	yes	inputs	-		experimental	pn
+CONCAT	text, text, text...	String	no	concat	-		required	pn
+LENGTH	string	Integer	yes	inputs	-		required	n
+LOWER	string	String	yes	inputs	-		required	n
+UPPER	string	String	yes	inputs	-		required	n
+TRIM	string	String	yes	inputs	-		required	n
+LTRIM	string	String	yes	inputs	-		required	n
+RTRIM	string	String	yes	inputs	-		required	n
+LEFT	string, number:whole>=0	String	yes	inputs	-		required	pn
+RIGHT	string, number:whole>=0	String	yes	inputs	-		required	pn
+SUBSTRING	string, number:whole, number:whole>=0	String	yes	inputs	-		required	pn
+REPLACE	string, string, string	String	yes	inputs	-		required	n
+SPLIT_PART	string, string, number:whole	String	yes	inputs	-		required	pn
+POSITION	string, string	Integer	yes	inputs	-		required	n
+CHARINDEX	string, string	Integer	yes	inputs	-		required	n
+CONTAINS	string, string	Boolean	yes	inputs	-		required	n
+STARTSWITH	string, string	Boolean	yes	inputs	-		required	n
+ENDSWITH	string, string	Boolean	yes	inputs	-		required	n
+REGEXP_LIKE	string, string	Boolean	yes	inputs	-		required	n
+REGEXP_EXTRACT	string, string	String	yes	always	-		recommended	n
+REGEXP_REPLACE	string, string, string	String	yes	inputs	-		recommended	n
+REGEXP_COUNT	string, string	Integer	yes	inputs	-		recommended	n
+ABS	number	#1	yes	inputs	-		required	rn
+ROUND	number, number:whole	Numeric	yes	inputs	-		required	prn
+FLOOR	number	Numeric	yes	inputs	-		required	rn
+CEIL	number	Numeric	yes	inputs	-		required	rn
+CEILING	number	Numeric	yes	inputs	-		required	rn
+TRUNC	number, number:whole	Numeric	yes	inputs	-		required	prn
+TRUNCATE	number, number:whole	Numeric	yes	inputs	-		required	prn
+MOD	number, number	remainder	yes	remainder	-		required	rn
+SIGN	number	Numeric	yes	inputs	-		required	rn
+POWER	number, number	Numeric	yes	maybe	-		required	rn
+SQRT	number	Numeric	yes	maybe	-		required	rn
+EXP	number	Numeric	yes	inputs	-		required	rn
+LN	number	Numeric	yes	maybe	-		required	rn
+LOG	number, number	Numeric	yes	maybe	-		required	rn
+LOG10	number	Numeric	yes	maybe	-		required	rn
+SIN	number	Numeric	yes	inputs	-		recommended	rn
+COS	number	Numeric	yes	inputs	-		recommended	rn
+TAN	number	Numeric	yes	inputs	-		recommended	rn
+ASIN	number	Numeric	yes	maybe	-		recommended	rn
+ACOS	number	Numeric	yes	maybe	-		recommended	rn
+ATAN	number	Numeric	yes	inputs	-		recommended	rn
+ATAN2	number, number	Numeric	yes	inputs	-		recommended	rn
+RADIANS	number	Numeric	yes	inputs	-		recommended	rn
+DEGREES	number	Numeric	yes	inputs	-		recommended	rn
+PI		Numeric	no	never	-		recommended	r
+GREATEST	same, same, same...	hold	yes	inputs	-		required	-
+LEAST	same, same, same...	hold	yes	inputs	-		required	-
+IF	boolean, same, same	hold	no	choice	-		required	r
+IFF	boolean, same, same	hold	no	choice	-		required	r
+NULLIF	like, like	#1	no	always	-		required	r
+COALESCE	same, same, same...	hold	no	first	-		required	r
+IFNULL	same, same	hold	no	first	-		required	r
+NVL	same, same	hold	no	first	-		required	r
+NVL2	any, same, same	hold	no	choice	-		required	r
+ZEROIFNULL	number	hold+Integer	no	never	-		required	r
+NULLIFZERO	number	#1	yes	always	-		required	r

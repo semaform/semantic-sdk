@@ -201,7 +201,13 @@
 //! | EXP035 | The datasets are connected only against the direction of a relationship |
 //! | EXP036 | No relationships connect the datasets |
 //! | EXP037 | Finding which relationships have a key takes too many lookups |
+//! | EXP040 | Not a function of the portable language |
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing uses the signatures yet")
+)]
+mod check;
 mod debug;
 mod error;
 mod explain;
@@ -211,6 +217,8 @@ mod resolve;
 mod token;
 mod tree;
 
+pub use check::function::{Function, Level, ValueRule};
+pub use check::types::ValueType;
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
 pub use resolve::ids::{
     DatasetId, DatasetMetricId, FieldId, KeyId, MetricId, ModelMetricId, RelationshipId,

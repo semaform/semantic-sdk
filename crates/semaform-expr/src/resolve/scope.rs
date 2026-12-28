@@ -100,6 +100,21 @@ impl Resolver<'_> {
                 inside_agg,
             } => self.name(name, node.range(), *inside_agg),
             Found::DateUnit { node, name } => date_unit(name, node.range()),
+            Found::Quoted {
+                range,
+                name,
+                can_drop_name,
+            } => {
+                let message = format!("`\"{name}\"` is no function, since no function has quotes");
+                let mut problem = Problem::new(Code::UnknownFunction, range.clone(), message);
+                problem.hint = match *name {
+                    "METRIC" => can_drop_name.then(|| "leave out the quoted word".to_owned()),
+                    // It would be the next error.
+                    "AGG" if matches!(self.scope, Scope::Field(_)) => None,
+                    _ => Some(format!("write `{name}`")),
+                };
+                problem.into()
+            }
             Found::Agg { range, problem } => self.agg(range.clone(), *problem),
             Found::Metric {
                 range,

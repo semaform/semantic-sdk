@@ -1,5 +1,5 @@
-#! EXP026 11:17
-#! EXP023 11:30
+#! EXP026 11:16
+#! EXP023 11:27
 version: "0.3.0.dev0"
 name: shop
 datasets:
@@ -8,4 +8,4 @@ datasets:
     fields:
       - name: net
         expression:
-          sql: '"metric"(SUM(a.b))'
+          sql: metric(SUM(a.b))

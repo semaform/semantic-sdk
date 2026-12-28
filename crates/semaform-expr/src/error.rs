@@ -82,6 +82,8 @@ codes! {
     UnconnectedDatasets = "EXP036",
     /// Finding which relationships have a key takes too many lookups.
     KeysOverLimit = "EXP037",
+    /// Not a function of the portable language.
+    UnknownFunction = "EXP040",
 }
 
 impl fmt::Display for Code {

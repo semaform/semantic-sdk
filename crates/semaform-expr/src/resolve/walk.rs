@@ -18,6 +18,15 @@ pub(crate) enum Found<'a> {
         node: &'a Expr,
         name: &'a QualifiedName,
     },
+    /// A call of a function that changes what names mean, with quotes around its name.
+    /// Nothing inside it is looked at.
+    Quoted {
+        range: Range<usize>,
+        /// The name without quotes, in upper case.
+        name: &'static str,
+        /// Whether the call without its name is an expression in parentheses.
+        can_drop_name: bool,
+    },
     /// A call of `AGG`. If its form is wrong, nothing inside it is looked at.
     Agg {
         range: Range<usize>,
@@ -44,7 +53,9 @@ impl Found<'_> {
     fn start(&self) -> usize {
         match self {
             Self::Name { node, .. } | Self::DateUnit { node, .. } => node.range().start,
-            Self::Agg { range, .. } | Self::Metric { range, .. } => range.start,
+            Self::Quoted { range, .. } | Self::Agg { range, .. } | Self::Metric { range, .. } => {
+                range.start
+            }
         }
     }
 }
@@ -75,6 +86,21 @@ fn visit_call<'a>(
     open: &mut Vec<&'a Expr>,
 ) {
     let is = |name: &str| call.name.value.eq_ignore_ascii_case(name);
+    let can_drop_name = matches!(&call.arguments, Arguments::Ordinary(items) if items.len() == 1)
+        && call.within_group.is_none()
+        && call.filter.is_none()
+        && call.over.is_none();
+    let special = ["AGG", "METRIC", "DATEADD", "DATEDIFF"];
+    if call.name.quoted
+        && let Some(name) = special.into_iter().find(|name| is(name))
+    {
+        found.push(Found::Quoted {
+            range: call.name.range.clone(),
+            name,
+            can_drop_name,
+        });
+        return;
+    }
     if is("AGG") {
         let argument = agg_argument(call);
         found.push(Found::Agg {
@@ -93,10 +119,7 @@ fn visit_call<'a>(
     if is("METRIC") {
         found.push(Found::Metric {
             range: call.name.range.clone(),
-            can_drop_name: matches!(&call.arguments, Arguments::Ordinary(items) if items.len() == 1)
-                && call.within_group.is_none()
-                && call.filter.is_none()
-                && call.over.is_none(),
+            can_drop_name,
         });
     }
     let items = match &call.arguments {

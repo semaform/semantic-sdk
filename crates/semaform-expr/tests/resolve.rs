@@ -784,3 +784,51 @@ fn diagnostics_at_one_place_are_sorted_by_code() {
     let text = with_fields(&[(&first, "x"), (&second, "x")]);
     assert_eq!(outcome(&text), "EXP030, EXP027, EXP030");
 }
+
+#[test]
+fn quoted_functions_that_change_names_are_reported() {
+    let cases = [
+        (r#""AGG"(orders.total)"#, "EXP040 -> AGG"),
+        (r#""agg"((orders.total))"#, "EXP040 -> AGG"),
+        (r#""DATEADD"(day, 1, orders.id)"#, "EXP040 -> DATEADD"),
+        (
+            r#""DateDiff"(day, orders.id, orders.id)"#,
+            "EXP040 -> DATEDIFF",
+        ),
+        (r#""metric"(nope)"#, "EXP040"),
+        // Others do not change what their names mean, so only `check` refuses them.
+        (r#""SUM"(orders.amount)"#, "field orders.amount"),
+        (r#""SUM"(nope)"#, "EXP023"),
+    ];
+    check(as_model_metric, &cases);
+
+    let hints = |document: String| {
+        let error = resolve(load(&document)).expect_err("a quoted function");
+        let [problem] = error.report.diagnostics.as_slice() else {
+            panic!("{error}");
+        };
+        assert_eq!(problem.code, Code::UnknownFunction);
+        problem.hint.clone()
+    };
+    let without = Some("leave out the quoted word".to_owned());
+    assert_eq!(
+        hints(as_model_metric(r#""metric"(SUM(orders.amount))"#)),
+        without
+    );
+    assert_eq!(
+        hints(as_model_metric(r#""METRIC"(orders.id, orders.id)"#)),
+        None
+    );
+    // Nothing inside is looked at.
+    let write = |name| Some(format!("write `{name}`"));
+    assert_eq!(
+        hints(as_model_metric(r#""AGG"(DISTINCT nope)"#)),
+        write("AGG")
+    );
+    assert_eq!(
+        hints(as_model_metric(r#""DATEADD"(nope, a.b.c)"#)),
+        write("DATEADD")
+    );
+    // Without quotes it would be the next error.
+    assert_eq!(hints(with_fields(&[("a", r#"'"AGG"(x)'"#)])), None);
+}
