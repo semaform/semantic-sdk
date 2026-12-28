@@ -41,6 +41,22 @@ pub struct DriverPin {
 }
 
 impl DriverPin {
+    /// A pin without a version and with ADBC's usual initializer. [`DriverPins::new`] checks
+    /// it.
+    pub fn new(
+        name: impl Into<String>,
+        platform: impl Into<String>,
+        checksum: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            version: None,
+            platform: platform.into(),
+            checksum: checksum.into(),
+            entrypoint: None,
+        }
+    }
+
     /// What is wrong with it, if it was not read from a file.
     fn problem(&self) -> Option<String> {
         let texts = [
@@ -169,8 +185,8 @@ impl DriverPins {
 /// A driver whose library is the pinned one. Only this can be loaded.
 #[derive(Clone, Debug)]
 pub struct PinnedDriver {
-    found: FoundDriver,
-    initializer: String,
+    pub(crate) found: FoundDriver,
+    pub(crate) initializer: String,
 }
 
 impl PinnedDriver {
@@ -195,13 +211,10 @@ impl FoundDriver {
     #[must_use]
     pub fn to_pin(&self) -> DriverPin {
         DriverPin {
-            name: self.driver.clone(),
             version: self
                 .manifest()
                 .and_then(|manifest| manifest.version.clone()),
-            platform: platform().to_owned(),
-            checksum: self.checksum().to_owned(),
-            entrypoint: None,
+            ..DriverPin::new(&self.driver, platform(), self.checksum())
         }
     }
 
@@ -257,7 +270,7 @@ impl FoundDriver {
 
 const HINT: &str = "install the pinned driver, or change the pin if the new one is wanted";
 
-fn wrong_checksum(found: &FoundDriver, is: &str, pinned: &str) -> Error {
+pub(crate) fn wrong_checksum(found: &FoundDriver, is: &str, pinned: &str) -> Error {
     let message = format!(
         "The driver {} is not the pinned one: {} has the SHA-256 {is}, but {pinned} is pinned",
         shown(&found.driver),

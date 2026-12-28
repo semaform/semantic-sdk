@@ -56,6 +56,14 @@ codes! {
     VersionMismatch = "ADB013",
     /// The driver's checksum is not the pinned one.
     ChecksumMismatch = "ADB014",
+    /// The library does not have the initializer itself.
+    MissingInitializer = "ADB015",
+    /// The library cannot be loaded, or not on this system.
+    LoadFailed = "ADB016",
+    /// Another file was already loaded from this path. The program has to be restarted.
+    RestartNeeded = "ADB017",
+    /// The driver failed to start.
+    StartFailed = "ADB020",
 }
 
 impl fmt::Display for Code {
@@ -154,6 +162,11 @@ impl Error {
 
     pub(crate) fn with_location(mut self, location: Location) -> Self {
         self.0.location = Some(location);
+        self
+    }
+
+    pub(crate) fn with_driver(mut self, driver: DriverFailure) -> Self {
+        self.0.driver = Some(driver);
         self
     }
 

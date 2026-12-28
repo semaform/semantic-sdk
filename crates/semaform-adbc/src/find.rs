@@ -106,6 +106,8 @@ pub struct Manifest {
 #[derive(Clone, Debug)]
 pub struct FoundDriver {
     pub(crate) driver: String,
+    /// The path as written in the profile.
+    pub(crate) path: Option<PathBuf>,
     library: PathBuf,
     checksum: String,
     manifest: Option<Manifest>,
@@ -179,6 +181,7 @@ impl ConnectionProfile {
         let checksum = checksum(&real).map_err(unreadable)?;
         Ok(FoundDriver {
             driver: self.driver.clone(),
+            path: self.path.clone(),
             library: real,
             checksum,
             manifest,
