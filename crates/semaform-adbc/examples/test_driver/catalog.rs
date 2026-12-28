@@ -41,13 +41,11 @@ impl Connected {
         option(&self.options, "test.catalog").unwrap_or("tree")
     }
 
-    fn look_up(&self) -> Result<(), Failure> {
+    /// `before` is how many cancels there were before this lookup was in the log.
+    fn look_up(&self, before: u64) -> Result<(), Failure> {
         match self.catalog() {
             "fail" => Err((ADBC_STATUS_INTERNAL, message(&self.options))),
-            "wait" => match self
-                .cancels
-                .wait(self.cancels.count(), Duration::from_secs(10))
-            {
+            "wait" => match self.cancels.wait(before, Duration::from_secs(10)) {
                 true => Err((ADBC_STATUS_CANCELLED, "cancelled".to_owned())),
                 false => Ok(()),
             },
@@ -159,9 +157,10 @@ pub unsafe extern "C" fn get_objects(
 ) -> AdbcStatusCode {
     unsafe {
         let connected = connected(connection);
+        let before = connected.cancels.count();
         let names = [catalog, schema, name].map(|name| given(name));
         connected.note(&format!("objects {}", names.join(" ")));
-        if let Err(failure) = connected.look_up() {
+        if let Err(failure) = connected.look_up(before) {
             return answer(Err(failure), error, &connected.options);
         }
         let batch = tree(connected.catalog());
@@ -192,9 +191,10 @@ pub unsafe extern "C" fn get_table_schema(
 ) -> AdbcStatusCode {
     unsafe {
         let connected = connected(connection);
+        let before = connected.cancels.count();
         let names = [catalog, schema, name].map(|name| given(name));
         connected.note(&format!("table {}", names.join(" ")));
-        let known = match connected.look_up() {
+        let known = match connected.look_up(before) {
             Ok(()) if names[2] == "\"t\"" => Ok(()),
             Ok(()) => Err((ADBC_STATUS_NOT_FOUND, format!("no table {}", names[2]))),
             failure => failure,
