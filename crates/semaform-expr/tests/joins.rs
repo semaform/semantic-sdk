@@ -1132,7 +1132,8 @@ fn assert_path_is_near_linear(expected: &str, ask_about: impl Fn(usize) -> Quest
                 Ok(_) => "path",
                 Err(PathError::Ambiguous(_)) => "ambiguous",
                 Err(PathError::WrongDirection { .. }) => "wrong way",
-                Err(_) => "unconnected",
+                Err(PathError::Unconnected { .. }) => "unconnected",
+                Err(other) => panic!("{other}"),
             };
             assert_eq!(kind, expected);
         }

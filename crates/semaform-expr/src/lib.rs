@@ -77,6 +77,69 @@
 //! does not list them. It does not check functions, types, or whether an aggregate makes
 //! sense where it is. It also accepts a `FILTER` on another dataset than its aggregate.
 //!
+//! # Joins
+//!
+//! [`ResolvedModel::path`] finds the relationships that lead from one dataset to another.
+//! It follows the specification: a path uses each relationship only in the directions that
+//! its `cardinality` allows, from `from` to `to` if none is written, and two paths are
+//! ambiguous even if one is shorter.
+//!
+//! ```
+//! use std::sync::Arc;
+//!
+//! use semaform_expr::{PathError, UniqueBy, resolve};
+//! use semaform_model::{Format, load_str};
+//!
+//! let text = r#"
+//! version: "0.3.0.dev0"
+//! name: shop
+//! datasets:
+//!   - name: orders
+//!     source: sales.public.orders
+//!     fields: [{name: customer, expression: {sql: o_custkey}}]
+//!   - name: customers
+//!     source: sales.public.customers
+//!     fields: [{name: id, expression: {sql: c_custkey}}]
+//!     primary_key: [id]
+//! relationships:
+//!   - name: orders_to_customers
+//!     from: orders
+//!     to: customers
+//!     from_columns: [customer]
+//!     to_columns: [id]
+//! "#;
+//! let shop = resolve(Arc::new(load_str("shop.yaml", text, Format::Yaml)?.model))?.model;
+//! let datasets: Vec<_> = shop.datasets().collect();
+//! let (orders, customers) = (datasets[0], datasets[1]);
+//!
+//! let path = shop.path(orders, customers)?;
+//! assert_eq!(path.steps().len(), 1);
+//! assert_eq!(path.steps()[0].unique_by, UniqueBy::DeclaredKey);
+//!
+//! // One customer can have several orders.
+//! let error = shop.path(customers, orders).unwrap_err();
+//! match &error {
+//!     PathError::WrongDirection { route } => assert_eq!(route.len(), 1),
+//!     PathError::Ambiguous(two) => panic!("{:?} and {:?}", two.first, two.second),
+//!     PathError::Unconnected { .. } => panic!("no relationships connect them"),
+//!     other => panic!("{other}"),
+//! }
+//! assert_eq!(
+//!     error.message(&shop),
+//!     "no path leads from `customers` to `orders`: `orders_to_customers` goes only from \
+//!      `orders` to `customers`, and the other way a row can match several"
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A step says in [`UniqueBy`] why it should match at most one row: a declared key, a
+//! written cardinality, or only the default. Code that must not guess can refuse the last.
+//! **None of this is checked against data.** A wrong key or cardinality gives wrong joins.
+//! Rows without a match and null values are not considered either.
+//!
+//! The columns of keys and relationships are compared with field names as in SQL. That is
+//! stricter than loading the model: `"ID"` does not stand for a field declared as `"id"`.
+//!
 //! # What a tree does not promise
 //!
 //! Parsing checks only the syntax. A tree can name fields, functions and types that do not

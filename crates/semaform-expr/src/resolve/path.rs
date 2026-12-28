@@ -283,9 +283,6 @@ fn route(links: &[Link], datasets: usize, from: DatasetId, to: DatasetId) -> Opt
     let mut leaving = vec![Vec::new(); datasets];
     for link in links {
         let [forward, backward] = link.directions();
-        if forward.step.from == forward.step.to {
-            continue;
-        }
         for (direction, opposite) in [(forward, backward), (backward, forward)] {
             if let Some(leaving) = leaving.get_mut(direction.step.from.index) {
                 leaving.push((direction, opposite));

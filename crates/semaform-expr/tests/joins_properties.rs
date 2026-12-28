@@ -296,7 +296,11 @@ fn without_ties(answer: &Answer) -> (&'static str, usize, (usize, usize)) {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1_000))]
+    #![proptest_config(ProptestConfig {
+        cases: 1_000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
 
     #[test]
     fn path_agrees_with_every_path(graph in graphs()) {
@@ -324,6 +328,7 @@ proptest! {
             for to in 0..graph.keys.len() {
                 let (one, two) = (actual(&first, from, to), actual(&second, from, to));
                 prop_assert_eq!(without_ties(&one), without_ties(&two));
+                prop_assert_eq!(two, other.expected(from, to));
             }
         }
     }

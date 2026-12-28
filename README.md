@@ -8,7 +8,7 @@ as text and are not checked. Run `cargo doc -p semaform-model --open` for its do
 
 `semaform-expr` parses the portable SQL expressions of those models, finds which fields,
 metrics and source columns their names refer to, and reports errors with their place in the
-document. It does not check functions, types, or whether source columns exist.
+document. It also finds how two datasets join, or explains why there is not exactly one way. It does not check functions, types, or whether source columns exist.
 Run `cargo doc -p semaform-expr --open` for its documentation.
 
 The other crates are scaffolding only.
