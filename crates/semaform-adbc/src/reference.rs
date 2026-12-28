@@ -312,7 +312,8 @@ impl ConnectionProfile {
             });
             let value: String = parts.collect();
             if !option.plain {
-                hidden.push(option.written.clone());
+                // Not the text as written: all of it but the names is in here as well, and the
+                // names are often words that messages need.
                 hidden.push(value.clone());
             }
             options.push((option.name.clone(), value));
@@ -431,13 +432,13 @@ mod tests {
     }
 
     #[test]
-    fn secrets_are_values_written_text_and_the_whole() {
+    fn secrets_are_values_and_the_whole() {
         let mut profile = profile("a = 'abc${E}xyz'\np = 'plain-${E}'").unwrap();
         profile.options[1].plain = true;
         let resolved = profile
             .resolve(|_| Ok::<_, ()>(Some("E!".to_owned())))
             .unwrap();
-        assert_eq!(resolved.secrets, ["E!", "abc${E}xyz", "abcE!xyz"]);
+        assert_eq!(resolved.secrets, ["E!", "abcE!xyz"]);
         assert_eq!(resolved.path, None);
     }
 

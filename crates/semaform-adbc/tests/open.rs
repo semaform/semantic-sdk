@@ -293,6 +293,29 @@ fn adbc_delivers_details() {
 }
 
 #[test]
+fn names_of_references_are_no_secrets() {
+    let say = "Incorrect username or password for the Snowflake user {username}.";
+    let options = [
+        ("password", "x-${SNOWFLAKE_PASSWORD}-literal"),
+        ("test.fail", "open"),
+        ("test.say", say),
+        ("username", "${SNOWFLAKE_USER}"),
+    ];
+    let error = open(&options, "SENTINEL").unwrap_err();
+    let expected = "Incorrect username or password for the Snowflake user ***.";
+    assert!(error.message().ends_with(expected), "{error}");
+
+    // What is written around a reference still is one.
+    let options = [
+        ("password", "x-${SNOWFLAKE_PASSWORD}-literal"),
+        ("test.fail", "open"),
+        ("test.say", "got -literal and {password}."),
+    ];
+    let error = open(&options, "SENTINEL").unwrap_err();
+    assert!(error.message().ends_with("got *** and ***."), "{error}");
+}
+
+#[test]
 fn details_are_dropped_by_open() {
     let options = [
         ("password", "${SECRET}"),
