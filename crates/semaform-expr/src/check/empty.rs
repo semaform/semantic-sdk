@@ -11,11 +11,11 @@ use super::types::Nullability;
 use super::walk::Walk;
 use crate::resolve::ids::MetricId;
 use crate::resolve::resolved::Target;
-use crate::tree::{ArithmeticOp, Call, Expr, ExprKind, Literal};
+use crate::tree::{ArithmeticOp, Call, Expr, ExprKind, Literal, LiteralType, TypedLiteral};
 
 /// Whether computing a part over no rows could fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Failure {
+pub(super) enum Failure {
     Never,
     /// Whoever evaluates it finds out.
     Possible,
@@ -52,6 +52,11 @@ impl Empty {
             of_constants: Failure::Never,
             is_literal: false,
         }
+    }
+
+    /// Whether a constant in it can fail.
+    pub(super) fn of_constants(self) -> Failure {
+        self.of_constants
     }
 
     /// What a consumer may rely on. If anything can fail, no value is certain.
@@ -118,7 +123,7 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         .collect();
     let items: Vec<Empty> = inside.iter().map(|it| it.2).collect();
     let worst = |of: fn(&Empty) -> Failure| items.iter().map(of).max().unwrap_or(Failure::Never);
-    let of_constants = worst(|it| it.of_constants);
+    let mut of_constants = worst(|it| it.of_constants);
 
     // The value, and whether the part itself can fail.
     let (value, own) = match part.expr.kind() {
@@ -136,7 +141,10 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
                 return of_agg(walk, name.map(|it| it.expr));
             }
             CallKind::Window | CallKind::WindowWithoutOver | CallKind::Unknown => {
-                return Empty::UNREAD;
+                return Empty {
+                    of_constants,
+                    ..Empty::UNREAD
+                };
             }
             CallKind::Scalar => match signature_of(&call.name) {
                 Some(signature) => of_scalar(walk, signature, &inside),
@@ -147,10 +155,15 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
             Some(signature) => of_scalar(walk, signature, &inside),
             None => return Empty::UNREAD,
         },
-        // It belongs to a row, and there is none.
+        // It belongs to a row, and there is none. But a field can have a constant.
         ExprKind::Name(_) => {
+            let field = match walk.target(part.expr) {
+                Some(Target::Field(id)) => walk.known.field(*id),
+                _ => None,
+            };
             return Empty {
                 failure: Failure::Never,
+                of_constants: field.map_or(Failure::Never, |it| it.of_constants),
                 ..Empty::UNREAD
             };
         }
@@ -171,7 +184,24 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
             }
             (null_for_null(&items), Failure::Never)
         }
-        ExprKind::Chain(chain) => of_chain(chain.rest.iter().map(|it| it.op), &items),
+        ExprKind::Chain(chain) => {
+            let ops = || chain.rest.iter().map(|it| it.op);
+            // `1 / 0` in `1 / 0 * amount` is a constant too.
+            let stages = inside.iter().map(|it| walk.stage(it.1));
+            let constants = stages.take_while(|it| *it == Stage::Constant).count();
+            if let Some(start @ [_, _, ..]) = items.get(..constants) {
+                of_constants = of_constants.max(of_chain(ops(), start).1);
+            }
+            of_chain(ops(), &items)
+        }
+        ExprKind::TypedLiteral(literal) => {
+            let own = if is_valid(literal) {
+                Failure::Never
+            } else {
+                Failure::Possible
+            };
+            (EmptyInput::Evaluate, own)
+        }
         ExprKind::Not(_) | ExprKind::Comparison(_) | ExprKind::Like(_) => {
             (null_for_null(&items), Failure::Never)
         }
@@ -224,6 +254,58 @@ fn of_aggregate(call: &Call) -> EmptyInput {
         OverNoRows::Zero => EmptyInput::Zero,
         OverNoRows::Unknown => EmptyInput::Unknown,
     }
+}
+
+/// Whether the text is surely a date, time or timestamp. Other forms may be too, but that
+/// is up to the warehouse.
+fn is_valid(literal: &TypedLiteral) -> bool {
+    let text = literal.value.as_str();
+    match literal.literal_type {
+        LiteralType::Date => is_date(text),
+        LiteralType::Time => is_time(text),
+        LiteralType::Timestamp | LiteralType::TimestampNtz => match text.split_once([' ', 'T']) {
+            Some((date, time)) => is_date(date) && is_time(time),
+            None => is_date(text),
+        },
+    }
+}
+
+/// `2024-02-29`
+fn is_date(text: &str) -> bool {
+    let Some([year, month, day]) = numbers(text, '-', [4, 2, 2]) else {
+        return false;
+    };
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if is_leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&day)
+}
+
+/// `23:59:59`, and up to six digits after a point.
+fn is_time(text: &str) -> bool {
+    let (time, fraction) = text.split_once('.').unwrap_or((text, "0"));
+    let has_fraction = (1..=6).contains(&fraction.len());
+    let is_fraction = has_fraction && fraction.bytes().all(|it| it.is_ascii_digit());
+    let parts = numbers(time, ':', [2, 2, 2]);
+    is_fraction
+        && parts.is_some_and(|[hour, minute, second]| hour < 24 && minute < 60 && second < 60)
+}
+
+/// Three numbers with exactly these many digits.
+fn numbers(text: &str, separator: char, digits: [usize; 3]) -> Option<[u32; 3]> {
+    let mut parts = text.split(separator);
+    let mut found = [0; 3];
+    for (place, digits) in found.iter_mut().zip(digits) {
+        let part = parts.next()?;
+        let is_number = part.len() == digits && part.bytes().all(|it| it.is_ascii_digit());
+        *place = part.parse().ok().filter(|_| is_number)?;
+    }
+    parts.next().is_none().then_some(found)
 }
 
 /// A metric keeps what it gives and whether it can fail. A measure of the source was not
@@ -320,6 +402,36 @@ fn first_of(walk: &Walk<'_>, inside: &[(Role, usize, Empty)]) -> EmptyInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_and_times() {
+        for (is, text, expected) in [
+            (is_date as fn(&str) -> bool, "2024-02-29", true),
+            (is_date, "2000-02-29", true),
+            (is_date, "1900-02-29", false),
+            (is_date, "2023-02-29", false),
+            (is_date, "2024-04-31", false),
+            (is_date, "2024-12-31", true),
+            (is_date, "2024-13-01", false),
+            (is_date, "2024-00-10", false),
+            (is_date, "2024-01-00", false),
+            (is_date, "0000-01-01", false),
+            (is_date, "2024-1-1", false),
+            (is_date, "2024-01-01-01", false),
+            (is_date, "+024-01-01", false),
+            (is_date, "", false),
+            (is_time, "00:00:00", true),
+            (is_time, "23:59:59.123456", true),
+            (is_time, "24:00:00", false),
+            (is_time, "10:60:00", false),
+            (is_time, "10:00:60", false),
+            (is_time, "10:00", false),
+            (is_time, "10:00:00.", false),
+            (is_time, "10:00:00.1234567", false),
+        ] {
+            assert_eq!(is(text), expected, "{text}");
+        }
+    }
 
     /// No public answer shows this, since the metric and the sum are apart.
     #[test]

@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::sync::Arc;
 
+use super::empty::Failure;
 use super::function::Function;
 use super::metric::{Blocker, EmptyInput, Outcome, Queryable};
 use super::types::{Basis, Nullability, TypeEvidence, Typed, ValueType};
@@ -147,6 +148,8 @@ pub struct CheckedField {
     pub(super) types: TypeEvidence,
     /// What a use of the field sees.
     pub(super) seen: Typed,
+    /// Whether a constant in the expression can fail.
+    pub(super) of_constants: Failure,
     /// `None` if there is only text for single dialects.
     pub(super) expression: Option<Checking>,
 }

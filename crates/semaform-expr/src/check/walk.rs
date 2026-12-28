@@ -7,6 +7,7 @@ use semaform_model::{Related, Span};
 
 use super::call;
 use super::context::{CallKind, Context, InWindow, contexts};
+use super::empty::{self, Empty, Failure};
 use super::function::{Function, PartsOf, ValueRule, is_zero_number};
 use super::metric::Outcome;
 use super::model::{Checking, ExprFacts, Known, Owner, Stage};
@@ -89,13 +90,19 @@ pub(super) struct Walk<'a> {
     pub(super) faults: Vec<Fault>,
 }
 
-/// Checks an expression. The faults are in the order written.
-pub(super) fn walk(
-    sql: &ResolvedSql,
-    text: &str,
-    known: &Known,
-    owner: Owner,
-) -> (Checking, Option<Outcome>, Vec<Fault>) {
+/// What there is to know about an expression.
+pub(super) struct Walked {
+    pub(super) checking: Checking,
+    /// Of a metric.
+    pub(super) outcome: Option<Outcome>,
+    /// Whether a constant in it can fail.
+    pub(super) of_constants: Failure,
+    /// In the order written.
+    pub(super) faults: Vec<Fault>,
+}
+
+/// Checks an expression.
+pub(super) fn walk(sql: &ResolvedSql, text: &str, known: &Known, owner: Owner) -> Walked {
     let parts = parts(sql.expr());
     let mut walk = Walk {
         sql,
@@ -128,10 +135,17 @@ pub(super) fn walk(
         }
     }
     walk.has_an_aggregate();
+    let empties = empty::all(&walk);
+    let whole = empties.first().copied().unwrap_or(Empty::UNREAD);
     let is_metric = matches!(owner, Owner::Metric(_));
-    let outcome = is_metric.then(|| Outcome::of(&walk));
+    let outcome = is_metric.then(|| Outcome::of(&walk, &empties));
     let (checking, faults) = walk.finish();
-    (checking, outcome, faults)
+    Walked {
+        checking,
+        outcome,
+        of_constants: whole.of_constants(),
+        faults,
+    }
 }
 
 pub(super) fn facts(typed: Typed, nullability: Nullability, stage: Stage) -> ExprFacts {

@@ -151,7 +151,25 @@ fn expressions_over_no_rows() {
 #[test]
 fn what_can_fail_is_never_certain() {
     use EmptyInput::{Evaluate, Null, Unknown};
-    check_each(&[
+    let on_empty = |sql: &str| {
+        let text = of_orders(sql).replace(
+            "      - {name: foreign,",
+            "      - {name: broken, expression: {sql: 1 / 0}}
+      - {name: partly_broken, expression: {sql: o_amount + LN(0)}}
+      - {name: broken_window, expression: {sql: SUM(o_amount + 1 / 0) OVER ()}}
+      - {name: foreign,",
+        );
+        let model = checked(&text);
+        let owner = Owner::Metric(metric_m(&model));
+        let id = model.expr_id(owner, root(&model, owner)).expect("an id");
+        let component = match model.metric(metric_m(&model)).expect("it").queryable() {
+            Queryable::Yes([component]) => Some(component.empty_input),
+            _ => None,
+        };
+        // The aggregate as a part, or the whole metric.
+        model.on_empty(id).or(component).expect("a value")
+    };
+    for (sql, expected) in [
         ("SUM(amount) + AGG(source.revenue)", Unknown),
         ("COALESCE(COUNT(*), AGG(source.revenue))", Unknown),
         ("SUM(amount) + CAST('a' AS INTEGER)", Evaluate),
@@ -162,10 +180,27 @@ fn what_can_fail_is_never_certain() {
         // A warehouse can compute the constant before it reads a row.
         ("SUM(amount + 1 / 0)", Evaluate),
         ("SUM(amount) FILTER (WHERE LN(0) > 1)", Evaluate),
+        ("SUM(1 / 0 * amount)", Evaluate),
+        ("SUM((1 / 0) * amount)", Evaluate),
+        ("SUM(1 / 2 / 0 * amount)", Evaluate),
+        ("SUM(1 / 2 * amount / 0)", Null),
+        // So can it if a field has the constant.
+        ("SUM(broken)", Evaluate),
+        ("SUM(partly_broken)", Evaluate),
+        ("SUM(broken_window)", Evaluate),
+        ("SUM(foreign)", Unknown),
+        // A literal that is no date fails, but others do not.
+        (
+            "SUM(amount) FILTER (WHERE day > DATE '2026-02-30')",
+            Evaluate,
+        ),
+        ("SUM(amount) FILTER (WHERE day > DATE '2026-02-28')", Null),
         // These are computed for each row, of which there is none.
         ("SUM(amount / 0)", Null),
         ("SUM(CAST(status AS INTEGER))", Null),
-    ]);
+    ] {
+        assert_eq!(on_empty(sql), expected, "{sql}");
+    }
 }
 
 #[test]

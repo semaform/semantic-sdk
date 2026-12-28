@@ -22,11 +22,12 @@ use crate::resolve::ids::MetricId;
 use crate::resolve::resolved::{ResolvedExpression, ResolvedModel};
 use crate::resolve::scope::Problem;
 use crate::resolve::sink::Sink;
+use empty::Failure;
 use limits::CheckLimits;
 use metric::Outcome;
 use model::{CheckedField, CheckedMetric, CheckedModel, Checking, Inner, Known, Owner};
 use types::{TypeEvidence, Typed, ValueType};
-use walk::walk;
+use walk::{Walked, walk};
 
 /// A checked model and any warnings about it.
 #[derive(Clone, Debug)]
@@ -83,11 +84,16 @@ pub fn check_with(model: ResolvedModel, limits: &CheckLimits) -> Result<Checked,
                 source: field.expression().sql(),
                 subject: Subject::field(dataset, field),
             };
-            let expression = one.expression(model.field_expression(id)).map(|it| it.0);
+            let found = one.expression(model.field_expression(id));
+            let of_constants = found
+                .as_ref()
+                .map_or(Failure::Unknown, |it| it.of_constants);
+            let expression = found.map(|it| it.checking);
             let (types, seen) = one.types(field.datatype(), expression.as_ref());
             fields.push(CheckedField {
                 types,
                 seen,
+                of_constants,
                 expression,
             });
         }
@@ -155,17 +161,15 @@ fn check_metric(
         subject,
     };
     let (expression, outcome) = match one.expression(expression) {
-        Some((checking, Some(outcome))) => (Some(checking), outcome),
-        // Only a field has no outcome.
-        Some((checking, None)) => (Some(checking), Outcome::unread()),
-        None => (None, Outcome::unread()),
+        Some(found) => (Some(found.checking), found.outcome),
+        None => (None, None),
     };
     let (types, seen) = one.types(metric.datatype(), expression.as_ref());
     CheckedMetric {
         types,
         seen,
         expression,
-        outcome,
+        outcome: outcome.unwrap_or_else(Outcome::unread),
     }
 }
 
@@ -175,20 +179,17 @@ impl One<'_> {
         self.sink.push(found);
     }
 
-    fn expression(
-        &mut self,
-        expression: Option<&ResolvedExpression>,
-    ) -> Option<(Checking, Option<Outcome>)> {
+    fn expression(&mut self, expression: Option<&ResolvedExpression>) -> Option<Walked> {
         let source = self.source?;
         let Some(ResolvedExpression::Portable(sql)) = expression else {
             return None;
         };
-        let (checking, outcome, faults) = walk(sql, source.as_str(), self.known, self.owner);
-        for fault in faults {
+        let mut found = walk(sql, source.as_str(), self.known, self.owner);
+        for fault in std::mem::take(&mut found.faults) {
             let problem = fault.into_problem(|range| place(source, range).0);
             self.push(source, problem);
         }
-        Some((checking, outcome))
+        Some(found)
     }
 
     /// Compares the declared type with the one that the expression has, and gives also what

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use semaform_model::{Related, Severity};
 
 use super::context::CallKind;
-use super::empty::{self, Empty};
+use super::empty::Empty;
 use super::model::{CheckedMetric, CheckedModel, ExprId, Owner, Stage};
 use super::parts::{Part, Role, parts};
 use super::walk::Walk;
@@ -211,7 +211,7 @@ impl Blocker {
         });
         let datasets: BTreeSet<_> = datasets.collect();
         Some(if datasets.len() > 1 {
-            "count the rows of one dataset, with a `FILTER` that reads only that one"
+            "choose the one dataset whose rows are meant, and let the `FILTER` read only that one"
         } else {
             "give the dataset whose rows are meant a metric with this aggregate, and use it \
              as `AGG(dataset.metric)`"
@@ -275,8 +275,8 @@ impl Outcome {
         }
     }
 
-    pub(super) fn of(walk: &Walk<'_>) -> Self {
-        let empties = empty::all(walk);
+    /// `empties` has one for each part.
+    pub(super) fn of(walk: &Walk<'_>, empties: &[Empty]) -> Self {
         let is_aggregate = |index| walk.stage(index) == Stage::Aggregate;
         let is_call = |index| {
             let part: Option<&Part<'_>> = walk.parts.get(index);
