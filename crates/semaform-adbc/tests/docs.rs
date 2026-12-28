@@ -4,12 +4,13 @@ use semaform_adbc::{Connections, DriverPins};
 
 #[test]
 fn examples_are_valid() {
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if !repository.join("Cargo.lock").is_file() {
+    let this = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // An unpacked package has its version in the folder's name.
+    if !this.ends_with("crates/semaform-adbc") {
         eprintln!("skipped: the packaged crate does not have the repository's documents");
         return;
     }
-    let text = std::fs::read_to_string(repository.join("docs/drivers.md")).unwrap();
+    let text = std::fs::read_to_string(this.join("../../docs/drivers.md")).unwrap();
     let mut examples = text.split("```toml\n").skip(1);
     let mut next = || examples.next().unwrap().split("```").next().unwrap();
     let pins = DriverPins::from_text("pins", next()).unwrap();
