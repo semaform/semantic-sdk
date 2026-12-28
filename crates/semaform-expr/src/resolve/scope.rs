@@ -31,7 +31,7 @@ pub(crate) struct Problem {
 }
 
 impl Problem {
-    fn new(code: Code, range: Range<usize>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: Code, range: Range<usize>, message: impl Into<String>) -> Self {
         Self {
             code,
             range,

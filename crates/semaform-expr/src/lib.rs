@@ -192,7 +192,7 @@
 //! | EXP026 | `METRIC` cannot be called |
 //! | EXP027 | SQL does not tell two declared names apart |
 //! | EXP028 | `source` names a field here, so source columns cannot be used |
-//! | EXP029 | Not a unit that `DATEADD` and `DATEDIFF` know |
+//! | EXP029 | Not a part of a date that the function knows |
 //! | EXP030 | A name is over 128 characters |
 //! | EXP031 | Warning: the name is a source column, though a field has the same name |
 //! | EXP032 | The expressions of the model are too long together |
@@ -202,11 +202,12 @@
 //! | EXP036 | No relationships connect the datasets |
 //! | EXP037 | Finding which relationships have a key takes too many lookups |
 //! | EXP040 | Not a function of the portable language |
+//! | EXP041 | The function does not take these arguments |
+//! | EXP046 | The value has the wrong type here |
+//! | EXP047 | The expression cannot have the declared type |
+//! | EXP048 | This constant is out of range |
+//! | EXP049 | Not a type that `CAST` knows |
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "nothing uses the signatures yet")
-)]
 mod check;
 mod debug;
 mod error;
@@ -218,7 +219,10 @@ mod token;
 mod tree;
 
 pub use check::function::{Function, Level, ValueRule};
-pub use check::types::ValueType;
+pub use check::limits::CheckLimits;
+pub use check::model::{CheckedField, CheckedModel, ExprFacts, ExprId, Owner, Stage};
+pub use check::types::{Basis, Family, Nullability, TypeEvidence, ValueType};
+pub use check::{CheckError, Checked, check, check_with};
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
 pub use resolve::ids::{
     DatasetId, DatasetMetricId, FieldId, KeyId, MetricId, ModelMetricId, RelationshipId,

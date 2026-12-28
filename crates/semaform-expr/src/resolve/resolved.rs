@@ -55,6 +55,12 @@ impl ResolvedModel {
             })
     }
 
+    /// The fields of one dataset.
+    pub(crate) fn fields_of(&self, dataset: DatasetId) -> impl Iterator<Item = FieldId> + use<> {
+        let fields = self.own(dataset).and_then(|it| self.0.fields.get(it));
+        (0..fields.map_or(0, Vec::len)).map(move |index| FieldId { dataset, index })
+    }
+
     /// The metrics of each dataset in turn, and then those of the model.
     pub fn metrics(&self) -> impl Iterator<Item = MetricId> {
         let model = self.0.id;

@@ -6,8 +6,8 @@ mod joins;
 pub(crate) mod limits;
 pub(crate) mod path;
 pub(crate) mod resolved;
-mod scope;
-mod sink;
+pub(crate) mod scope;
+pub(crate) mod sink;
 mod symbols;
 mod walk;
 
@@ -51,21 +51,7 @@ impl fmt::Display for ResolveError {
     /// Writes one line for each error, followed by its hint if it has one, and a last line
     /// if some errors were left out.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let all = self.report.diagnostics.iter();
-        for (index, error) in all.filter(|it| it.severity == Severity::Error).enumerate() {
-            if index > 0 {
-                writeln!(f)?;
-            }
-            write!(f, "{error}")?;
-            if let Some(hint) = &error.hint {
-                write!(f, "\n  hint: {hint}")?;
-            }
-        }
-        match self.report.omitted_errors {
-            0 => Ok(()),
-            1 => write!(f, "\n1 more error"),
-            more => write!(f, "\n{more} more errors"),
-        }
+        self.report.write_errors(f)
     }
 }
 
@@ -333,7 +319,7 @@ fn key(problem: &Problem, found: &Found<'_>) -> (Code, bool, Vec<SqlName>, Optio
     }
 }
 
-fn diagnostic(
+pub(crate) fn diagnostic(
     problem: Problem,
     severity: Severity,
     source: &SourceText,

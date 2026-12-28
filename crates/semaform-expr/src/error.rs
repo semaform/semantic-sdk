@@ -64,7 +64,7 @@ codes! {
     NamesCollide = "EXP027",
     /// `source` names a field here, so source columns cannot be used.
     SourceIsField = "EXP028",
-    /// Not a unit that `DATEADD` and `DATEDIFF` know.
+    /// Not a part of a date that the function knows.
     UnknownDatePart = "EXP029",
     /// A name is over 128 characters.
     NameTooLong = "EXP030",
@@ -84,6 +84,16 @@ codes! {
     KeysOverLimit = "EXP037",
     /// Not a function of the portable language.
     UnknownFunction = "EXP040",
+    /// The function does not take these arguments.
+    WrongCall = "EXP041",
+    /// The value has the wrong type here.
+    WrongType = "EXP046",
+    /// The expression cannot have the declared type.
+    WrongDeclaredType = "EXP047",
+    /// This constant is out of range.
+    WrongConstant = "EXP048",
+    /// Not a type that `CAST` knows.
+    UnknownCastType = "EXP049",
 }
 
 impl fmt::Display for Code {
@@ -180,7 +190,7 @@ impl Subject {
     }
 }
 
-/// One problem found while resolving a model.
+/// One problem found while resolving or checking a model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
@@ -224,7 +234,7 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// Everything found while resolving a model, by place in the document and then code.
+/// Everything found while resolving or checking a model, by place in the document and then code.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Report {
@@ -233,6 +243,28 @@ pub struct Report {
     pub omitted_errors: usize,
     /// Warnings found but left out because there were too many.
     pub omitted_warnings: usize,
+}
+
+impl Report {
+    /// Writes one line for each error, followed by its hint if it has one, and a last line
+    /// if some errors were left out.
+    pub(crate) fn write_errors(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let all = self.diagnostics.iter();
+        for (index, error) in all.filter(|it| it.severity == Severity::Error).enumerate() {
+            if index > 0 {
+                writeln!(f)?;
+            }
+            write!(f, "{error}")?;
+            if let Some(hint) = &error.hint {
+                write!(f, "\n  hint: {hint}")?;
+            }
+        }
+        match self.omitted_errors {
+            0 => Ok(()),
+            1 => write!(f, "\n1 more error"),
+            more => write!(f, "\n{more} more errors"),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,10 @@
 //! Helpers shared by the tests.
 #![allow(dead_code)] // Each test file uses some of them.
 
+pub mod checking;
 pub mod documents;
+pub mod signatures;
+pub mod valid;
 
 use std::time::Duration;
 
