@@ -90,12 +90,70 @@ pub struct Location {
     pub column: u32,
 }
 
+macro_rules! statuses {
+    ($($(#[$doc:meta])* $name:ident,)*) => {
+        /// What kind of failure a driver reported. These are the statuses of ADBC.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum DriverStatus {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl DriverStatus {
+            /// The status as printed, such as `Unauthenticated`.
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$name => stringify!($name),)*
+                }
+            }
+        }
+    };
+}
+
+statuses! {
+    /// The driver does not say what kind it is.
+    Unknown,
+    /// The driver does not support this.
+    NotImplemented,
+    /// Something that was asked for does not exist.
+    NotFound,
+    /// Something that was to be created exists already.
+    AlreadyExists,
+    /// An argument or option is wrong.
+    InvalidArguments,
+    /// The call is not possible now, for example because something is not set up yet.
+    InvalidState,
+    /// The data is wrong, for example a division by zero in a query.
+    InvalidData,
+    /// A constraint of the database would be violated, such as a foreign key.
+    Integrity,
+    /// The driver or the database has an error of its own.
+    Internal,
+    /// Reading or writing failed, for example because a server cannot be reached.
+    Io,
+    /// The call was cancelled, but not because of its time limit.
+    Cancelled,
+    /// The call took too long.
+    Timeout,
+    /// The database does not know who is connecting.
+    Unauthenticated,
+    /// The database does not allow this to whoever is connected.
+    Unauthorized,
+}
+
+impl fmt::Display for DriverStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// What a driver reported beside its message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DriverFailure {
-    /// ADBC's status, such as `Unauthenticated`.
-    pub status: String,
+    /// What kind of failure it is.
+    pub status: DriverStatus,
     /// The vendor's own code.
     pub vendor_code: Option<i32>,
     /// The SQLSTATE, if the driver gave a well-formed one.

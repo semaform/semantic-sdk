@@ -5,11 +5,12 @@
 use std::path::{Path, PathBuf};
 
 use adbc_core::constants::ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA;
+use adbc_core::error::Status;
 use adbc_core::options::{OptionDatabase, OptionValue};
 use adbc_core::{Database as _, Driver as _};
 use adbc_driver_manager::{ManagedConnection, ManagedDatabase, ManagedDriver};
 
-use crate::error::{Code, DriverFailure, Error, shown, shown_path};
+use crate::error::{Code, DriverFailure, DriverStatus, Error, shown, shown_path};
 use crate::pin::PinnedDriver;
 use crate::redact::{MESSAGE_LIMIT, Reason, Redacted, Secrets};
 use crate::reference::ResolvedProfile;
@@ -171,12 +172,33 @@ impl PinnedDriver {
     }
 }
 
+/// ADBC's status as ours. There is no arm for other ones, so that a new one is noticed.
+fn status(status: Status) -> DriverStatus {
+    match status {
+        // A failure cannot be `Ok`.
+        Status::Ok | Status::Unknown => DriverStatus::Unknown,
+        Status::NotImplemented => DriverStatus::NotImplemented,
+        Status::NotFound => DriverStatus::NotFound,
+        Status::AlreadyExists => DriverStatus::AlreadyExists,
+        Status::InvalidArguments => DriverStatus::InvalidArguments,
+        Status::InvalidState => DriverStatus::InvalidState,
+        Status::InvalidData => DriverStatus::InvalidData,
+        Status::Integrity => DriverStatus::Integrity,
+        Status::Internal => DriverStatus::Internal,
+        Status::IO => DriverStatus::Io,
+        Status::Cancelled => DriverStatus::Cancelled,
+        Status::Timeout => DriverStatus::Timeout,
+        Status::Unauthenticated => DriverStatus::Unauthenticated,
+        Status::Unauthorized => DriverStatus::Unauthorized,
+    }
+}
+
 /// What an ADBC error says beside its message.
 fn failure(error: &adbc_core::error::Error) -> DriverFailure {
     let sqlstate = error.sqlstate.map(|c| char::from(c as u8));
     let valid = |c: &char| c.is_ascii_uppercase() || c.is_ascii_digit();
     DriverFailure {
-        status: format!("{:?}", error.status),
+        status: status(error.status),
         vendor_code: Some(error.vendor_code)
             .filter(|code| *code != ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA),
         sqlstate: sqlstate
@@ -238,9 +260,9 @@ fn printable(text: &str) -> Option<String> {
 /// and the driver can read the same environment variables.
 fn not_started(driver: &str, error: &adbc_core::error::Error) -> Error {
     let message = format!(
-        "The driver {} did not start: {:?}",
+        "The driver {} did not start: {}",
         shown(driver),
-        error.status
+        status(error.status)
     );
     Error::new(Code::StartFailed, message).with_driver(failure(error))
 }
@@ -430,9 +452,63 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use adbc_core::error::{Error as AdbcError, Status};
+    use adbc_core::error::Error as AdbcError;
 
     use super::*;
+
+    #[test]
+    fn every_status_has_its_own_name() {
+        for (theirs, ours, text) in [
+            (Status::Ok, DriverStatus::Unknown, "Unknown"),
+            (Status::Unknown, DriverStatus::Unknown, "Unknown"),
+            (
+                Status::NotImplemented,
+                DriverStatus::NotImplemented,
+                "NotImplemented",
+            ),
+            (Status::NotFound, DriverStatus::NotFound, "NotFound"),
+            (
+                Status::AlreadyExists,
+                DriverStatus::AlreadyExists,
+                "AlreadyExists",
+            ),
+            (
+                Status::InvalidArguments,
+                DriverStatus::InvalidArguments,
+                "InvalidArguments",
+            ),
+            (
+                Status::InvalidState,
+                DriverStatus::InvalidState,
+                "InvalidState",
+            ),
+            (
+                Status::InvalidData,
+                DriverStatus::InvalidData,
+                "InvalidData",
+            ),
+            (Status::Integrity, DriverStatus::Integrity, "Integrity"),
+            (Status::Internal, DriverStatus::Internal, "Internal"),
+            (Status::IO, DriverStatus::Io, "Io"),
+            (Status::Cancelled, DriverStatus::Cancelled, "Cancelled"),
+            (Status::Timeout, DriverStatus::Timeout, "Timeout"),
+            (
+                Status::Unauthenticated,
+                DriverStatus::Unauthenticated,
+                "Unauthenticated",
+            ),
+            (
+                Status::Unauthorized,
+                DriverStatus::Unauthorized,
+                "Unauthorized",
+            ),
+        ] {
+            assert_eq!(status(theirs), ours);
+            assert_eq!((ours.as_str(), ours.to_string().as_str()), (text, text));
+            let error = not_started("d", &AdbcError::with_message_and_status("", theirs));
+            assert!(error.message().ends_with(&format!(": {text}")), "{error}");
+        }
+    }
 
     #[test]
     fn what_a_driver_reports_is_checked() {
@@ -446,7 +522,7 @@ mod tests {
             error.sqlstate = sqlstate.map(|byte| byte as std::ffi::c_char);
             error.vendor_code = vendor_code;
             let failure = failure(&error);
-            assert_eq!(failure.status, "Unauthenticated");
+            assert_eq!(failure.status, DriverStatus::Unauthenticated);
             assert_eq!((failure.sqlstate.as_deref(), failure.vendor_code), expected);
             assert!(!format!("{:?}", not_started("d", &error)).contains("SENTINEL"));
         }

@@ -11,7 +11,9 @@ use std::sync::Barrier;
 use std::thread;
 
 use common::{compile, define, library_name, profile};
-use semaform_adbc::{Code, DriverPins, Error, LoadedDriver, PinnedDriver, SearchPaths};
+use semaform_adbc::{
+    Code, DriverPins, DriverStatus, Error, LoadedDriver, PinnedDriver, SearchPaths,
+};
 use tempfile::TempDir;
 
 struct Folder {
@@ -336,7 +338,7 @@ fn a_failed_start_has_no_text() {
     let error = load(pinned(&path, None)).unwrap_err();
     assert_eq!(error.code(), Code::StartFailed);
     let driver = error.driver().unwrap();
-    assert_eq!(driver.status, "InvalidArguments");
+    assert_eq!(driver.status, DriverStatus::InvalidArguments);
     assert_eq!(driver.vendor_code, Some(7));
     assert_eq!(driver.sqlstate.as_deref(), Some("28000"));
     assert!(

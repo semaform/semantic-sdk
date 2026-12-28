@@ -93,7 +93,7 @@ mod redact;
 mod reference;
 
 pub use connections::{ConnectionProfile, Connections};
-pub use error::{Code, DriverFailure, Error, Location};
+pub use error::{Code, DriverFailure, DriverStatus, Error, Location};
 pub use find::{FoundDriver, Manifest, SearchPaths, platform};
 pub use load::{Connection, LoadedDriver};
 pub use pin::{DriverPin, DriverPins, PinnedDriver};

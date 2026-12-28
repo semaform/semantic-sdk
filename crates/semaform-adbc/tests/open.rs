@@ -11,7 +11,7 @@ use adbc_core::options::{AdbcVersion, OptionDatabase, OptionValue};
 use adbc_core::{Database as _, Driver as _};
 use adbc_driver_manager::ManagedDriver;
 use common::{load, profile, test_driver};
-use semaform_adbc::{Code, Connection, ConnectionProfile, Connections, Error};
+use semaform_adbc::{Code, Connection, ConnectionProfile, Connections, DriverStatus, Error};
 
 const CONTROL: [&str; 8] = [
     "test.closed",
@@ -88,7 +88,7 @@ fn opens_and_closes() {
 fn check_failure(error: &Error, code: Code) {
     assert_eq!(error.code(), code, "{error}");
     let driver = error.driver().unwrap();
-    assert_eq!(driver.status, "Unauthenticated");
+    assert_eq!(driver.status, DriverStatus::Unauthenticated);
     assert_eq!(driver.vendor_code, Some(7));
     assert_eq!(driver.sqlstate.as_deref(), Some("28000"));
     assert!(error.message().contains("`dev`"), "{error}");
