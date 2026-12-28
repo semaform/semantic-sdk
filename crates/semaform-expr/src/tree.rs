@@ -24,6 +24,12 @@ impl Expr {
         }
     }
 
+    /// Whether this is the same node of the same tree, or a clone of it. Equal text is not
+    /// enough.
+    pub(crate) fn is_same_node(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.kind, &other.kind)
+    }
+
     #[must_use]
     pub fn kind(&self) -> &ExprKind {
         &self.kind

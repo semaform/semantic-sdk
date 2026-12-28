@@ -1,0 +1,15 @@
+#! EXP005 11:23
+#! EXP023 15:16
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - name: a
+        expression:
+          sql: a1 = b = c
+
+      - name: b
+        expression:
+          sql: x.y

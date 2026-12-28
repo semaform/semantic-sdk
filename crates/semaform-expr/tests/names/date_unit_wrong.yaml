@@ -1,0 +1,20 @@
+#! EXP029 12:25
+#! EXP029 16:24
+#! EXP029 20:25
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - name: a
+        expression:
+          sql: 'DATEADD("day", 7, d)'
+
+      - name: b
+        expression:
+          sql: DATEADD(calendar.day, 7, d)
+
+      - name: c
+        expression:
+          sql: DATEDIFF(fortnight, a1, b1)

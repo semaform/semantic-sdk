@@ -72,15 +72,20 @@
 mod debug;
 mod error;
 mod explain;
-#[allow(dead_code)] // Partly used until names are resolved.
+#[allow(dead_code)] // Metrics will use the rest.
 mod names;
 mod parser;
-#[allow(dead_code)] // Not public yet.
+#[allow(dead_code)]
 mod resolve;
 mod token;
 mod tree;
 
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
+pub use resolve::ids::{DatasetId, DatasetMetricId, FieldId, MetricId, ModelMetricId};
+pub use resolve::resolved::{
+    DatePart, Reference, ResolvedExpression, ResolvedModel, ResolvedSql, Target,
+};
+pub use resolve::{ResolveError, Resolved, resolve};
 pub use tree::{
     Arguments, ArithmeticOp, Between, Call, Case, CaseBranch, Cast, CastTarget, Chain, ChainStep,
     Comparison, ComparisonOp, DatetimeKind, Direction, Expr, ExprKind, Extract, Filter, Frame,
@@ -89,7 +94,9 @@ pub use tree::{
     QualifiedName, Ranged, Sign, SortItem, TypedLiteral, Window,
 };
 
-use semaform_model::{Expression, SourceText};
+use std::ops::Range;
+
+use semaform_model::{Expression, SourceText, Span};
 
 /// What an expression has for every warehouse.
 #[derive(Clone, Debug)]
@@ -113,19 +120,23 @@ pub fn parse(expression: &Expression) -> Result<Portable, ParseError> {
     };
     match parse_text(source.as_str()) {
         Ok(expr) => Ok(Portable::Sql(expr)),
-        Err(error) => Err(place(error, source)),
+        Err(error) => {
+            let (span, span_is_exact) = place(source, error.range.clone());
+            Err(ParseError {
+                span: Some(span),
+                span_is_exact,
+                ..error
+            })
+        }
     }
 }
 
-fn place(error: ParseError, source: &SourceText) -> ParseError {
+/// Where part of an expression's text is in the document, and whether that is exact.
+fn place(source: &SourceText, range: Range<usize>) -> (Span, bool) {
     // Without an exact map, `source_span` gives the start of the text for an empty range.
     let exact = Some(source).filter(|source| source.has_exact_source_map());
-    let exact = exact.and_then(|source| source.source_span(error.range.clone()));
-    ParseError {
-        span: Some(exact.unwrap_or_else(|| source.span())),
-        span_is_exact: exact.is_some(),
-        ..error
-    }
+    let exact = exact.and_then(|source| source.source_span(range));
+    (exact.unwrap_or_else(|| source.span()), exact.is_some())
 }
 
 /// Parses text that did not come from a document, so errors have no place in one.

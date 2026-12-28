@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use semaform_model::{Dataset, Field, Metric, Related, Severity, Span};
 
-use crate::names::shortened;
+use crate::names::{excerpt, shortened};
 
 macro_rules! codes {
     ($($(#[$doc:meta])* $name:ident = $text:literal,)*) => {
@@ -179,6 +179,31 @@ pub struct Diagnostic {
     pub span_is_exact: bool,
     pub related: Vec<Related>,
     pub hint: Option<String>,
+}
+
+impl fmt::Display for Subject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dataset(name) => write!(f, "dataset `{}`", excerpt(name)),
+            Self::Field { dataset, name } => {
+                write!(f, "field `{}` of `{}`", excerpt(name), excerpt(dataset))
+            }
+            Self::DatasetMetric { dataset, name } => {
+                write!(f, "metric `{}` of `{}`", excerpt(name), excerpt(dataset))
+            }
+            Self::ModelMetric(name) => write!(f, "metric `{}`", excerpt(name)),
+        }
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    /// Writes one line, without the hint and related places.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let start = self.span.start;
+        write!(f, "{}:{}: ", start.line, start.column)?;
+        write!(f, "{}[{}]: ", self.severity, self.code)?;
+        write!(f, "{}: {}", self.subject, self.message)
+    }
 }
 
 /// Everything found while resolving a model, by place in the document and then code.

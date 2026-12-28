@@ -1,0 +1,11 @@
+#! EXP023 11:16
+#! differs: the specification does not say whether a field may do this
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - name: net
+        expression:
+          sql: source.amount

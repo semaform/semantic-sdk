@@ -116,6 +116,7 @@ fn at_name(code: Code, name: &Spanned<String>, subject: Subject, message: String
 
 #[derive(Debug)]
 pub(crate) struct Symbols {
+    model: ModelId,
     datasets: Names<DatasetId>,
     /// For each dataset, in the order declared.
     members: Vec<Names<Member>>,
@@ -149,6 +150,7 @@ impl Symbols {
             metrics.declare(metric.name(), id, Subject::model_metric(metric), sink);
         }
         Self {
+            model,
             datasets,
             members,
             metrics,
@@ -164,12 +166,18 @@ impl Symbols {
     }
 
     pub(crate) fn member(&self, dataset: DatasetId, name: &SqlName) -> Lookup<Member> {
-        let members = self.members.get(dataset.index);
-        members.map_or(Lookup::Missing, |members| members.find(name))
+        self.of(dataset)
+            .map_or(Lookup::Missing, |members| members.find(name))
     }
 
     pub(crate) fn near_member(&self, dataset: DatasetId, name: &SqlName) -> Option<Member> {
-        self.members.get(dataset.index)?.near(name)
+        self.of(dataset)?.near(name)
+    }
+
+    /// `None` for a dataset of another model.
+    fn of(&self, dataset: DatasetId) -> Option<&Names<Member>> {
+        let members = self.members.get(dataset.index)?;
+        (dataset.model == self.model).then_some(members)
     }
 
     pub(crate) fn model_metric(&self, name: &SqlName) -> Lookup<ModelMetricId> {
@@ -232,6 +240,11 @@ mod tests {
         assert_eq!(found(report(&dataset("d", &[i], &[dotless]), &none)), one);
         let metrics = [metric(i), metric(dotless)].concat();
         assert_eq!(found(report(&dataset("d", &["a"], &[]), &metrics)), one);
+        // Each points to the first.
+        let several = dataset("d", &["ii", "i\u{131}"], &["\u{131}i"]);
+        let related = |name: &str| (Code::NamesCollide, name.to_owned(), vec!["ii".to_owned()]);
+        let expected = [related("i\u{131}"), related("\u{131}i")];
+        assert_eq!(found(report(&several, &none)), expected);
         // Different scopes.
         let apart = [dataset("a", &[i], &[]), dataset("b", &[dotless], &[])].concat();
         assert_eq!(found(report(&apart, &none)), []);
@@ -274,6 +287,9 @@ mod tests {
             panic!("no dataset");
         };
         assert_eq!(symbols.member(dataset, &name("i")), Lookup::Reported);
+        let foreign = Symbols::build(&model, ModelId::new(), &mut sink);
+        assert_eq!(foreign.member(dataset, &name("a")), Lookup::Missing);
+        assert_eq!(foreign.near_member(dataset, &name("a")), None);
         assert_eq!(symbols.member(dataset, &name("c")), Lookup::Missing);
         let is_field = |it| matches!(it, Lookup::Found(Member::Field(_)));
         assert!(is_field(symbols.member(dataset, &name("a"))));

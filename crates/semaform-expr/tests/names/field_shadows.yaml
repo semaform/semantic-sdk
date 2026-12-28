@@ -1,0 +1,14 @@
+#! EXP031 14:16
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - name: amount
+        expression:
+          sql: gross / 100
+
+      - name: net
+        expression:
+          sql: amount - tax

@@ -1,0 +1,22 @@
+#! ok
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - name: a
+        expression:
+          sql: DATEADD(day, 7, d)
+
+      - name: b
+        expression:
+          sql: datediff(MONTH, a1, b1)
+
+      - name: c
+        expression:
+          sql: DATE_TRUNC('month', d)
+
+      - name: e
+        expression:
+          sql: day + 1
