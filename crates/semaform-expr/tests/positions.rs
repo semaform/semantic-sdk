@@ -1,6 +1,8 @@
 //! Expressions from loaded documents, and where their errors are.
 
-use semaform_expr::{Code, ParseError, Portable, parse, parse_text};
+use semaform_expr::{
+    Code, Direction, ExprKind, NullPlacement, ParseError, Portable, parse, parse_text,
+};
 use semaform_model::{Expression, Format, SemanticModel, load_str};
 
 fn load(text: &str, format: Format) -> SemanticModel {
@@ -132,4 +134,45 @@ fn dialect_entries_are_never_portable() {
 fn text_without_a_document_has_no_span() {
     let error = parse_text("a b").unwrap_err();
     assert_eq!((error.span, error.span_is_exact), (None, false));
+}
+
+#[test]
+fn parts_of_literals_and_sort_items_have_ranges() {
+    for (text, value) in [
+        ("DATE '2026-02-30'", "'2026-02-30'"),
+        ("TIMESTAMP 'a''b'", "'a''b'"),
+    ] {
+        let expr = parse_text(text).expect(text);
+        let ExprKind::TypedLiteral(literal) = expr.kind() else {
+            panic!("{expr:?}");
+        };
+        assert_eq!(&text[literal.value_range.clone()], value);
+    }
+    for (order, direction, nulls) in [
+        (
+            "a DESC NULLS /**/ LAST",
+            Some((Direction::Descending, "DESC")),
+            Some((NullPlacement::Last, "NULLS /**/ LAST")),
+        ),
+        (
+            "a NULLS FIRST",
+            None,
+            Some((NullPlacement::First, "NULLS FIRST")),
+        ),
+        ("a asc", Some((Direction::Ascending, "asc")), None),
+    ] {
+        let text = format!("f() OVER (ORDER BY {order})");
+        let expr = parse_text(&text).expect(&text);
+        let ExprKind::Call(call) = expr.kind() else {
+            panic!("{expr:?}");
+        };
+        let window = call.over.as_ref().expect("a window");
+        let item = &window.order_by.as_ref().expect("an order").items[0];
+        let written = item.direction.as_ref();
+        let written = written.map(|it| (it.value, &text[it.range.clone()]));
+        assert_eq!(written, direction, "{text}");
+        let written = item.nulls.as_ref();
+        let written = written.map(|it| (it.value, &text[it.range.clone()]));
+        assert_eq!(written, nulls, "{text}");
+    }
 }

@@ -30,6 +30,9 @@
 //!
 //! Names may use letters from newer Unicode versions than the reference parser knows.
 //!
+//! Later versions of the language may add kinds of nodes, literals, operators and clauses.
+//! Code that reads a tree must refuse an expression with a kind it does not know.
+//!
 //! # Limits
 //!
 //! Text may have 1 MiB, 100,000 words and symbols, and 128 levels of nesting. These add
@@ -66,7 +69,7 @@ pub use tree::{
     Comparison, ComparisonOp, DatetimeKind, Direction, Expr, ExprKind, Extract, Filter, Frame,
     FrameBound, FrameBoundKind, FrameUnit, Ident, InList, IsDistinctFrom, IsNull, Like, Literal,
     LiteralType, Logic, LogicOp, Not, NullPlacement, NumberText, OrderBy, PartitionBy, Position,
-    QualifiedName, Sign, SortItem, TypedLiteral, Window,
+    QualifiedName, Ranged, Sign, SortItem, TypedLiteral, Window,
 };
 
 use semaform_model::{Expression, SourceText};

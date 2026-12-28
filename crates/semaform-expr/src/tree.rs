@@ -61,8 +61,17 @@ pub enum ExprKind {
     Call(Box<Call>),
 }
 
+/// A value and where it is written.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Ranged<T> {
+    pub value: T,
+    pub range: Range<usize>,
+}
+
 /// One part of a name.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Ident {
     /// The name in its written case, without quotes, and with `""` read as `"`.
     pub value: String,
@@ -73,11 +82,13 @@ pub struct Ident {
 /// A name of one or more parts, such as `orders.amount`. What it refers to is not
 /// checked.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct QualifiedName {
     pub parts: Vec<Ident>,
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Literal {
     /// The number as written, so that no precision is lost.
     Number(String),
@@ -89,13 +100,17 @@ pub enum Literal {
 
 /// `DATE '2024-01-15'` and the like. The text is not checked.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TypedLiteral {
     pub literal_type: LiteralType,
     pub type_range: Range<usize>,
     pub value: String,
+    /// Where the text is, with its quotes.
+    pub value_range: Range<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LiteralType {
     Date,
     Time,
@@ -104,6 +119,7 @@ pub enum LiteralType {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DatetimeKind {
     Date,
     Time,
@@ -112,6 +128,7 @@ pub enum DatetimeKind {
 
 /// A sign before an operand.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Sign {
     pub negative: bool,
     pub op_range: Range<usize>,
@@ -123,6 +140,7 @@ pub struct Sign {
 ///
 /// `a - b - c` is one chain. `a - (b - c)` is a chain whose last operand is another.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Chain {
     pub first: Expr,
     /// At least one step.
@@ -130,6 +148,7 @@ pub struct Chain {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ChainStep {
     pub op: ArithmeticOp,
     pub op_range: Range<usize>,
@@ -137,6 +156,7 @@ pub struct ChainStep {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ArithmeticOp {
     Add,
     Subtract,
@@ -149,6 +169,7 @@ pub enum ArithmeticOp {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Not {
     pub op_range: Range<usize>,
     pub operand: Expr,
@@ -156,6 +177,7 @@ pub struct Not {
 
 /// `AND` or `OR` between two or more operands.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Logic {
     pub op: LogicOp,
     pub operands: Vec<Expr>,
@@ -170,6 +192,7 @@ pub enum LogicOp {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Comparison {
     pub op: ComparisonOp,
     pub op_range: Range<usize>,
@@ -190,6 +213,7 @@ pub enum ComparisonOp {
 
 /// `operand [NOT] BETWEEN low AND high`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Between {
     pub negated: bool,
     /// `BETWEEN`, with any `NOT` before it.
@@ -201,6 +225,7 @@ pub struct Between {
 
 /// `operand [NOT] IN (items)`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct InList {
     pub negated: bool,
     /// `IN`, with any `NOT` before it.
@@ -212,6 +237,7 @@ pub struct InList {
 
 /// `operand [NOT] LIKE pattern`, or `ILIKE`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Like {
     pub negated: bool,
     /// True for `ILIKE`.
@@ -224,6 +250,7 @@ pub struct Like {
 
 /// `operand IS [NOT] NULL`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct IsNull {
     pub negated: bool,
     /// From `IS` to `NULL`.
@@ -233,6 +260,7 @@ pub struct IsNull {
 
 /// `left IS [NOT] DISTINCT FROM right`, a comparison that treats nulls as equal.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct IsDistinctFrom {
     pub negated: bool,
     /// From `IS` to `FROM`.
@@ -242,6 +270,7 @@ pub struct IsDistinctFrom {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Case {
     /// Present in `CASE operand WHEN value …`, absent in `CASE WHEN condition …`.
     pub operand: Option<Expr>,
@@ -252,6 +281,7 @@ pub struct Case {
 
 /// `WHEN condition THEN result`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct CaseBranch {
     pub condition: Expr,
     pub result: Expr,
@@ -259,6 +289,7 @@ pub struct CaseBranch {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Cast {
     /// True for `TRY_CAST`.
     pub null_on_failure: bool,
@@ -268,6 +299,7 @@ pub struct Cast {
 
 /// The type in a cast, such as `DECIMAL(10, 2)`. Whether it exists is not checked.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct CastTarget {
     pub name: Ident,
     /// Up to two numbers.
@@ -277,6 +309,7 @@ pub struct CastTarget {
 
 /// A number as written.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct NumberText {
     pub text: String,
     pub range: Range<usize>,
@@ -284,6 +317,7 @@ pub struct NumberText {
 
 /// `EXTRACT(field FROM operand)`. Whether the field exists is not checked.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Extract {
     pub field: Ident,
     pub operand: Expr,
@@ -291,6 +325,7 @@ pub struct Extract {
 
 /// `POSITION(needle IN haystack)`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Position {
     pub needle: Expr,
     pub haystack: Expr,
@@ -298,6 +333,7 @@ pub struct Position {
 
 /// A function call. Whether the function exists, and what it takes, is not checked.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Call {
     pub name: Ident,
     pub arguments: Arguments,
@@ -307,6 +343,7 @@ pub struct Call {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Arguments {
     /// `*`, as in `COUNT(*)`, and where it is.
     Star(Range<usize>),
@@ -321,6 +358,7 @@ pub enum Arguments {
 
 /// `FILTER (WHERE predicate)`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Filter {
     pub predicate: Expr,
     pub range: Range<usize>,
@@ -328,6 +366,7 @@ pub struct Filter {
 
 /// `OVER (…)`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Window {
     pub partition_by: Option<PartitionBy>,
     pub order_by: Option<OrderBy>,
@@ -336,6 +375,7 @@ pub struct Window {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PartitionBy {
     pub items: Vec<Expr>,
     pub range: Range<usize>,
@@ -343,18 +383,20 @@ pub struct PartitionBy {
 
 /// `ORDER BY …` in a window, or `WITHIN GROUP (ORDER BY …)`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct OrderBy {
     pub items: Vec<SortItem>,
     pub range: Range<usize>,
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SortItem {
     pub expr: Expr,
     /// `None` if not written.
-    pub direction: Option<Direction>,
-    /// `None` if not written.
-    pub nulls: Option<NullPlacement>,
+    pub direction: Option<Ranged<Direction>>,
+    /// `None` if not written. The range is that of both words.
+    pub nulls: Option<Ranged<NullPlacement>>,
     pub range: Range<usize>,
 }
 
@@ -372,6 +414,7 @@ pub enum NullPlacement {
 
 /// Which rows around the current one a window covers.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Frame {
     pub unit: FrameUnit,
     pub start: FrameBound,
@@ -381,18 +424,21 @@ pub struct Frame {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FrameUnit {
     Rows,
     Range,
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FrameBound {
     pub kind: FrameBoundKind,
     pub range: Range<usize>,
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum FrameBoundKind {
     UnboundedPreceding,
     UnboundedFollowing,

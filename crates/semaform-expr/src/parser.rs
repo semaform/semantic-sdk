@@ -515,6 +515,7 @@ impl Parser<'_> {
                     ExprKind::TypedLiteral(TypedLiteral {
                         literal_type,
                         type_range: self.advance(),
+                        value_range: self.range_at(self.at),
                         value: self.unquoted('\''),
                     })
                 }

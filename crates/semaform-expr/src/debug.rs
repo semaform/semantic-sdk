@@ -208,12 +208,12 @@ fn show_sort<'a>(order: &'a OrderBy, out: &mut Pieces<'a>) {
     for item in &order.items {
         out.text(" (sort");
         out.exprs([&item.expr]);
-        out.text(match item.direction {
+        out.text(match item.direction.as_ref().map(|it| it.value) {
             None => "",
             Some(Direction::Ascending) => " asc",
             Some(Direction::Descending) => " desc",
         });
-        out.text(match item.nulls {
+        out.text(match item.nulls.as_ref().map(|it| it.value) {
             None => ")",
             Some(NullPlacement::First) => " nulls_first)",
             Some(NullPlacement::Last) => " nulls_last)",

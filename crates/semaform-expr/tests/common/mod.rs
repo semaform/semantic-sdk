@@ -31,6 +31,7 @@ pub fn arithmetic(op: ArithmeticOp) -> &'static str {
         ArithmeticOp::Multiply => "*",
         ArithmeticOp::Divide => "/",
         ArithmeticOp::Remainder => "%",
+        other => panic!("no text for {other:?}"),
     }
 }
 
@@ -87,6 +88,7 @@ pub fn children(expr: &Expr) -> Vec<&Expr> {
                 Arguments::Ordinary(items) | Arguments::Distinct { items, .. } => {
                     found.extend(items);
                 }
+                other => panic!("no children for {other:?}"),
             }
             found.extend(
                 it.within_group
@@ -300,6 +302,7 @@ fn sql_expr<'a>(expr: &'a Expr, out: &mut Pieces<'a>) {
                 LiteralType::Time => "TIME",
                 LiteralType::Timestamp => "TIMESTAMP",
                 LiteralType::TimestampNtz => "TIMESTAMP_NTZ",
+                other => panic!("no text for {other:?}"),
             };
             out.text(format!("{name} {}", quote(&it.value, '\'')));
         }
@@ -307,6 +310,7 @@ fn sql_expr<'a>(expr: &'a Expr, out: &mut Pieces<'a>) {
             DatetimeKind::Date => "CURRENT_DATE",
             DatetimeKind::Time => "CURRENT_TIME",
             DatetimeKind::Timestamp => "CURRENT_TIMESTAMP",
+            other => panic!("no text for {other:?}"),
         }),
         ExprKind::Case(it) => {
             out.text("CASE");
@@ -369,6 +373,7 @@ fn sql_call<'a>(call: &'a Call, out: &mut Pieces<'a>) {
             out.text("DISTINCT ");
             out.commas(items, 0);
         }
+        other => panic!("no text for {other:?}"),
     }
     out.text(")");
     if let Some(order) = &call.within_group {
@@ -395,6 +400,7 @@ fn sql_call<'a>(call: &'a Call, out: &mut Pieces<'a>) {
             out.text(match frame.unit {
                 FrameUnit::Rows => " ROWS ",
                 FrameUnit::Range => " RANGE ",
+                other => panic!("no text for {other:?}"),
             });
             if let Some(end) = &frame.end {
                 out.text("BETWEEN ");
@@ -413,12 +419,12 @@ fn sql_order<'a>(order: &'a OrderBy, out: &mut Pieces<'a>) {
     for (at, item) in order.items.iter().enumerate() {
         out.text(if at == 0 { "ORDER BY " } else { ", " });
         out.expr(&item.expr, 0);
-        out.text(match item.direction {
+        out.text(match item.direction.as_ref().map(|it| it.value) {
             None => "",
             Some(Direction::Ascending) => " ASC",
             Some(Direction::Descending) => " DESC",
         });
-        out.text(match item.nulls {
+        out.text(match item.nulls.as_ref().map(|it| it.value) {
             None => "",
             Some(NullPlacement::First) => " NULLS FIRST",
             Some(NullPlacement::Last) => " NULLS LAST",
@@ -433,6 +439,7 @@ fn sql_bound<'a>(bound: &'a FrameBound, out: &mut Pieces<'a>) {
         FrameBoundKind::CurrentRow => return out.text("CURRENT ROW"),
         FrameBoundKind::Preceding(offset) => (offset, " PRECEDING"),
         FrameBoundKind::Following(offset) => (offset, " FOLLOWING"),
+        other => panic!("no text for {other:?}"),
     };
     // A column called `unbounded` is only one in parentheses.
     let is_name = matches!(offset.kind(), ExprKind::Name(_));

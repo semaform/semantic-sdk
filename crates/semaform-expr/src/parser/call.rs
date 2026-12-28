@@ -5,7 +5,7 @@ use crate::token::{Keyword, Symbol, TokenKind};
 use crate::tree::{
     Arguments, Call, Case, CaseBranch, Cast, CastTarget, Direction, Expr, ExprKind, Extract,
     Filter, Frame, FrameBound, FrameBoundKind, FrameUnit, NullPlacement, NumberText, OrderBy,
-    PartitionBy, Position, SortItem, Window,
+    PartitionBy, Position, Ranged, SortItem, Window,
 };
 
 /// An `IN` that may be the one of `POSITION(needle IN haystack)`.
@@ -162,6 +162,13 @@ impl Parser<'_> {
     fn sort_item(&mut self) -> Parsed<SortItem> {
         let start = self.at;
         let expr = self.expression()?;
+        self.sort_suffix(start, expr)
+    }
+
+    /// Apart from `sort_item`, so that it takes no stack while the expression is read.
+    #[inline(never)]
+    fn sort_suffix(&mut self, start: usize, expr: Expr) -> Parsed<SortItem> {
+        let first = self.at;
         let direction = if self.eat_word(Keyword::Asc) {
             Some(Direction::Ascending)
         } else if self.eat_word(Keyword::Desc) {
@@ -169,6 +176,8 @@ impl Parser<'_> {
         } else {
             None
         };
+        let direction = direction.map(|value| self.ranged(value, first));
+        let first = self.at;
         let nulls = if !self.eat_word(Keyword::Nulls) {
             None
         } else if self.eat_word(Keyword::First) {
@@ -177,12 +186,21 @@ impl Parser<'_> {
             self.expect_word(Keyword::Last)?;
             Some(NullPlacement::Last)
         };
+        let nulls = nulls.map(|value| self.ranged(value, first));
         Ok(SortItem {
             expr,
             direction,
             nulls,
             range: self.range_from(start),
         })
+    }
+
+    /// `value`, written from token `first` to the last token passed.
+    fn ranged<T>(&self, value: T, first: usize) -> Ranged<T> {
+        Ranged {
+            value,
+            range: self.range_from(first),
+        }
     }
 
     fn frame(&mut self, window: &mut Window) -> Parsed<()> {
