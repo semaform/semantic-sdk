@@ -1,6 +1,6 @@
 [package]
 name = "semaform-expr"
-description = "Parses portable Apache Ossie expressions and finds what their names refer to"
+description = "Parses portable Apache Ossie expressions and checks their names, types and aggregates"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,9 +1,11 @@
-//! Parses portable [Apache Ossie](https://github.com/apache/ossie) expressions.
+//! Parses and checks portable [Apache Ossie](https://github.com/apache/ossie) expressions.
 //!
 //! An Ossie field or metric is defined by an expression in a small SQL language that is
 //! the same for every warehouse. [`parse`] turns the expression of a loaded model into a
 //! tree, and [`parse_text`] does it for any text. An error says where it is. [`resolve`]
-//! parses all expressions of a model and finds what their names refer to.
+//! parses all expressions of a model and finds what their names refer to. [`check`] then
+//! finds their types, what a query needs to compute each metric, and what only the
+//! warehouse can confirm.
 //!
 //! ```
 //! use semaform_expr::{Code, ExprKind, parse_text};
@@ -74,8 +76,7 @@
 //! ```
 //!
 //! Resolving does not check that source columns and measures exist, because the document
-//! does not list them. It does not check functions, types, or whether an aggregate makes
-//! sense where it is. It also accepts a `FILTER` on another dataset than its aggregate.
+//! does not list them. Functions, types and the places of aggregates are for [`check`].
 //!
 //! # Joins
 //!
@@ -143,10 +144,87 @@
 //! The columns of keys and relationships are compared with field names as in SQL. That is
 //! stricter than loading the model: `"ID"` does not stand for a field declared as `"id"`.
 //!
+//! # Checking
+//!
+//! [`check`] refuses what cannot be right, such as `SUM(SUM(x))` or `amount + 'a'`. For
+//! everything else it says what is known, and how.
+//!
+//! ```
+//! use std::sync::Arc;
+//!
+//! use semaform_expr::{
+//!     BlockerKind, EmptyInput, Family, Queryable, RequirementKind, check, resolve,
+//! };
+//! use semaform_model::{Format, load_str};
+//!
+//! let text = r#"
+//! version: "0.3.0.dev0"
+//! name: shop
+//! datasets:
+//!   - name: orders
+//!     source: sales.public.orders
+//!     fields:
+//!       - {name: amount, expression: {sql: o_amount}}
+//! metrics:
+//!   - {name: revenue, expression: {sql: SUM(orders.amount)}}
+//!   - {name: row_count, expression: {sql: COUNT(*)}}
+//! "#;
+//! let model = load_str("shop.yaml", text, Format::Yaml)?.model;
+//! let shop = check(resolve(Arc::new(model))?.model)?.model;
+//! let metrics: Vec<_> = shop.resolved().metrics().collect();
+//!
+//! // `revenue` is computed over `orders`, before anything is joined.
+//! let revenue = shop.metric(metrics[0]).expect("the metric");
+//! let Queryable::Yes([component]) = revenue.queryable() else {
+//!     panic!("it has one component");
+//! };
+//! assert_eq!(Some(component.home), shop.resolved().datasets().next());
+//! assert_eq!(component.empty_input, EmptyInput::Null);
+//!
+//! // Nothing says whose rows `row_count` counts.
+//! let row_count = shop.metric(metrics[1]).expect("the metric");
+//! let blocker = row_count.primary_blocker().expect("a reason");
+//! assert_eq!(blocker.kind, BlockerKind::NoHomeDataset);
+//!
+//! // The document does not say that `o_amount` exists, or that it is a number.
+//! let kinds: Vec<_> = shop.requirements().iter().map(|it| &it.kind).collect();
+//! assert_eq!(
+//!     kinds,
+//!     [
+//!         &RequirementKind::SourceColumn,
+//!         &RequirementKind::Family(Family::Number),
+//!     ]
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! **What is never confirmed.** Nothing here has seen the warehouse.
+//! [`CheckedModel::requirements`] lists what it must confirm: columns, declared types, keys,
+//! and joins. Never show these as passed. A type with the basis [`Basis::Claimed`] rests on a
+//! `datatype` in the document, which can be wrong. Text for single dialects is not read at
+//! all, and a metric that needs it is [`Queryable::Unknown`].
+//!
+//! **Blocked metrics are not errors.** A model may declare a metric that no query can use.
+//! [`CheckedMetric::queryable`] says so, and [`Blocker::diagnostic`] gives the error for a
+//! query that needs it.
+//!
+//! **Division.** Warehouses differ on dividing two integers, so the type of `/` is
+//! [`ValueType::Numeric`] unless both sides are `Float`. Before writing a division for a
+//! warehouse, look at the types of its operands. For the second division of `a / b / c`,
+//! [`CheckedModel::chain_step`] has the first.
+//!
+//! **Telling rows apart.** [`CheckedModel::row_identity`] gives only a primary key. A unique
+//! key allows several rows with nulls, and removing repeated rows by it would lose them.
+//!
+//! **Groups without rows.** [`Component::empty_input`] is what a component gives if another
+//! one has rows for a group and it has none. `Null` and `Zero` are certain. For the others, ask the
+//! warehouse or refuse, but do not guess.
+//!
 //! # What a tree does not promise
 //!
 //! Parsing checks only the syntax. A tree can name fields, functions and types that do not
-//! exist, give a function the wrong arguments, or compare a date with a number.
+//! exist, give a function the wrong arguments, or compare a date with a number. [`resolve`]
+//! and [`check`] find these.
 //!
 //! The tree keeps the order of evaluation that the author wrote: `a + (b + c)` and
 //! `a + b + c` differ. Nothing is reordered or simplified.
@@ -169,6 +247,7 @@
 //! in one of them is an error even if another would fit.
 //!
 //! [`resolve`] also limits the expressions of a model together. See [`ResolveLimits`].
+//! [`check`] adds no limit but on how much it reports. See [`CheckLimits`].
 //!
 //! # Error codes
 //!
