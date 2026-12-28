@@ -10,15 +10,16 @@ use std::time::{Duration, Instant};
 
 use common::{lines, open};
 
-use crate::{Cancel, Code, Connection, Control, Error};
+use crate::{Cancel, Code, Connection, Control, Error, ObjectFilter};
 
 /// Makes a call with a limit of 100 ms, and gives its error and the first words of the log.
 fn too_late<T>(
+    options: &str,
     call: impl FnOnce(&mut Connection, &Control) -> Result<T, Error>,
 ) -> (Error, Vec<String>) {
     let folder = tempfile::tempdir().unwrap();
     let log = folder.path().join("log");
-    let mut connection = open(&log, "");
+    let mut connection = open(&log, options);
     let cancel = Cancel::new();
     let control = Control {
         timeout: Some(Duration::from_millis(100)),
@@ -47,7 +48,7 @@ fn too_late<T>(
 }
 
 fn execute(sql: &str) -> (Code, bool, Vec<String>) {
-    let (error, lines) = too_late(|connection, control| connection.execute(sql, control));
+    let (error, lines) = too_late("", |connection, control| connection.execute(sql, control));
     (error.code(), error.may_have_run(), lines)
 }
 
@@ -68,7 +69,7 @@ fn running_took_too_long() {
 #[test]
 fn a_batch_took_too_long() {
     let sql = "result batches;wait batch 0 300;late";
-    let (error, lines) = too_late(|connection, control| {
+    let (error, lines) = too_late("", |connection, control| {
         let mut rows = connection.query(sql, control)?;
         rows.next().unwrap()
     });
@@ -77,4 +78,16 @@ fn a_batch_took_too_long() {
         (Code::TimeLimit, true)
     );
     assert_eq!(lines[..4], ["new", "sql", "run", "batch"]);
+}
+
+#[test]
+fn looking_took_too_long() {
+    let (error, lines) = too_late("'test.catalog' = 'late'", |connection, control| {
+        connection.objects(&ObjectFilter::default(), control)
+    });
+    assert_eq!(
+        (error.code(), error.may_have_run()),
+        (Code::TimeLimit, false)
+    );
+    assert_eq!(lines, ["objects"]);
 }

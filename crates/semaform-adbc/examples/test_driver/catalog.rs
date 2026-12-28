@@ -1,0 +1,200 @@
+//! Lookups. The option `test.catalog` says how they answer:
+//!
+//! | Value | Meaning |
+//! |---|---|
+//! | `tree` | With what is in `tree`, whatever was asked for. This is the default |
+//! | `fail` | With an error |
+//! | `wait` | Not before it is cancelled, and then with an error |
+//! | `late` | After 300 ms, cancelled or not |
+//! | `untyped`, `unnamed`, `short` | With a name that is a number, no name, or no list of schemas |
+
+use std::ffi::{CStr, c_char, c_int};
+use std::sync::Arc;
+use std::time::Duration;
+
+use adbc_core::constants::{
+    ADBC_STATUS_CANCELLED, ADBC_STATUS_INTERNAL, ADBC_STATUS_NOT_FOUND, ADBC_STATUS_OK,
+};
+use adbc_core::error::AdbcStatusCode;
+use adbc_ffi::{FFI_AdbcConnection, FFI_AdbcError};
+use arrow_array::ffi_stream::FFI_ArrowArrayStream;
+use arrow_array::{
+    Array, ArrayRef, Int64Array, ListArray, RecordBatch, RecordBatchIterator, StringArray,
+    StructArray,
+};
+use arrow_buffer::{NullBuffer, OffsetBuffer};
+use arrow_schema::ffi::FFI_ArrowSchema;
+use arrow_schema::{DataType, Field, Fields, Schema, UnionFields, UnionMode};
+
+use crate::statement::{Failure, answer};
+use crate::{Connected, connected, message, note, option};
+
+impl Connected {
+    fn note(&self, what: &str) {
+        note(option(&self.options, "test.log"), what);
+    }
+
+    fn catalog(&self) -> &str {
+        option(&self.options, "test.catalog").unwrap_or("tree")
+    }
+
+    fn look_up(&self) -> Result<(), Failure> {
+        match self.catalog() {
+            "fail" => Err((ADBC_STATUS_INTERNAL, message(&self.options))),
+            "wait" => match self.cancels.wait(0, Duration::from_secs(10)) {
+                true => Err((ADBC_STATUS_CANCELLED, "cancelled".to_owned())),
+                false => Ok(()),
+            },
+            "late" => {
+                std::thread::sleep(Duration::from_millis(300));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A name as it was given, for the log.
+unsafe fn given(name: *const c_char) -> String {
+    if name.is_null() {
+        return "-".to_owned();
+    }
+    format!("{:?}", unsafe { CStr::from_ptr(name) }.to_str().unwrap())
+}
+
+fn records(columns: Vec<(&str, ArrayRef)>) -> StructArray {
+    let field =
+        |(name, column): &(&str, ArrayRef)| Field::new(*name, column.data_type().clone(), true);
+    let fields: Fields = columns.iter().map(field).collect();
+    let columns = columns.into_iter().map(|(_, column)| column).collect();
+    StructArray::new(fields, columns, None)
+}
+
+/// Lists with these lengths, of which `None` is null.
+fn lists<const N: usize>(items: StructArray, lengths: [Option<usize>; N]) -> ArrayRef {
+    let field = Arc::new(Field::new("item", items.data_type().clone(), true));
+    let offsets = OffsetBuffer::from_lengths(lengths.map(Option::unwrap_or_default));
+    let nulls = NullBuffer::from_iter(lengths.map(|length| length.is_some()));
+    Arc::new(ListArray::new(field, offsets, Arc::new(items), Some(nulls)))
+}
+
+fn tree(form: &str) -> RecordBatch {
+    let names =
+        |names: &[Option<&str>]| -> ArrayRef { Arc::new(StringArray::from(names.to_vec())) };
+    let first = if form == "unnamed" { None } else { Some("a_b") };
+    let (table, view) = (Some("TABLE"), Some("VIEW"));
+    let objects = records(vec![
+        (
+            "table_name",
+            names(&[
+                first,
+                Some("a1b"),
+                Some("A_B"),
+                Some("a\\b"),
+                Some("x%"),
+                Some("loose"),
+                Some("bare"),
+                Some("free"),
+            ]),
+        ),
+        (
+            "table_type",
+            names(&[table, view, table, table, None, table, table, view]),
+        ),
+    ]);
+    let schemas = records(vec![
+        (
+            "db_schema_name",
+            names(&[Some("main"), None, Some(""), Some("main")]),
+        ),
+        (
+            "db_schema_tables",
+            lists(objects, [Some(5), Some(1), Some(1), Some(1)]),
+        ),
+    ]);
+    let catalogs = names(&[Some("db"), Some(""), None, Some("hollow")]);
+    let numbers = Arc::new(Int64Array::from(vec![1, 2, 3, 4]));
+    let mut columns = vec![
+        (
+            "catalog_name",
+            if form == "untyped" { numbers } else { catalogs },
+        ),
+        (
+            "catalog_db_schemas",
+            lists(schemas, [Some(2), Some(1), Some(1), None]),
+        ),
+    ];
+    if form == "short" {
+        columns.pop();
+    }
+    records(columns).into()
+}
+
+pub unsafe extern "C" fn get_objects(
+    connection: *mut FFI_AdbcConnection,
+    _depth: c_int,
+    catalog: *const c_char,
+    schema: *const c_char,
+    name: *const c_char,
+    _types: *const *const c_char,
+    _column: *const c_char,
+    result: *mut FFI_ArrowArrayStream,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    unsafe {
+        let connected = connected(connection);
+        let names = [catalog, schema, name].map(|name| given(name));
+        connected.note(&format!("objects {}", names.join(" ")));
+        if let Err(failure) = connected.look_up() {
+            return answer(Err(failure), error, &connected.options);
+        }
+        let batch = tree(connected.catalog());
+        let schema = batch.schema();
+        // In two parts, because a driver may do that.
+        let batches = [batch.slice(0, 1), batch.slice(1, 3)].map(Ok);
+        let batches = RecordBatchIterator::new(batches, schema);
+        result.write_unaligned(FFI_ArrowArrayStream::new(Box::new(batches)));
+    }
+    ADBC_STATUS_OK
+}
+
+pub unsafe extern "C" fn get_table_schema(
+    connection: *mut FFI_AdbcConnection,
+    catalog: *const c_char,
+    schema: *const c_char,
+    name: *const c_char,
+    result: *mut FFI_ArrowSchema,
+    error: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    unsafe {
+        let connected = connected(connection);
+        let names = [catalog, schema, name].map(|name| given(name));
+        connected.note(&format!("table {}", names.join(" ")));
+        let known = match connected.look_up() {
+            Ok(()) if names[2] == "\"t\"" => Ok(()),
+            Ok(()) => Err((ADBC_STATUS_NOT_FOUND, format!("no table {}", names[2]))),
+            failure => failure,
+        };
+        if known.is_err() {
+            return answer(known, error, &connected.options);
+        }
+        let part = Arc::new(Field::new("a", DataType::Int64, true));
+        let union = DataType::Union(UnionFields::from_iter([(0, part)]), UnionMode::Sparse);
+        let schema = Schema::new(vec![
+            Field::new("n", DataType::Int64, false),
+            Field::new("u", union, true),
+        ]);
+        result.write_unaligned(FFI_ArrowSchema::try_from(&schema).unwrap());
+    }
+    ADBC_STATUS_OK
+}
+
+pub unsafe extern "C" fn cancel(
+    connection: *mut FFI_AdbcConnection,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    let connected = unsafe { connected(connection) };
+    connected.note("cancel connection");
+    connected.cancels.add();
+    ADBC_STATUS_OK
+}

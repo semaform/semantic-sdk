@@ -87,11 +87,13 @@
 //! | ADB032 | The time limit was reached |
 //! | ADB033 | The call was cancelled |
 //! | ADB034 | A column has a type that is not supported |
+//! | ADB035 | A lookup in the catalog failed |
 
 // The tests in `held_back` use the helpers of the tests outside the crate.
 #[cfg(test)]
 extern crate self as semaform_adbc;
 
+mod catalog;
 mod connection;
 mod connections;
 mod control;
@@ -110,6 +112,7 @@ mod types;
 
 pub use {arrow_array, arrow_schema};
 
+pub use catalog::{CatalogObject, ObjectFilter, TableName};
 pub use connection::Connection;
 pub use connections::{ConnectionProfile, Connections};
 pub use control::{Cancel, Control};

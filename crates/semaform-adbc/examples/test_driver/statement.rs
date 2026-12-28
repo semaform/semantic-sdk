@@ -21,7 +21,7 @@ use adbc_core::error::AdbcStatusCode;
 use adbc_ffi::{FFI_AdbcConnection, FFI_AdbcError, FFI_AdbcStatement};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 
-use crate::{Options, connection_options, fail, filled, message, note, option};
+use crate::{Options, connected, fail, filled, message, note, option};
 
 /// What a statement shares with those that cancel it.
 #[derive(Default)]
@@ -91,7 +91,7 @@ impl Statement {
     }
 }
 
-unsafe fn answer(
+pub unsafe fn answer(
     result: Result<(), Failure>,
     error: *mut FFI_AdbcError,
     options: &Options,
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn new(
     error: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
     let made = Statement {
-        options: unsafe { connection_options(connection) }.clone(),
+        options: unsafe { connected(connection) }.options.clone(),
         ..Statement::default()
     };
     made.note("new");

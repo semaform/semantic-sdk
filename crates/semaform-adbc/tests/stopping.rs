@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use common::{lines, open, open_with};
 use semaform_adbc::arrow_array::RecordBatch;
-use semaform_adbc::{Cancel, Code, Connection, Control, Error};
+use semaform_adbc::{Cancel, Code, Connection, Control, Error, ObjectFilter, TableName};
 use tempfile::TempDir;
 
 const SOON: Duration = Duration::from_secs(5);
@@ -318,6 +318,86 @@ fn without_threads(test: &str) -> bool {
     assert!(output.status.success(), "{text}{errors}");
     assert!(text.contains("1 passed"), "{text}{errors}");
     false
+}
+
+type Lookup = fn(&mut Connection, &Control) -> Result<(), Error>;
+
+/// Both lookups, without what they find.
+const LOOKUPS: [Lookup; 2] = [
+    |connection, control| {
+        let objects = connection.objects(&ObjectFilter::default(), control);
+        objects.map(drop)
+    },
+    |connection, control| {
+        let table = TableName {
+            name: "t".to_owned(),
+            ..TableName::default()
+        };
+        connection.table_schema(&table, control).map(drop)
+    },
+];
+
+#[test]
+fn lookups_stop_too() {
+    for (lookup, line) in LOOKUPS
+        .into_iter()
+        .zip(["objects - - -", "table - - \"t\""])
+    {
+        for code in [Code::TimeLimit, Code::Cancelled] {
+            let (_folder, log) = log();
+            let mut connection = open(&log, "'test.catalog' = 'wait'");
+            let control = control(code, line, &log);
+            let error = soon(|| lookup(&mut connection, &control));
+            check(&error, code, false);
+            let start = "The lookup on connection `c` ";
+            assert!(error.message().starts_with(start), "{error}");
+            assert_eq!(lines(&log), [line, "cancel connection"]);
+            let rest = query(&mut connection, "result batches", &limit(10_000));
+            assert_eq!(rest.unwrap().len(), 3);
+        }
+    }
+}
+
+#[test]
+fn a_driver_that_cannot_cancel_a_lookup() {
+    for lookup in LOOKUPS {
+        for (timeout, called) in [(0, 0), (100, 1)] {
+            let (_folder, log) = log();
+            let options = "'test.catalog' = 'late'";
+            let mut connection = open_with(WITHOUT_CANCEL, &log, options);
+            let error = soon(|| lookup(&mut connection, &limit(timeout)));
+            check(&error, Code::TimeLimit, false);
+            assert_eq!(lines(&log).len(), called);
+        }
+    }
+}
+
+#[test]
+fn a_lookup_ends_a_forgotten_result() {
+    for lookup in LOOKUPS {
+        let (_folder, log) = log();
+        let mut connection = open(&log, "");
+        std::mem::forget(connection.query("result batches", &limit(10_000)).unwrap());
+        lookup(&mut connection, &Control::default()).unwrap();
+        let lines = lines(&log);
+        let released = lines.iter().position(|line| line == "statement released");
+        assert_eq!(released, Some(lines.len() - 2));
+    }
+}
+
+#[test]
+fn no_helper_no_lookup() {
+    if without_threads("no_helper_no_lookup") {
+        for lookup in LOOKUPS {
+            let (_folder, log) = log();
+            let mut connection = open(&log, "");
+            let error = lookup(&mut connection, &limit(10_000)).unwrap_err();
+            assert_eq!(error.code(), Code::LookupFailed);
+            assert!(!error.may_have_run());
+            assert!(lines(&log).is_empty());
+            lookup(&mut connection, &Control::default()).unwrap();
+        }
+    }
 }
 
 #[test]

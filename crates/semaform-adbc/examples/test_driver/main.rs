@@ -12,10 +12,12 @@
 //! | `test.seen` | A file that gets one line for each option |
 //! | `test.closed` | A file that gets a line when the connection is released, and the database |
 //! | `test.log` | A file that gets a line for each call for a statement or a lookup |
+//! | `test.catalog` | How lookups answer, see `catalog.rs` |
 //! | `test.statement` | Making a statement takes this many milliseconds, and then fails with `N fail` |
 //!
 //! The SQL of a statement says what it does, see `statement.rs`. The initializer
-//! `TestDriverWithoutCancel` makes a driver that has no functions for cancelling.
+//! `TestDriverWithoutCancel` makes a driver that has no functions for cancelling, and
+//! `TestDriverWithoutCatalog` one that has none for lookups.
 //!
 //! With the environment variable `TEST_DRIVER_FAIL_NEW` it fails before any option is set.
 //!
@@ -28,6 +30,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
+mod catalog;
 mod result;
 mod statement;
 
@@ -38,6 +41,8 @@ use adbc_core::error::AdbcStatusCode;
 use adbc_ffi::{
     FFI_AdbcConnection, FFI_AdbcDatabase, FFI_AdbcDriver, FFI_AdbcError, FFI_AdbcErrorDetail,
 };
+
+use statement::Cancels;
 
 type Options = Vec<(String, String)>;
 
@@ -212,8 +217,14 @@ unsafe extern "C" fn database_release(
     ADBC_STATUS_OK
 }
 
-unsafe fn connection_options<'a>(connection: *mut FFI_AdbcConnection) -> &'a Options {
-    unsafe { &*(*connection).private_data.cast::<Options>() }
+/// What an open connection has.
+struct Connected {
+    options: Options,
+    cancels: Cancels,
+}
+
+unsafe fn connected<'a>(connection: *mut FFI_AdbcConnection) -> &'a Connected {
+    unsafe { &*(*connection).private_data.cast::<Connected>() }
 }
 
 unsafe extern "C" fn connection_release(
@@ -221,10 +232,10 @@ unsafe extern "C" fn connection_release(
     _: *mut FFI_AdbcError,
 ) -> AdbcStatusCode {
     unsafe {
-        let options = (*connection).private_data.cast::<Options>();
-        if !options.is_null() {
-            let options = Box::from_raw(options);
-            note(option(&options, "test.closed"), "connection");
+        let connected = (*connection).private_data.cast::<Connected>();
+        if !connected.is_null() {
+            let connected = Box::from_raw(connected);
+            note(option(&connected.options, "test.closed"), "connection");
             (*connection).private_data = std::ptr::null_mut();
         }
     }
@@ -247,8 +258,11 @@ unsafe extern "C" fn connection_init(
     match option(options, "test.fail") {
         Some("open") => unsafe { refuse(error, options) },
         _ => {
-            let options = Box::new(options.clone());
-            unsafe { (*connection).private_data = Box::into_raw(options).cast() };
+            let connected = Box::new(Connected {
+                options: options.clone(),
+                cancels: Cancels::default(),
+            });
+            unsafe { (*connection).private_data = Box::into_raw(connected).cast() };
             ADBC_STATUS_OK
         }
     }
@@ -280,6 +294,24 @@ pub unsafe extern "C" fn TestDriverWithoutCancel(
 ) -> AdbcStatusCode {
     let functions = FFI_AdbcDriver {
         StatementCancel: None,
+        ConnectionCancel: None,
+        ..functions()
+    };
+    unsafe { driver.cast::<FFI_AdbcDriver>().write_unaligned(functions) };
+    ADBC_STATUS_OK
+}
+
+/// Starts a driver without the functions for lookups.
+#[unsafe(no_mangle)]
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn TestDriverWithoutCatalog(
+    _: c_int,
+    driver: *mut c_void,
+    _: *mut FFI_AdbcError,
+) -> AdbcStatusCode {
+    let functions = FFI_AdbcDriver {
+        ConnectionGetObjects: None,
+        ConnectionGetTableSchema: None,
         ..functions()
     };
     unsafe { driver.cast::<FFI_AdbcDriver>().write_unaligned(functions) };
@@ -298,6 +330,9 @@ fn functions() -> FFI_AdbcDriver {
         ConnectionRelease: Some(connection_release),
         ErrorGetDetailCount: Some(detail_count),
         ErrorGetDetail: Some(detail),
+        ConnectionCancel: Some(catalog::cancel),
+        ConnectionGetObjects: Some(catalog::get_objects),
+        ConnectionGetTableSchema: Some(catalog::get_table_schema),
         StatementNew: Some(statement::new),
         StatementSetSqlQuery: Some(statement::set_sql_query),
         StatementExecuteQuery: Some(statement::execute_query),

@@ -80,6 +80,8 @@ codes! {
     Cancelled = "ADB033",
     /// A column has a type that is not supported.
     UnsupportedType = "ADB034",
+    /// A lookup in the catalog failed.
+    LookupFailed = "ADB035",
 }
 
 impl fmt::Display for Code {

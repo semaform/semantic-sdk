@@ -55,14 +55,17 @@ impl Connection {
     pub fn query(&mut self, sql: &str, control: &Control) -> Result<Rows<'_>, Error> {
         let stop = control.start();
         let mut running = self.give(sql, &stop)?;
-        let result = running.statement.execute();
+        // `running` has the result at once, so that it is released after the helper has ended.
+        let schema = running.statement.execute().map(|result| {
+            let schema = result.schema();
+            running.result = Some(result);
+            schema
+        });
         self.go_on(&stop, true)?;
-        let result = result.map_err(|error| self.failed("run the statement", &error, true))?;
-        let schema = result.schema();
+        let schema = schema.map_err(|error| self.failed("run the statement", &error, true))?;
         if let Some(refused) = refused(&schema) {
             return Err(self.unsupported(&refused));
         }
-        running.result = Some(result);
         self.running = Some(running);
         Ok(Rows {
             connection: self,
