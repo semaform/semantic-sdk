@@ -87,8 +87,14 @@ uri = "databricks://token:${DATABRICKS_TOKEN}@example.cloud.databricks.com:443/s
 [connections.other]
 driver = "snowflake"
 path = "/opt/adbc/libadbc_driver_snowflake.so"
+plain = [
+    "adbc.snowflake.sql.schema",
+    "adbc.snowflake.sql.client_option.max_timestamp_precision",
+]
 
 [connections.other.options]
+"adbc.snowflake.sql.schema" = "ANALYTICS"
+"adbc.snowflake.sql.client_option.max_timestamp_precision" = "nanoseconds_error_on_overflow"
 username = "${SNOWFLAKE_USER}"
 password = "${SNOWFLAKE_PASSWORD}"
 ```
@@ -114,12 +120,45 @@ this example the driver says `invalid password: abc`:
 In the first row nothing says that `abc` is a password, and it is too short to be recognized as a
 part of the option. A variable with the whole URI in it has the same problem.
 
+**List names of schemas, databases and the like under `plain`,** as in the second connection.
+Otherwise they are `***` in messages about your tables, and one of up to 3 characters, such as
+`DEV`, withholds the whole message. Write such a name into the file. If it comes from a `${NAME}`,
+it is a secret even under `plain`.
+
 There are limits: 1 MiB for a file, 256 KiB for an option with its values filled in, and 1 MiB
 for all options of a connection together.
 
+## Get exact values from Snowflake
+
+Results are given as the driver gives them. If the driver changes a value before that, nobody can
+see it. Two [options of the Snowflake driver](https://docs.adbc-drivers.org/drivers/snowflake/)
+matter for this:
+
+| Option | What to do |
+|---|---|
+| `adbc.snowflake.sql.client_option.max_timestamp_precision` | Set it to `nanoseconds_error_on_overflow` as above. By default, timestamps before 1677 or after 2262 can become wrong ones without an error, if they have more than 6 digits after the second. With `microseconds` they are cut to 6 digits |
+| `adbc.snowflake.sql.client_option.use_high_precision` | Leave it out, or set it to `true`. With `false`, decimals become floating-point numbers |
+
+## Time limits and failures
+
+A statement has no time limit unless the program sets one. When it is reached, the driver is asked
+to cancel. A driver that ignores this makes the call last longer.
+
+**A statement that failed can still be running in the database,** also after a time limit or a
+lost connection. Snowflake, for example, runs it to its end by default when the client is gone
+([`ABORT_DETACHED_QUERY`](https://docs.snowflake.com/en/sql-reference/parameters#abort-detached-query)).
+So before you repeat a change that failed:
+
+1. Make sure that the statement has ended, for example in the database's list of queries.
+2. Only then look at what it has changed.
+3. Decide whether to repeat it.
+
+A look before the end proves nothing.
+
 ## What is kept out of messages
 
-Drivers repeat what they were given, also passwords. So a driver's message is searched before
+Drivers repeat what they were given, also passwords and the SQL. So do not write credentials into
+SQL: only those of the connection are known and can be searched for. So a driver's message is searched before
 anyone sees it. Secrets are all values that were looked up, and all options that are not `plain`.
 Wherever a message has 4 or more characters in a row in common with a secret, `***` is shown
 instead. Upper and lower case of the letters A to Z do not matter. Secrets are also found if the message
@@ -131,6 +170,8 @@ status.
 
 If too much is replaced, list the options that are no secrets under `plain`. References in them
 are secrets nevertheless.
+
+What a database returns, such as rows and names of tables, is not searched.
 
 **What can remain:**
 
@@ -156,3 +197,4 @@ them. These need more than a corrected file:
 | ADB013, ADB014 | Install the pinned driver. Change the pin only if the new one is wanted, and find out why the file is another if nobody updated it |
 | ADB015 | Check that the pin names a driver, and whether it needs an `entrypoint` |
 | ADB017 | Restart the program. The driver's file was replaced, or something else in the program has loaded it |
+| ADB031 to ADB034 | The statement may have run. Before you repeat a change, see [Time limits and failures](#time-limits-and-failures) |

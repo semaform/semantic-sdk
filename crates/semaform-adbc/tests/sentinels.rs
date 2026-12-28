@@ -8,7 +8,10 @@ use std::fs;
 
 use common::{compile, load, profile, test_driver};
 use proptest::prelude::*;
-use semaform_adbc::{Code, Connections, DriverPins, Error, SearchPaths};
+use semaform_adbc::{
+    Cancel, Code, Connection, Connections, Control, DriverPins, Error, ObjectFilter, SearchPaths,
+    TableName,
+};
 
 // None of our own texts has four of `Q`, `X` and `Z` in a row.
 const WRITTEN: &str = "QXZQQXXZ";
@@ -167,6 +170,74 @@ fn every_failure() {
         Code::OtherDriver,
         &secrets,
     );
+}
+
+/// A connection to the test driver with these options and the two secrets.
+fn connect(control: &str) -> Connection {
+    let profile = profile("d", Some(&test_driver()), &options(control));
+    let lookup = |_: &str| Ok::<_, ()>(Some(LOOKED_UP.to_owned()));
+    let resolved = profile.resolve(lookup).unwrap();
+    load(&profile).unwrap().open(&resolved).unwrap()
+}
+
+#[test]
+fn every_failure_of_a_statement_or_a_lookup() {
+    const SAYS: &str = "a {password} b {uri} c {uri|percent} d {uri|quoted}";
+    let secrets = [WRITTEN, LOOKED_UP];
+    let check = |error: Error, code| {
+        check_error(&error, code, &secrets);
+        assert!(error.message().contains("***"), "{error}");
+    };
+    let control = Control::default();
+    let error = connect("'test.statement' = '0 fail'").execute("x", &control);
+    check(error.unwrap_err(), Code::StatementFailed);
+
+    let mut connection = connect("");
+    for step in ["accept", "run"] {
+        let sql = format!("fail {step} {SAYS}");
+        let error = connection.execute(&sql, &control).unwrap_err();
+        check(error, Code::StatementFailed);
+        let error = connection.query(&sql, &control).err().unwrap();
+        check(error, Code::StatementFailed);
+    }
+    let sql = format!("result batches;fail batch 1 {SAYS}");
+    let rows = connection.query(&sql, &control).unwrap();
+    let error = rows.collect::<Result<Vec<_>, _>>().unwrap_err();
+    check(error, Code::StatementFailed);
+    let sql = format!("result named {SAYS}");
+    let error = connection.query(&sql, &control).err().unwrap();
+    check(error, Code::UnsupportedType);
+
+    let table = TableName {
+        name: "t".to_owned(),
+        ..TableName::default()
+    };
+    for (form, describes) in [("fail", true), ("partial", false)] {
+        let mut connection = connect(&format!("'test.catalog' = '{form}'"));
+        let error = connection.objects(&ObjectFilter::default(), &control);
+        check(error.unwrap_err(), Code::LookupFailed);
+        if describes {
+            let error = connection.table_schema(&table, &control).unwrap_err();
+            check(error, Code::LookupFailed);
+        }
+    }
+}
+
+#[test]
+fn debug_of_a_result() {
+    let secrets = [WRITTEN, LOOKED_UP];
+    let control = Control {
+        cancel: Some(Cancel::new()),
+        ..Control::default()
+    };
+    let mut connection = connect("");
+    let sql = "result plain {password} {uri}";
+    let rows = connection.query(sql, &control).unwrap();
+    assert!(rows.schema().field(0).name().contains(WRITTEN));
+    check(&rows, &secrets);
+    drop(rows);
+    check(&connection, &secrets);
+    check(&control, &secrets);
 }
 
 #[test]

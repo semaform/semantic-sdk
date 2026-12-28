@@ -7,7 +7,7 @@
 //! ```no_run
 //! use std::path::Path;
 //!
-//! use semaform_adbc::{Connections, DriverPins, Error, SearchPaths, environment};
+//! use semaform_adbc::{Connections, Control, DriverPins, Error, SearchPaths, environment};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let pins = DriverPins::load(Path::new("dbc.lock"))?;
@@ -21,7 +21,16 @@
 //! // write to the driver folders, users are told not to update drivers meanwhile, and nothing
 //! // else in this program loads any.
 //! let driver = unsafe { driver.load() }?;
-//! let connection = driver.open(&profile.resolve(environment)?)?;
+//! let mut connection = driver.open(&profile.resolve(environment)?)?;
+//!
+//! let control = Control {
+//!     timeout: Some(std::time::Duration::from_secs(60)),
+//!     ..Control::default()
+//! };
+//! connection.execute("CREATE VIEW v AS SELECT 1 AS a", &control)?;
+//! for batch in connection.query("SELECT a FROM v", &control)? {
+//!     println!("{} rows", batch?.num_rows());
+//! }
 //! # Ok(())
 //! # }
 //! ```
@@ -33,6 +42,21 @@
 //! A driver is native code, and nothing can check what it does. That is why
 //! [`PinnedDriver::load`] is `unsafe`. Its documentation lists what has to be true. All else
 //! is safe to call. Drivers can be loaded on Linux and macOS only.
+//!
+//! # Statements
+//!
+//! [`Connection::execute`] runs DDL and other statements without a result, and
+//! [`Connection::query`] gives a result as Arrow batches. [`Connection::objects`] and
+//! [`Connection::table_schema`] look into the catalog. All of them block the thread, and can be
+//! stopped by a time limit or from another thread, see [`Control`].
+//!
+//! - A result is complete only if [`Rows`] ends without an error.
+//! - A statement that failed may have had an effect, or may still have one. See
+//!   [`Error::may_have_run`] before you repeat a change.
+//! - Once it was time to stop, a call is a failure, even if the driver reports success.
+//!
+//! The types of Arrow are part of this interface. Use them from [`arrow_array`] and
+//! [`arrow_schema`] here, so that the versions fit.
 //!
 //! # Credentials
 //!

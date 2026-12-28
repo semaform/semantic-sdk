@@ -8,6 +8,7 @@
 //! | `none` | No column and no batch. This is the default |
 //! | `union` | `n` and a column `u` of a type that is not supported |
 //! | `named NAME` | One such column with this name and no batch. `{OPTION}` stands for an option |
+//! | `plain NAME` | The same with a type that is supported |
 //! | `unreadable` | Its schema cannot be read |
 //!
 //! `STEP` can be `batch N` in the commands of `statement.rs`.
@@ -162,6 +163,11 @@ pub fn result(statement: &Statement) -> FFI_ArrowArrayStream {
         name if name.starts_with("named ") => {
             let name = filled(&statement.options, &name["named ".len()..]);
             (batch(vec![(name.as_str(), union())]).schema(), Vec::new())
+        }
+        name if name.starts_with("plain ") => {
+            let name = filled(&statement.options, &name["plain ".len()..]);
+            let column: ArrayRef = Arc::new(Int64Array::from(vec![1]));
+            (batch(vec![(name.as_str(), column)]).schema(), Vec::new())
         }
         "unreadable" => return unreadable("no schema".to_owned()),
         other => panic!("there is no result {other}"),
