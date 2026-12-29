@@ -48,3 +48,10 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `divide` | documented | <https://docs.snowflake.com/en/sql-reference/functions/div0> | "Unlike the division operator, DIV0 returns a 0 (rather than reporting an error) when the divisor is 0." | 2026-12-29 |
 | `remainder` | documented | <https://docs.snowflake.com/en/sql-reference/functions/mod> | "the remainder from truncation-based division (rounding toward zero)". What a zero divisor gives is not documented, and the portable language leaves it open | 2026-12-29 |
 | `double-arithmetic` | documented | <https://docs.snowflake.com/en/sql-reference/operators-arithmetic> | "Floating-point data types (FLOAT, DOUBLE, REAL, and so on) utilize 8-byte doubles." | 2026-12-29 |
+| `round` | documented | <https://docs.snowflake.com/en/sql-reference/functions/round> | "By default, half-points are rounded away from zero for decimals." The digits are always a literal. The precision of the result is not documented, so it is cast | 2026-12-29 |
+| `trunc` | documented | <https://docs.snowflake.com/en/sql-reference/functions/trunc> | "Truncation is performed towards 0, not towards the smaller number." | 2026-12-29 |
+| `floor` | documented | <https://docs.snowflake.com/en/sql-reference/functions/floor> | "When negative numbers are rounded down, the value is further from 0." | 2026-12-29 |
+| `ceil` | documented | <https://docs.snowflake.com/en/sql-reference/functions/ceil> | "When negative numbers are rounded up, the value is closer to 0." | 2026-12-29 |
+| `sign` | documented | <https://docs.snowflake.com/en/sql-reference/functions/sign> | "-1 if the argument is negative." "1 if it is positive." "0 if it is 0." What it gives for null is not documented | 2026-12-29 |
+| `abs` | documented | <https://docs.snowflake.com/en/sql-reference/functions/abs> | "Returns the absolute value of a numeric expression." The type is not documented, so it is cast | 2026-12-29 |
+| `coalesce` | documented | <https://docs.snowflake.com/en/sql-reference/functions/coalesce> | "Returns the first non-NULL expression among its arguments, or NULL if all its arguments are NULL." | 2026-12-29 |

@@ -10,7 +10,7 @@ pub(crate) const MAX_DIGITS: u8 = 38;
 /// The most digits after the point.
 pub(crate) const MAX_SCALE: u8 = 37;
 /// How many digits before the point a cast has to leave, if there were more.
-const ROOM: u8 = 15;
+pub(crate) const ROOM: u8 = 15;
 /// The digits after the point that products and quotients keep.
 const KEPT: u8 = 12;
 
@@ -99,20 +99,20 @@ pub(crate) fn scale_of_product(left: Digits, right: Digits) -> u8 {
     exact.min(left.after.max(right.after).max(KEPT))
 }
 
-/// `left * right`.
-pub(crate) fn product(left: Digits, right: Digits) -> Result<Plan, TooWide> {
+/// `left * right`. An operand that is a literal is `fixed`, and keeps all of its digits,
+/// because casting it to less would always fail.
+pub(crate) fn product(left: Digits, right: Digits, fixed: (bool, bool)) -> Result<Plan, TooWide> {
     let after = scale_of_product(left, right);
     let room = MAX_DIGITS.saturating_sub(after);
     let half = room / 2;
-    let less = left.before.min(right.before);
     let (for_left, for_right) = if left.before.saturating_add(right.before) <= room {
         (left.before, right.before)
-    } else if less > half {
-        (half, half)
-    } else if left.before <= right.before {
-        (less, room.saturating_sub(less))
+    } else if fixed.0 || (!fixed.1 && left.before <= half) {
+        (left.before, room.saturating_sub(left.before))
+    } else if fixed.1 || right.before <= half {
+        (room.saturating_sub(right.before), right.before)
     } else {
-        (room.saturating_sub(less), less)
+        (half, half)
     };
     let (left, right) = (left.within(for_left)?, right.within(for_right)?);
     let before = left.before.saturating_add(right.before);
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn products_share_the_room() {
         all(
-            product,
+            |l, r| product(l, r, (false, false)),
             &[
                 ((12, 2), (5, 0), Some(((12, 2), (5, 0), (17, 2)))),
                 ((12, 2), (38, 0), Some(((12, 2), (26, 0), (38, 2)))),
@@ -738,7 +738,7 @@ mod tests {
             };
             for (name, plan) in [
                 ("sum", sum(l, r)),
-                ("product", product(l, r)),
+                ("product", product(l, r, (false, false))),
                 ("quotient", quotient(l, r)),
                 ("remainder", remainder(l, r)),
             ] {

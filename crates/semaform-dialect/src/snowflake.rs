@@ -1,11 +1,10 @@
 //! SQL for Snowflake Semantic Views.
 
-#[allow(dead_code, reason = "for rounding, which is not here yet")]
 mod arithmetic;
 mod call;
 mod convert;
-#[allow(dead_code, reason = "for rounding, which is not here yet")]
 mod number;
+mod quotient;
 mod types;
 mod value;
 mod walk;

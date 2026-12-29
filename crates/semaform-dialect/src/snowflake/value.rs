@@ -1,6 +1,7 @@
 //! A part of an expression as SQL, and what is known about it.
 
-use super::number::{Digits, Error, Number, Size};
+use super::number::{Digits, Error, Number, Size, TooWide};
+use super::quotient::Quotient;
 use super::types::Type;
 
 /// A part of an expression as SQL, and what is known about it.
@@ -21,6 +22,8 @@ pub(crate) struct Value {
     /// fail.
     pub(crate) can_overflow: bool,
     pub(crate) literal: Option<Literal>,
+    /// What it is the quotient of, if it is not exact and this is known.
+    pub(crate) quotient: Option<Box<Quotient>>,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +45,7 @@ impl Value {
             is_never_null: false,
             can_overflow: false,
             literal: None,
+            quotient: None,
         }
     }
 
@@ -120,6 +124,17 @@ impl Value {
         }
     }
 
+    /// As an exact number with these digits. A literal that does not fit is refused, since
+    /// casting it would fail for every row.
+    pub(crate) fn within(self, digits: Digits) -> Result<Self, TooWide> {
+        match self.number_literal() {
+            Some((number, _)) if !number.digits().fits(digits) => Err(TooWide {
+                room: digits.before,
+            }),
+            _ => Ok(self.with_digits(digits)),
+        }
+    }
+
     /// As an exact number with these digits, which have room for all of its scale.
     pub(crate) fn with_digits(self, digits: Digits) -> Self {
         let Some(given) = self.value_type.digits() else {
@@ -155,6 +170,7 @@ impl Value {
             is_type_certain: true,
             error: self.error.max(Error::Floating),
             literal: None,
+            quotient: None,
             ..self
         }
     }
