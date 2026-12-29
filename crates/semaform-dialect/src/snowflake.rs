@@ -1,5 +1,6 @@
 //! SQL for Snowflake Semantic Views.
 
+mod aggregates;
 mod arithmetic;
 mod call;
 mod cast;

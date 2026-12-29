@@ -14,12 +14,6 @@ use super::walk::{At, Made, Operand, Walk, as_timestamp};
 /// What the portable `TRIM` removes. Snowflake removes only spaces unless it is told.
 const WHITESPACE: &str = r"' \t\n\x0b\f\r'";
 
-/// The type of counts and parts of dates, which have far fewer digits.
-const COUNT: Type = Type::Number {
-    precision: 15,
-    scale: 0,
-};
-
 impl Walk<'_> {
     /// Writes a function that is no aggregate. Each one is named here, so that a new one is
     /// refused.
@@ -52,7 +46,7 @@ impl Walk<'_> {
             (Function::Concat, items) => self.concat_all(items),
             (Function::Length, [_]) => {
                 let values = self.text_arguments(items)?;
-                Ok(strict("LENGTH", COUNT, &values, true))
+                Ok(strict("LENGTH", Type::COUNT, &values, true))
             }
             (Function::Lower, [_]) => {
                 let values = self.text_arguments(items)?;
@@ -308,10 +302,10 @@ impl Walk<'_> {
             value = as_timestamp(&value);
         }
         if name == "dayofweek" {
-            return Ok(strict("DAYOFWEEKISO", COUNT, &[value], true));
+            return Ok(strict("DAYOFWEEKISO", Type::COUNT, &[value], true));
         }
         let sql = format!("DATE_PART({name}, {})", value.sql);
-        Ok(of_arguments(sql, COUNT, &[value], true))
+        Ok(of_arguments(sql, Type::COUNT, &[value], true))
     }
 
     fn date_trunc(&mut self, name: &str, item: &Expr, at: At<'_>) -> Made {
@@ -371,7 +365,7 @@ impl Walk<'_> {
         let operands = vec![(from_value, from.into()), (to_value, to.into())];
         let (mut values, value_type) = self.one_type(operands, false)?;
         if values.iter().any(|it| it.value_type == Type::Null) {
-            return Ok(null(COUNT).instead_of(&values));
+            return Ok(null(Type::COUNT).instead_of(&values));
         }
         if is_time(unit) && value_type == Type::Date {
             values = values.iter().map(as_timestamp).collect();
@@ -379,19 +373,19 @@ impl Walk<'_> {
         if unit != "week" {
             let sql: Vec<_> = values.iter().map(|it| it.sql.as_str()).collect();
             let sql = format!("DATEDIFF({unit}, {})", sql.join(", "));
-            return Ok(of_arguments(sql, COUNT, &values, false));
+            return Ok(of_arguments(sql, Type::COUNT, &values, false));
         }
         // The days between both Mondays.
         let mondays: Option<Vec<_>> = values.iter().map(monday).collect();
         let weeks = mondays.and_then(|it| {
             let days = Value {
                 is_type_certain: false,
-                ..Value::new(format!("DATEDIFF(day, {})", it.join(", ")), COUNT)
+                ..Value::new(format!("DATEDIFF(day, {})", it.join(", ")), Type::COUNT)
             };
             divide_evenly(days, Value::number(Number::whole(7), false)).ok()
         });
         match weeks {
-            Some(weeks) => Ok(of_arguments(weeks.sql, COUNT, &values, true)),
+            Some(weeks) => Ok(of_arguments(weeks.sql, Type::COUNT, &values, true)),
             None => Err(self.no_equivalent(at, "a week cannot be calculated")),
         }
     }
@@ -418,7 +412,12 @@ impl Walk<'_> {
 
     pub(super) fn position(&mut self, needle: &Expr, haystack: &Expr) -> Made {
         let (needle, haystack) = (self.text_argument(needle), self.text_argument(haystack));
-        Ok(strict("POSITION", COUNT, &[needle?, haystack?], false))
+        Ok(strict(
+            "POSITION",
+            Type::COUNT,
+            &[needle?, haystack?],
+            false,
+        ))
     }
 
     fn search(&mut self, name: &str, text: &Expr, searched: &Expr) -> Made {
@@ -522,7 +521,7 @@ fn is_time(unit: &str) -> bool {
 fn monday(value: &Value) -> Option<String> {
     let day = Value {
         is_type_certain: false,
-        ..Value::new(format!("DAYOFWEEKISO({})", value.sql), COUNT)
+        ..Value::new(format!("DAYOFWEEKISO({})", value.sql), Type::COUNT)
     };
     let one = Value::number(Number::whole(1), false);
     let days = calculate(ArithmeticOp::Subtract, one, day).ok()?;

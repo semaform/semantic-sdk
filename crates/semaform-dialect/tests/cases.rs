@@ -5,7 +5,7 @@ mod common;
 use std::collections::{HashMap, HashSet};
 
 use common::cases::*;
-use common::evaluate::{Cell, Evaluation, Products, evaluate, read};
+use common::evaluate::{Cell, Evaluation, Products, evaluate, evaluate_rows, read};
 use num_traits::{Signed, ToPrimitive, Zero};
 use semaform_dialect::Code;
 
@@ -114,6 +114,7 @@ fn agrees(cell: &Cell, outcome: &Outcome, error: &str) -> bool {
 fn results_agree_with_the_written_sql() {
     let sets = rows();
     let expected: HashMap<_, _> = expected().into_iter().collect();
+    let shape = cells(&sets["nulls"][0].1);
     let (mut wrong, mut skipped) = (Vec::new(), Vec::new());
     for outcome in results() {
         let case = &expected[outcome.id];
@@ -121,13 +122,17 @@ fn results_agree_with_the_written_sql() {
         if outcome.value.as_deref() == Some("open") {
             continue;
         }
-        let Some(number) = outcome.row else {
-            continue;
+        let rows: Vec<_> = sets[outcome.set]
+            .iter()
+            .filter(|it| outcome.row.is_none_or(|number| number == it.0))
+            .map(|it| cells(&it.1))
+            .collect();
+        let made = |products| match outcome.row {
+            Some(_) => evaluate(case.sql, &rows[0], products),
+            None => evaluate_rows(case.sql, &shape, &rows, products),
         };
-        let row = sets[outcome.set].iter().find(|it| it.0 == number);
-        let cells = cells(&row.expect("a row").1);
         for products in [Products::Rounded, Products::Cut] {
-            let is_right = match evaluate(case.sql, &cells, products) {
+            let is_right = match made(products) {
                 Evaluation::Value(cell) => agrees(&cell, &outcome, case.error),
                 Evaluation::Fails(_) => outcome.value.as_deref() == Some("error"),
                 Evaluation::Unsupported(_) => {
@@ -138,10 +143,10 @@ fn results_agree_with_the_written_sql() {
                 }
             };
             if !is_right {
-                let found = evaluate(case.sql, &cells, products);
+                let found = made(products);
                 wrong.push(format!(
-                    "{} {} {number}: {:?}, found {found:?}",
-                    outcome.id, outcome.set, outcome.value
+                    "{} {} {:?}: {:?}, found {found:?}",
+                    outcome.id, outcome.set, outcome.row, outcome.value
                 ));
             }
         }
@@ -166,6 +171,8 @@ const NOT_EVALUATED: &[&str] = &[
     "literal-date",
     "literal-time",
     "literal-timestamp",
+    "metric-name",
+    "metric-name-used",
     "cast-date-text",
     "cast-literal-date",
     "cast-timestamp-date",

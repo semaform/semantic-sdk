@@ -88,8 +88,31 @@ type Made<T = Cell> = Result<T, Stop>;
 pub type Columns = HashMap<String, Cell>;
 
 pub fn evaluate(sql: &str, columns: &Columns, products: Products) -> Evaluation {
+    evaluated(sql, columns, None, products)
+}
+
+/// Works out a metric over these rows. `shape` is any row, for the types.
+pub fn evaluate_rows(
+    sql: &str,
+    shape: &Columns,
+    rows: &[Columns],
+    products: Products,
+) -> Evaluation {
+    evaluated(sql, shape, Some(rows), products)
+}
+
+fn evaluated(
+    sql: &str,
+    columns: &Columns,
+    rows: Option<&[Columns]>,
+    products: Products,
+) -> Evaluation {
     let expr = parse_text(sql).unwrap_or_else(|it| panic!("{it}\n{sql}"));
-    let evaluator = Evaluator { columns, products };
+    let evaluator = Evaluator {
+        columns,
+        rows,
+        products,
+    };
     match evaluator.value(&expr) {
         Ok(cell) => Evaluation::Value(cell),
         Err(Stop::Fails(failure)) => Evaluation::Fails(failure),
@@ -99,6 +122,8 @@ pub fn evaluate(sql: &str, columns: &Columns, products: Products) -> Evaluation 
 
 struct Evaluator<'a> {
     columns: &'a Columns,
+    /// For a metric, whose names are only inside aggregates.
+    rows: Option<&'a [Columns]>,
     products: Products,
 }
 
@@ -203,8 +228,12 @@ impl Evaluator<'_> {
             ExprKind::Name(name) => {
                 let name = &name.parts[0];
                 assert!(name.quoted, "every name has quotes");
+
                 match self.columns.get(&name.value) {
-                    Some(cell) => cell.clone(),
+                    Some(cell) => {
+                        assert!(self.rows.is_none(), "a column outside of an aggregate");
+                        cell.clone()
+                    }
                     None => return unsupported(format!("the column {}", name.value)),
                 }
             }
@@ -414,6 +443,11 @@ impl Evaluator<'_> {
     }
 
     fn call(&self, call: &Call) -> Made {
+        if let Some(rows) = self.rows
+            && let Some(cell) = self.aggregate(call, rows)?
+        {
+            return Ok(cell);
+        }
         let Arguments::Ordinary(items) = &call.arguments else {
             return unsupported("a call");
         };
@@ -506,6 +540,111 @@ impl Evaluator<'_> {
                 Ok(if *condition == Some(true) { yes } else { no }.clone())
             }
             _ => unsupported(format!("{name} of {cells:?}")),
+        }
+    }
+
+    /// An aggregate, or `None` if it is another function.
+    fn aggregate(&self, call: &Call, rows: &[Columns]) -> Made<Option<Cell>> {
+        let name = call.name.value.as_str();
+        assert!(call.filter.is_none(), "`FILTER` is not documented");
+        let count = |count: usize| {
+            let value = BigRational::from(BigInt::from(count));
+            number(Some(value), Digits::new(15, 0)).map(Some)
+        };
+        let (item, is_distinct) = match (name, &call.arguments, &call.within_group) {
+            ("COUNT", Arguments::Star(_), None) => return count(rows.len()),
+            ("PERCENTILE_DISC", Arguments::Ordinary(_), Some(order)) => {
+                assert!(order.items[0].direction.is_none() && order.items[0].nulls.is_none());
+                (&order.items[0].expr, false)
+            }
+            (
+                "COUNT" | "SUM" | "MIN" | "MAX" | "AVG" | "MEDIAN" | "STDDEV_SAMP" | "STDDEV_POP",
+                Arguments::Ordinary(items),
+                None,
+            ) => (&items[0], false),
+            ("COUNT" | "SUM", Arguments::Distinct { items, .. }, None) => (&items[0], true),
+            _ => return Ok(None),
+        };
+        let of = |columns| Evaluator {
+            columns,
+            rows: None,
+            products: self.products,
+        };
+        if name == "COUNT"
+            && let ExprKind::Case(case) = item.kind()
+            && let ExprKind::Literal(Literal::Number(_)) = case.branches[0].result.kind()
+        {
+            let is_met = rows
+                .iter()
+                .map(|it| of(it).truth(&case.branches[0].condition));
+            let is_met = is_met.collect::<Made<Vec<_>>>()?;
+            return count(is_met.iter().filter(|it| **it == Some(true)).count());
+        }
+        let cells = rows.iter().map(|it| of(it).value(item));
+        let mut cells = cells.collect::<Made<Vec<_>>>()?;
+        cells.retain(|it| !it.is_null());
+        if is_distinct {
+            let mut unique: Vec<Cell> = Vec::new();
+            for cell in cells {
+                if !unique.contains(&cell) {
+                    unique.push(cell);
+                }
+            }
+            cells = unique;
+        }
+        if name == "COUNT" {
+            return count(cells.len());
+        }
+        if matches!(name, "MIN" | "MAX" | "PERCENTILE_DISC") {
+            let mut sorted: Vec<Cell> = Vec::new();
+            for cell in cells {
+                let mut place = 0;
+                while place < sorted.len() && compare(&sorted[place], &cell)?.unwrap().is_le() {
+                    place += 1;
+                }
+                sorted.insert(place, cell);
+            }
+            let place = match (name, &call.arguments) {
+                (_, _) if sorted.is_empty() => return of(self.columns).value(item).map(Some),
+                ("MIN", _) => 0,
+                ("MAX", _) => sorted.len() - 1,
+                (_, Arguments::Ordinary(items)) => {
+                    let ExprKind::Literal(Literal::Number(fraction)) = items[0].kind() else {
+                        panic!("a fraction");
+                    };
+                    let rank = (read(fraction) * BigInt::from(sorted.len())).ceil();
+                    rank.to_integer().to_usize().unwrap().saturating_sub(1)
+                }
+                _ => return Ok(None),
+            };
+            return Ok(Some(sorted.swap_remove(place)));
+        }
+        // Without a match, `CASE` gives null, but it has the type of its only branch.
+        let typed = match item.kind() {
+            ExprKind::Case(case) => &case.branches[0].result,
+            _ => item,
+        };
+        let shape = of(self.columns).value(typed)?;
+        match shape {
+            Cell::Number { digits, .. } if name == "SUM" => {
+                let values = cells.iter().map(|it| match it {
+                    Cell::Number {
+                        value: Some(it), ..
+                    } => it.clone(),
+                    other => panic!("{other:?}"),
+                });
+                let sum = values.reduce(|a, b| a + b);
+                number(sum, Digits::new(38 - digits.after, digits.after)).map(Some)
+            }
+            Cell::Double(_) => {
+                let values = cells.iter().map(|it| match it {
+                    Cell::Double(Some(it)) => *it,
+                    other => panic!("{other:?}"),
+                });
+                let values: Vec<f64> = values.collect();
+                Ok(Some(Cell::Double(of_doubles(name, values))))
+            }
+            _ => unsupported(format!("{name} of {shape:?}")),
         }
     }
 
@@ -620,4 +759,25 @@ fn text_function(name: &str, cells: &[Cell]) -> Option<Cell> {
         "STARTSWITH" => Cell::Boolean(Some(text(0).starts_with(text(1)))),
         _ => Cell::Boolean(Some(text(0).ends_with(text(1)))),
     })
+}
+
+fn of_doubles(name: &str, mut values: Vec<f64>) -> Option<f64> {
+    let count = f64::from(u32::try_from(values.len()).expect("few rows"));
+    let sum: f64 = values.iter().sum();
+    if values.is_empty() {
+        return None;
+    }
+    let squares: f64 = values.iter().map(|it| (it - sum / count).powi(2)).sum();
+    match name {
+        "SUM" => Some(sum),
+        "AVG" => Some(sum / count),
+        "STDDEV_POP" => Some((squares / count).sqrt()),
+        "STDDEV_SAMP" => (count > 1.0).then(|| (squares / (count - 1.0)).sqrt()),
+        "MEDIAN" => {
+            values.sort_by(f64::total_cmp);
+            let (low, high) = ((values.len() - 1) / 2, values.len() / 2);
+            Some((values[low] + values[high]) / 2.0)
+        }
+        _ => panic!("{name}"),
+    }
 }
