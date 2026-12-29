@@ -9,6 +9,7 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 use proptest::prelude::*;
 use proptest::test_runner::{TestCaseError, TestRunner};
+use semaform_dialect::Code;
 use semaform_dialect::snowflake::{Error, Type};
 
 fn value(sql: &str) -> BigRational {
@@ -158,7 +159,12 @@ fn column() -> impl Strategy<Value = (u8, u8, BigInt)> {
 
 #[test]
 fn results_are_within_their_bound() {
-    let mut runner = TestRunner::new(ProptestConfig::with_cases(5_000));
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 5_000,
+        max_shrink_iters: 2_000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    });
     let written = std::cell::Cell::new(0);
     let strategy = (tree(), prop::array::uniform3(column()));
     let result = runner.run(&strategy, |(tree, columns)| {
@@ -240,4 +246,46 @@ fn is_within_its_bound(tree: &Tree, columns: &[(u8, u8, BigInt)]) -> Result<bool
         }
     }
     Ok(true)
+}
+
+#[test]
+fn a_literal_keeps_all_of_its_digits() {
+    let render = |expression: &str, precision, scale| {
+        Setting::small(expression, &[("a", Type::Number { precision, scale })]).render()
+    };
+    // Cast to less, the literal would fail for every row.
+    let rendered = render("a * 10000000000000000000", 22, 2).expect("written");
+    assert_eq!(
+        rendered.sql,
+        "CAST(\"A\" AS NUMBER(18, 2)) * CAST('10000000000000000000' AS NUMBER(20, 0))"
+    );
+    let rendered = render("10000000000000000000 * a", 22, 2).expect("written");
+    assert_eq!(
+        rendered.sql,
+        "CAST('10000000000000000000' AS NUMBER(20, 0)) * CAST(\"A\" AS NUMBER(18, 2))"
+    );
+    for (expression, precision, scale) in [
+        ("a * 20000000000000000", 22, 12),
+        ("a + 100000000000000000000", 30, 20),
+        ("100000000000000000000 / a", 9, 9),
+        ("a % 100000000000000000000", 30, 20),
+    ] {
+        let refused = render(expression, precision, scale).expect_err(expression);
+        assert_eq!(refused.refusals[0].code, Code::WrongType, "{expression}");
+    }
+}
+
+#[test]
+fn a_literal_in_a_comparison_keeps_all_of_its_digits() {
+    let columns = [(
+        "a",
+        Type::Number {
+            precision: 30,
+            scale: 20,
+        },
+    )];
+    let refused = Setting::small("a > 100000000000000000000", &columns).render();
+    let refused = refused.expect_err("the literal has no room");
+    assert_eq!(refused.refusals[0].code, Code::WrongType);
+    assert!(Setting::small("a > 1000", &columns).render().is_ok());
 }

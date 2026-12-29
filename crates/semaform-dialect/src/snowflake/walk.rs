@@ -327,6 +327,7 @@ impl<'a> Walk<'a> {
                 is_operator: false,
                 is_never_null: false,
                 literal: None,
+                quotient: None,
                 ..value
             }),
             Err(NameRefused { code, message }) => {
@@ -413,26 +414,10 @@ impl<'a> Walk<'a> {
 
     fn sign(&mut self, sign: &Sign) -> Made {
         let operand = self.value(&sign.operand)?;
-        if let Some((number, is_negative)) = operand.number_literal() {
-            let is_negative = (is_negative != sign.negative) && !number.is_zero();
-            return Ok(Value::number(number, is_negative));
-        }
-        if operand.value_type == Type::Null {
-            return Ok(operand);
-        }
-        if !operand.value_type.is_number() {
+        if operand.value_type != Type::Null && !operand.value_type.is_number() {
             return Err(self.wrong_type((&sign.operand).into(), operand.value_type, "a number"));
         }
-        let op = if sign.negative { '-' } else { '+' };
-        Ok(Value {
-            is_operator: true,
-            is_type_certain: operand.is_type_certain,
-            ..Value::of(
-                format!("{op}{}", operand.operand()),
-                operand.value_type,
-                &[&operand],
-            )
-        })
+        Ok(arithmetic::signed(operand, sign.negative))
     }
 
     fn chain(&mut self, chain: &Chain, part: &Expr) -> Made {
@@ -808,7 +793,16 @@ impl<'a> Walk<'a> {
         let digits = |it: &Operand<'_>| it.0.value_type.digits();
         let all: Vec<_> = operands.iter().filter_map(digits).collect();
         match number::common(&all) {
-            Some(Ok(digits)) => Ok(digits),
+            Some(Ok(common)) => {
+                let is_cut = |it: &&Operand<'_>| {
+                    let literal = it.0.number_literal();
+                    literal.is_some_and(|it| !it.0.digits().fits(common))
+                };
+                match operands.iter().find(is_cut) {
+                    Some((_, at)) => Err(self.too_wide(*at, None)),
+                    None => Ok(common),
+                }
+            }
             Some(Err(_)) => {
                 let widest = operands
                     .iter()
@@ -858,7 +852,7 @@ impl<'a> Walk<'a> {
 
     /// A number in floating point, if that keeps all of its digits.
     pub(super) fn double(&mut self, value: Value, at: At<'_>) -> Made {
-        arithmetic::double(value).map_err(|_| self.too_precise(at))
+        arithmetic::double(value).ok_or_else(|| self.too_precise(at))
     }
 
     fn too_precise(&mut self, at: At<'_>) -> Stop {

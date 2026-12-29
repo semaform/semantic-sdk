@@ -6,6 +6,7 @@
 use semaform_expr::ArithmeticOp;
 
 use super::number::{self, Bound, Digits, Error, Number, Plan, Size};
+use super::quotient::Quotient;
 use super::types::Type;
 use super::value::{Value, cast};
 
@@ -75,6 +76,30 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
     }
 }
 
+/// Writes a sign before a number or null.
+pub(super) fn signed(value: Value, is_minus: bool) -> Value {
+    if let Some((number, is_negative)) = value.number_literal() {
+        let is_negative = (is_negative != is_minus) && !number.is_zero();
+        return Value::number(number, is_negative);
+    }
+    if value.value_type == Type::Null {
+        return value;
+    }
+    let sign = if is_minus { '-' } else { '+' };
+    let sql = format!("{sign}{}", value.operand());
+    Value {
+        is_operator: true,
+        is_type_certain: value.is_type_certain,
+        quotient: value.quotient.as_deref().map(|it| {
+            Box::new(Quotient {
+                numerator: signed(it.numerator.clone(), is_minus),
+                denominator: it.denominator.clone(),
+            })
+        }),
+        ..Value::of(sql, value.value_type, &[&value])
+    }
+}
+
 /// Null with the type of another number.
 fn null_like(other: &Value) -> Value {
     match other.value_type.digits() {
@@ -83,17 +108,17 @@ fn null_like(other: &Value) -> Value {
     }
 }
 
-/// As a floating-point number, if that keeps all digits.
-pub(super) fn double(value: Value) -> Result<Value, Value> {
+/// As a floating-point number. `None` if that does not keep all digits.
+pub(super) fn double(value: Value) -> Option<Value> {
     match value.value_type.digits() {
-        Some(digits) if digits.precision() > DOUBLE_DIGITS => Err(value),
-        _ => Ok(value.into_double()),
+        Some(digits) if digits.precision() > DOUBLE_DIGITS => None,
+        _ => Some(value.into_double()),
     }
 }
 
 fn in_floating_point(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
-    let left = double(left).map_err(|_| Problem::TooPrecise(Side::Left))?;
-    let right = double(right).map_err(|_| Problem::TooPrecise(Side::Right))?;
+    let left = double(left).ok_or(Problem::TooPrecise(Side::Left))?;
+    let right = double(right).ok_or(Problem::TooPrecise(Side::Right))?;
     let sql = written(op, &left, &right)?;
     Ok(Value {
         is_operator: true,
@@ -119,7 +144,9 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
     };
     let plan = match op {
         ArithmeticOp::Add | ArithmeticOp::Subtract => number::sum(l, r)?,
-        ArithmeticOp::Multiply => number::product(l, r)?,
+        ArithmeticOp::Multiply => {
+            number::product(l, r, (left.literal.is_some(), right.literal.is_some()))?
+        }
         ArithmeticOp::Divide => number::quotient(l, r)?,
         ArithmeticOp::Remainder => number::remainder(l, r)?,
         _ => return Err(Problem::Unknown),
@@ -130,8 +157,16 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
     };
     let error = error(op, &left, &right, plan, even.is_some())?;
     let is_exact = left.error == Error::None;
+    let quotient = match error {
+        Error::AtMost(_) => Quotient::after(op, &left, &right),
+        _ => None,
+    };
     let value = with_plan(op, left, right, plan)?;
-    let value = Value { error, ..value };
+    let value = Value {
+        error,
+        quotient,
+        ..value
+    };
     Ok(match even {
         Some(after) if is_exact => match Digits::new(plan.result.before, after) {
             Some(digits) => value.with_digits(digits),
@@ -143,7 +178,7 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
 
 /// Writes an operation with the casts of its plan.
 fn with_plan(op: ArithmeticOp, left: Value, right: Value, plan: Plan) -> Calculated {
-    let (left, right) = (left.with_digits(plan.left), right.with_digits(plan.right));
+    let (left, right) = (left.within(plan.left)?, right.within(plan.right)?);
     let sql = written(op, &left, &right)?;
     Ok(Value {
         is_operator: op != ArithmeticOp::Remainder,
