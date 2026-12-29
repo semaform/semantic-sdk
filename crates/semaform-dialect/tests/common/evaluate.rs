@@ -329,6 +329,7 @@ impl Evaluator<'_> {
                         };
                         number(value.map(|it| round(&it, signed(*scale))), digits)?
                     }
+                    ("VARCHAR", []) if operand.is_null() => Cell::Text(None),
                     ("DOUBLE", []) => match operand {
                         Cell::Number { value, .. } => {
                             Cell::Double(value.map(|it| it.to_f64().expect("a number")))
@@ -346,6 +347,12 @@ impl Evaluator<'_> {
     }
 
     fn arithmetic(&self, op: ArithmeticOp, left: Cell, right: Cell) -> Made {
+        if op == ArithmeticOp::Concat {
+            let (Cell::Text(a), Cell::Text(b)) = (left, right) else {
+                return unsupported("`||` of other types");
+            };
+            return Ok(Cell::Text(a.zip(b).map(|(a, b)| a + &b)));
+        }
         if let (Cell::Double(a), Cell::Double(b)) = (&left, &right) {
             let Some((a, b)) = a.zip(*b) else {
                 return Ok(Cell::Double(None));
@@ -435,6 +442,11 @@ impl Evaluator<'_> {
                     return Err(Stop::Fails(Failure::ZeroDivisor));
                 }
                 number(Some(a - b * (a / b).trunc()), digits)
+            }
+            ("TO_CHAR", [Cell::Number { value, digits }, Cell::Text(Some(format))])
+                if digits.after == 0 && format == "TM9" =>
+            {
+                Ok(Cell::Text(value.as_ref().map(ToString::to_string)))
             }
             ("SIGN", [Cell::Number { value, .. }]) => {
                 number(value.as_ref().map(BigRational::signum), Digits::new(1, 0))

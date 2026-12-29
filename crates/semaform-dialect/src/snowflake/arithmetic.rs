@@ -139,7 +139,7 @@ fn written(op: ArithmeticOp, left: &Value, right: &Value) -> Result<String, Prob
 }
 
 fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
-    let (Some(l), Some(r)) = (left.value_type.digits(), right.value_type.digits()) else {
+    let (Some(l), Some(r)) = (left.room(), right.room()) else {
         return Err(Problem::Unknown);
     };
     let plan = match op {
@@ -226,7 +226,7 @@ fn error(
     let after = plan.result.after;
     let parts: [Option<Option<Bound>>; 2] = match op {
         ArithmeticOp::Multiply => {
-            let scales = |it: &Value| it.value_type.digits().map_or(0, |it| it.after);
+            let scales = |it: &Value| it.room().map_or(0, |it| it.after);
             let rounds = scales(left).saturating_add(scales(right)) > after;
             let grown = match (l, r) {
                 (Some(_), Some(_)) => return Err(Problem::Inexact(Side::Right)),

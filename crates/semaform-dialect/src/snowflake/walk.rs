@@ -221,6 +221,7 @@ impl<'a> Walk<'a> {
             ExprKind::IsDistinctFrom(it) => self.is_distinct(it),
             ExprKind::Case(it) => self.case(it),
             ExprKind::Call(it) => self.call(it, part),
+            ExprKind::Cast(it) => self.cast(it, part),
             _ => {
                 let text = self.short(at);
                 Err(self.no_equivalent(at, format!("`{text}` cannot be written for Snowflake")))
@@ -381,7 +382,7 @@ impl<'a> Walk<'a> {
     }
 
     /// A literal that was read as a date or time.
-    fn temporal(&mut self, sql: Option<String>, target: Type, at: At<'_>) -> Made {
+    pub(super) fn temporal(&mut self, sql: Option<String>, target: Type, at: At<'_>) -> Made {
         let Some(sql) = sql else {
             let form = match target {
                 Type::Date => "a date is written as `2024-01-15`",
@@ -431,6 +432,13 @@ impl<'a> Walk<'a> {
         let mut divided: Option<(Value, Value)> = None;
         for (index, (step, right)) in chain.rest.iter().zip(operands).enumerate() {
             let at = At::Step(part, index);
+            if step.op == ArithmeticOp::Concat {
+                let made = self.concat(left, right)?;
+                self.within_limit(&made, at)?;
+                left = (made, at);
+                divided = None;
+                continue;
+            }
             let next = chain.rest.get(index.saturating_add(1)).map(|it| it.op);
             let keeps = step.op == ArithmeticOp::Divide && next == Some(ArithmeticOp::Multiply);
             let kept = keeps.then(|| (left.0.clone(), right.0.clone()));
@@ -879,7 +887,7 @@ fn symbol(op: ArithmeticOp) -> &'static str {
 }
 
 /// SQL for a literal of this type, if there is such a date or time.
-fn date_or_time(target: Type, text: &str) -> Option<String> {
+pub(super) fn date_or_time(target: Type, text: &str) -> Option<String> {
     match target {
         Type::Date => convert::date(text),
         Type::Time => convert::time_of_day(text),

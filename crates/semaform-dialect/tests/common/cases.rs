@@ -250,7 +250,13 @@ impl Setting {
             "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: t\n    source: s.t\n    \
              fields:\n      - {{name: {ADDED}, expression: {{sql: \"{expression}\"}}}}\n"
         );
-        let model = checked(&document).unwrap_or_else(|it| panic!("{it}\n{expression}"));
+        Self::with(&document, columns)
+    }
+
+    /// The added field of a document whose dataset is `t`.
+    pub fn with(document: &str, columns: &[(&str, Type)]) -> Self {
+        let document = document.to_owned();
+        let model = checked(&document).unwrap_or_else(|it| panic!("{it}\n{document}"));
         let columns = columns
             .iter()
             .map(|(name, it)| (("t".to_owned(), name.to_uppercase()), *it));

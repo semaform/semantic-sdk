@@ -190,11 +190,16 @@ fn round_quotient(
         Err(_) => (0, digits.unsigned_abs()),
     };
     let is_half = how == Rounding::HalfAway;
-    let a = scaled(
-        numerator,
-        scale.saturating_add(up),
-        if is_half { 2 } else { 1 },
-    )?;
+    let up = scale.saturating_add(up);
+    if let Some((number, _)) = numerator.number_literal() {
+        // Below, it is divided with six digits after the point. A literal always has all of
+        // its digits, so without room for them this would fail for every row.
+        let length = number.digits().before.saturating_add(up);
+        if length.saturating_add(u8::from(is_half)) > MAX_DIGITS.saturating_sub(6) {
+            return Err(Problem::TooWide);
+        }
+    }
+    let a = scaled(numerator, up, if is_half { 2 } else { 1 })?;
     let b = scaled(denominator, scale.saturating_add(down), 1)?;
 
     let (a, b) = if is_half {

@@ -366,3 +366,46 @@ fn is_exact(sample: &Sample) -> Result<bool, TestCaseError> {
     }
     Ok(true)
 }
+
+#[test]
+fn the_hint_for_coalesce_gives_the_same_result() {
+    let given = [(12, 2, Some("1")), (9, 0, None)];
+    let shown = |expression: &str| {
+        let refused = render(expression, &given).expect_err("too inexact");
+        let hint = refused.refusals[0].hint.clone().expect("a hint");
+        hint.split('`').nth(1).expect("an expression").to_owned()
+    };
+    let hint = shown("ROUND(COALESCE(a / b, 1.235), 2)");
+    assert_eq!(hint, "COALESCE(ROUND(a / b, 2), ROUND(1.235, 2))");
+    check(&hint, &given, "1.24");
+    let hint = shown("ROUND(COALESCE(a / b, 17), -1)");
+    assert_eq!(hint, "COALESCE(ROUND(a / b, -1), ROUND(17, -1))");
+    check(&hint, &given, "20");
+}
+
+#[test]
+fn a_literal_that_never_has_room_is_refused() {
+    let refused = render("ROUND(100000000000000000000 / 3, 12)", &[]);
+    let refused = refused.expect_err("it would fail for every row");
+    assert_eq!(refused.refusals[0].code, Code::WrongType);
+    check(
+        "ROUND(100000000000000000000 / 3, 2)",
+        &[],
+        "33333333333333333333.33",
+    );
+}
+
+#[test]
+fn every_whole_literal_is_read_as_digits() {
+    let given = [(12, 3, Some("2.345"))];
+    for digits in ["2", "2.0", "2e0", "- -2", "+2", "20e-1"] {
+        check(&format!("ROUND(a, {digits})"), &given, "2.35");
+    }
+    check("ROUND(a, -(-(-1)))", &[(12, 3, Some("15"))], "20");
+    for digits in ["39", "-39"] {
+        assert!(
+            render(&format!("ROUND(a, {digits})"), &given).is_err(),
+            "{digits}"
+        );
+    }
+}
