@@ -49,19 +49,21 @@ mod arithmetic;
 mod call;
 mod cast;
 mod convert;
+mod dialect;
 mod functions;
 mod number;
 mod quotient;
 mod types;
 mod value;
-mod walk;
+mod write;
 
 use semaform_expr::{CheckedModel, DatasetId, DatasetMetricId, FieldId, Ident, Owner};
 
 use crate::name::{Name, NameError};
 pub use crate::refusal::Refused;
-use crate::shared::dialect::Dialect;
 pub use crate::shared::error::{Bound, Error};
+use crate::shared::walk;
+use dialect::Snowflake;
 pub use types::{CatalogError, Type};
 
 /// SQL for one field or metric.
@@ -106,7 +108,7 @@ pub fn render(
     owner: Owner,
     source: &dyn Source,
 ) -> Result<Rendered, Refused> {
-    match walk::owner(model, owner, source, &mut 0) {
+    match walk::owner::<Snowflake>(model, owner, source, &mut 0) {
         Ok(value) => Ok(Rendered {
             sql: value.sql,
             result: value.value_type,
@@ -114,14 +116,6 @@ pub fn render(
         }),
         Err(refusals) => Err(refusals.into_refused()),
     }
-}
-
-/// Marks what belongs to this dialect.
-#[derive(Clone, Debug)]
-pub(crate) struct Snowflake;
-
-impl Dialect for Snowflake {
-    type Type = Type;
 }
 
 const MAX_NAME_CHARACTERS: usize = 255;

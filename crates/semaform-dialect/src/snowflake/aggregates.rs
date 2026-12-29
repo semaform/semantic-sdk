@@ -2,16 +2,17 @@
 
 use semaform_expr::{Arguments, ArithmeticOp, Call, Direction, Expr, ExprKind, Function, Literal};
 
-use super::arithmetic::{Problem, Side, calculate, signed};
+use super::arithmetic::{calculate, signed};
 use super::cast::typed_null;
 use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::Value;
-use super::walk::{At, Made, Walk};
-use crate::shared::dialect::Kind;
+use super::write::{At, Made, Walk};
+use crate::shared::dialect::{Kind, Use};
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS, Number};
+use crate::shared::problems::{Problem, Side};
 
 /// How the deviation is taken.
 #[derive(Clone, Copy)]
@@ -185,7 +186,7 @@ impl Walk<'_> {
     /// A value whose type has a documented order. Of timestamps with an offset, two can be
     /// equal and still differ.
     fn comparable_rows(&mut self, value: Value, item: &Expr) -> Made {
-        self.one_type(vec![(value.clone(), item.into())], false)?;
+        self.one_type(vec![(value.clone(), item.into())], Use::Result)?;
         Ok(value)
     }
 
@@ -376,21 +377,6 @@ impl Walk<'_> {
         }
         let message = "Snowflake does not document that this ignores nulls, which a `FILTER` needs";
         Err(self.no_equivalent(at, message))
-    }
-
-    /// What gives the exact number instead of an estimate.
-    pub(super) fn exact_instead(&self, at: At<'_>) -> String {
-        if let At::Part(part) = at
-            && let ExprKind::Call(call) = part.kind()
-            && Function::named(&call.name.value) == Some(Function::ApproxCountDistinct)
-            && let Arguments::Ordinary(items) = &call.arguments
-            && let [item] = items.as_slice()
-            && call.filter.is_none()
-        {
-            let text = self.text(item.into());
-            return format!("count exactly, with `COUNT(DISTINCT {text})`");
-        }
-        "use `COUNT(DISTINCT …)`, or a percentile that is not an estimate".to_owned()
     }
 }
 

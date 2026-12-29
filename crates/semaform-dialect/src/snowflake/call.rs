@@ -2,13 +2,15 @@
 
 use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId, Owner, Target};
 
-use super::arithmetic::Problem;
+use super::Snowflake;
 use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::value::Value;
-use super::walk::{At, Made, Walk};
+use super::write::{At, Made, Stop, Walk};
+use crate::shared::dialect::Dialect;
 use crate::shared::error::Error;
 use crate::shared::exact::Number;
+use crate::shared::problems::Problem;
 
 impl Walk<'_> {
     pub(super) fn call(&mut self, call: &Call, part: &Expr) -> Made {
@@ -130,7 +132,7 @@ impl Walk<'_> {
         ))
     }
 
-    pub(super) fn not_written(&mut self, call: &Call, at: At<'_>) -> super::walk::Stop {
+    pub(super) fn not_written(&mut self, call: &Call, at: At<'_>) -> Stop {
         let name = semaform_expr::excerpt(&call.name.value).to_string();
         self.no_equivalent(at, format!("`{name}` cannot be written for Snowflake"))
     }
@@ -139,7 +141,7 @@ impl Walk<'_> {
     fn metric(&mut self, items: &[Expr], at: At<'_>) -> Made {
         match items.first().and_then(|it| self.names.target(it)) {
             Some(Target::DatasetMetric(id)) => {
-                let name = self.source.metric(*id);
+                let name = Snowflake::metric(self.source, *id);
                 self.declared(Owner::Metric(MetricId::Dataset(*id)), name, at)
             }
             _ => {

@@ -2,17 +2,17 @@
 
 use semaform_expr::{Cast, CastTarget, Expr};
 
-use super::arithmetic::Problem;
 use super::convert;
 use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::{Value, cast};
-use super::walk::{At, Made, Stop, Walk, date_or_time};
+use super::write::{At, Made, Stop, Walk, date_or_time};
 use crate::refusal::Code;
 use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS};
+use crate::shared::problems::Problem;
 
 /// Writes a whole number without spaces or an exponent.
 const WHOLE: &str = "TM9";

@@ -8,7 +8,8 @@ use super::cast::null;
 use super::quotient::Rounding;
 use super::types::Type;
 use super::value::Value;
-use super::walk::{At, Made, Operand, Walk, as_timestamp};
+use super::write::{At, Made, Operand, Walk, as_timestamp};
+use crate::shared::dialect::Use;
 use crate::shared::error::Error;
 use crate::shared::exact::Number;
 
@@ -389,7 +390,7 @@ impl Walk<'_> {
 
     /// Not in `date_diff`, so that nested ones need less of the stack.
     fn difference(&mut self, unit: &str, operands: Vec<Operand<'_>>, at: At<'_>) -> Made {
-        let (mut values, value_type) = self.one_type(operands, false)?;
+        let (mut values, value_type) = self.one_type(operands, Use::Result)?;
         if values.iter().any(|it| it.value_type == Type::Null) {
             return Ok(null(Type::COUNT).instead_of(&values));
         }
@@ -456,7 +457,7 @@ impl Walk<'_> {
 
     fn extreme(&mut self, name: &str, items: &[Expr]) -> Made {
         let operands = self.values(items)?;
-        let (values, value_type) = self.one_type(operands, false)?;
+        let (values, value_type) = self.one_type(operands, Use::Result)?;
         Ok(strict(name, value_type, &values, false))
     }
 
@@ -464,7 +465,7 @@ impl Walk<'_> {
         let condition = self.condition(condition);
         let results = self.values([yes, no]);
         let (condition, results) = (condition?, results?);
-        let (results, value_type) = self.one_type(results, false)?;
+        let (results, value_type) = self.one_type(results, Use::Result)?;
         let sql: Vec<_> = results.iter().map(|it| it.sql.as_str()).collect();
         let sql = format!("IFF({}, {})", condition.sql, sql.join(", "));
         Ok(chosen(sql, value_type, &results, condition))
@@ -474,7 +475,7 @@ impl Walk<'_> {
         let tested = self.value(tested);
         let results = self.values([yes, no]);
         let (tested, results) = (tested?, results?);
-        let (results, value_type) = self.one_type(results, false)?;
+        let (results, value_type) = self.one_type(results, Use::Result)?;
         let mut sql = format!("CASE WHEN {} IS NOT NULL", tested.operand());
         for (word, it) in ["THEN", "ELSE"].into_iter().zip(&results) {
             sql.push_str(&format!(" {word} {}", it.sql));
@@ -505,7 +506,7 @@ impl Walk<'_> {
     }
 
     pub(super) fn coalesce(&mut self, operands: Vec<Operand<'_>>) -> Made {
-        let (mut values, value_type) = self.one_type(operands, false)?;
+        let (mut values, value_type) = self.one_type(operands, Use::Result)?;
         if values.len() == 1
             && let Some(value) = values.pop()
         {

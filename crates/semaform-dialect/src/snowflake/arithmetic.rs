@@ -12,39 +12,8 @@ use super::types::Type;
 use super::value::{Literal, Value, cast};
 use crate::shared::dialect::Kind;
 use crate::shared::error::{Bound, Error};
-use crate::shared::exact::{Number, Size, TooWide};
-
-/// How many digits a floating-point number keeps.
-pub(super) const DOUBLE_DIGITS: u8 = 15;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Side {
-    Left,
-    Right,
-}
-
-/// Why something cannot be calculated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Problem {
-    /// This operand is no number, or has the wrong kind.
-    WrongType(Side),
-    /// This operand has more digits than floating point keeps.
-    TooPrecise(Side),
-    /// This operand has to be exact.
-    Inexact(Side),
-    /// The result would be too far from the exact one.
-    TooInexact,
-    /// There is no type with enough digits.
-    TooWide,
-    /// It is not known how to write this.
-    Unknown,
-}
-
-impl From<TooWide> for Problem {
-    fn from(_: TooWide) -> Self {
-        Self::TooWide
-    }
-}
+use crate::shared::exact::{Number, Size};
+use crate::shared::problems::{DOUBLE_DIGITS, Problem, Side};
 
 pub(super) type Calculated = Result<Value, Problem>;
 
