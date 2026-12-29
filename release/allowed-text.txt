@@ -1,0 +1,2 @@
+# Text in packages that looks private and is not. A line has the file, the exact text and the reason.
+semaform-adbc/src/redact.rs | abc@warehouse.example.com | a made-up address in a test of redaction
