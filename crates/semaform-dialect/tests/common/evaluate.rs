@@ -42,6 +42,8 @@ pub enum Cell {
     Text(Option<String>),
     /// Null without a type.
     Null,
+    /// A number whose type is not documented, such as `1`. It can only be counted.
+    Untyped,
 }
 
 impl Cell {
@@ -55,7 +57,7 @@ impl Cell {
             Self::Double(_) => Self::Double(None),
             Self::Boolean(_) => Self::Boolean(None),
             Self::Text(_) => Self::Text(None),
-            Self::Null => Self::Null,
+            Self::Null | Self::Untyped => Self::Null,
         }
     }
 
@@ -66,6 +68,7 @@ impl Cell {
             Self::Boolean(it) => it.is_none(),
             Self::Text(it) => it.is_none(),
             Self::Null => true,
+            Self::Untyped => false,
         }
     }
 }
@@ -254,14 +257,7 @@ impl Evaluator<'_> {
                 }
             }
             ExprKind::Literal(Literal::Null) => Cell::Null,
-            // Its type is not documented, so nothing else can be done with it than count it.
-            ExprKind::Literal(Literal::Number(it)) => Cell::Number {
-                value: Some(read(it)),
-                digits: Digits {
-                    before: 0,
-                    after: 0,
-                },
-            },
+            ExprKind::Literal(Literal::Number(_)) => Cell::Untyped,
             ExprKind::Literal(Literal::Boolean(it)) => Cell::Boolean(Some(*it)),
             ExprKind::Literal(Literal::String(it)) => {
                 let text = it.replace("\\\\", "\\");
