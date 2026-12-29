@@ -1,4 +1,44 @@
 //! SQL for Snowflake Semantic Views.
+//!
+//! [`render`] writes the expression of one field or metric. It does not write the
+//! `CREATE SEMANTIC VIEW` around it. No Snowflake account has run this SQL: see
+//! `docs/snowflake.md` in this crate.
+//!
+//! # Numbers
+//!
+//! [`Rendered::error`] says how far a number can be from the exact one. [`Error::None`] is
+//! exact. [`Error::AtMost`] is for quotients and long products, which Snowflake rounds, and is
+//! never over 0.000001. Such a number cannot be compared, summed or divided by, unless the
+//! expression rounds it with `ROUND` or `TRUNC` first. That is calculated exactly, and not from
+//! the rounded number.
+//!
+//! A number out of range ends the query with an error, and never gives another value. Casts
+//! leave room for at least 15 digits before the point, or for all that the operand can have.
+//!
+//! # What the caller has to do
+//!
+//! - Take the types from the catalog, with [`Type::from_catalog`]. A `datatype` in the
+//!   document is only a claim. The data type does not show the collation of a text column: give
+//!   [`Type::Other`] for one that has its own.
+//! - Give a field another name than any column that an expression of the view uses, or refuse
+//!   the model. In a Semantic View, a name that is both means the field, except in the
+//!   definition of that field.
+//! - Create and query the view with `QUOTED_IDENTIFIERS_IGNORE_CASE` off. All names are quoted,
+//!   and `"amount"` would become `AMOUNT`.
+//! - Do not group by a field, or use it as a key, if its error is not [`Error::None`]. Equal
+//!   numbers could then differ.
+//! - Check what `semaform-expr` lists as requirements about values, keys and joins. This
+//!   covers only those about columns and their types.
+//!
+//! # Where Ossie leaves it open
+//!
+//! The SQL then does what Snowflake documents, if that is an ordinary reading:
+//!
+//! - Dividing by zero is an error.
+//! - The remainder has the sign of the dividend.
+//! - `CONCAT`, `GREATEST` and `LEAST` are null if an argument is.
+//! - `TRIM` removes the six whitespace characters of ASCII.
+//! - Text is compared by its Unicode codes.
 
 mod aggregates;
 mod arithmetic;
@@ -26,12 +66,17 @@ pub struct Rendered {
     pub sql: String,
     /// The type of its values.
     pub result: Type,
-    /// How far a number can be from the exact result.
+    /// How far a number can be from the exact result. Only group by this field, or use it as a
+    /// key, if this is [`Error::None`].
     pub error: Error,
 }
 
 /// What only the caller knows: the names in the view, and the columns of the warehouse.
 /// `None` means that there is none, and refuses the expression.
+///
+/// In a Semantic View, a name that is both a field and a column means the field, except in the
+/// definition of that field. This crate cannot see the view, so the caller has to give one of
+/// the two another name, or refuse the model.
 pub trait Source {
     /// A column of a dataset's source, by its name in the expression.
     fn column(&self, dataset: DatasetId, column: &Ident) -> Option<Column>;

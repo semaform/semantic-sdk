@@ -223,7 +223,7 @@ const NOT_EVALUATED: &[&str] = &[
 /// The state of each rule in the evidence. It is open if one of its rows is.
 fn rules() -> HashMap<&'static str, &'static str> {
     let mut rules = HashMap::new();
-    let (table, _) = EVIDENCE.split_once("## Sessions").expect("a section");
+    let (table, _) = EVIDENCE.split_once("## What is open").expect("a section");
     for row in table.lines().filter_map(|it| it.strip_prefix("| `")) {
         let cells: Vec<_> = row.split(" | ").collect();
         let [name, state, url, quote, date] = cells[..] else {
@@ -263,6 +263,20 @@ fn rules_are_known_and_open_ones_write_nothing() {
     }
     let unused: Vec<_> = rules.keys().filter(|it| !used.contains(*it)).collect();
     assert!(unused.is_empty(), "rules without a case: {unused:?}");
+}
+
+#[test]
+fn what_is_open_is_listed() {
+    let (_, section) = EVIDENCE.split_once("## What is open").expect("a section");
+    let (section, _) = section.split_once("## Sessions").expect("a section");
+    let rows = section.lines().filter_map(|it| it.strip_prefix("| `"));
+    let listed = rows.flat_map(|it| it.split(" | ").next().expect("a cell").split(", "));
+    let mut listed: Vec<_> = listed.map(|it| it.trim_matches('`')).collect();
+    let open = rules().into_iter().filter(|it| it.1 == "open");
+    let mut open: Vec<_> = open.map(|it| it.0).collect();
+    listed.sort_unstable();
+    open.sort_unstable();
+    assert_eq!(listed, open);
 }
 
 #[test]

@@ -101,6 +101,19 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `approx-nulls` | open | - | What `APPROX_COUNT_DISTINCT` of one expression and `APPROX_PERCENTILE` do with nulls, which `FILTER` would make of other rows. The page of the first says it only for `*` | - |
 | `sum` | documented | <https://docs.snowflake.com/en/sql-reference/functions/sum> | "Returns the sum of non-NULL records for expr." "Numeric values are summed into an equivalent or larger data type." The type is not documented further, so it is cast where it matters | 2026-12-29 |
 
+## What is open
+
+What needs one of these is refused until somebody settles it:
+
+| Rules | What would settle it |
+|---|---|
+| `mixed-types`, `local-timestamps`, `offset-timestamps`, `empty-search`, `percentile-order`, `percentile-cont`, `approx-nulls` | A run in an account |
+| `current-time`, `week-number`, `date-formats`, `regexp` | A rule in the portable language |
+| `measures` | A way to name a measure of the source in a Semantic View |
+| `windows` | Rules for windows in this crate |
+
+A run also has to confirm the documented rules. Then their state becomes `run`.
+
 ## Sessions
 
 A view is queried by sessions with any of these parameters, and its results must not depend on
