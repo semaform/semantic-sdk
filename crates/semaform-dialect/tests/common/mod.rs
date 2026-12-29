@@ -1,7 +1,8 @@
 //! A small shop, as the caller of the crate sees it.
-#![allow(dead_code, reason = "each test file uses some of this")]
+#![allow(dead_code, unused_imports, reason = "each test file uses some of this")]
 
 pub mod cases;
+pub mod databricks;
 pub mod evaluate;
 pub mod generate;
 
