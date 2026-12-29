@@ -82,3 +82,16 @@ fn an_owner_of_another_model_is_refused() {
     assert_eq!(refusal.code, Code::UnknownOwner);
     assert_eq!((refusal.part, refusal.place), (None, None));
 }
+
+#[test]
+fn sql_has_a_limit() {
+    // Each backslash is written twice. The quotes count too.
+    let expression = |count: usize| format!("'{}'", "\\".repeat(count));
+    let half = (1 << 19) - 1;
+    let setting = Setting::new("field", &expression(half)).expect("valid");
+    assert_eq!(setting.render().expect("written").sql.len(), 1 << 20);
+    let setting = Setting::new("field", &expression(half + 1)).expect("valid");
+    let refused = refused(&setting);
+    assert_eq!(refused.refusals[0].code, Code::TooLong);
+    assert!(refused.refusals[0].part.is_some());
+}

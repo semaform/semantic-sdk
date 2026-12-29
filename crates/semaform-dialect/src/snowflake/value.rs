@@ -143,14 +143,6 @@ impl Value {
         }
     }
 
-    /// With the type that it has here, whatever Snowflake gives it.
-    pub(crate) fn with_certain_type(self) -> Self {
-        match self.value_type.digits() {
-            Some(digits) => self.with_digits(digits),
-            None => self,
-        }
-    }
-
     /// As a floating-point number.
     pub(crate) fn into_double(self) -> Self {
         if self.value_type == Type::Float {

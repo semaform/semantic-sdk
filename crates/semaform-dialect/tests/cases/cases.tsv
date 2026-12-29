@@ -66,3 +66,39 @@ current-timestamp	field	CURRENT_TIMESTAMP
 metric-name	model_metric	AGG(orders.revenue)
 metric-name-used	model_metric	AGG(orders.revenue) > 5
 measure	dataset_metric	AGG(source.total_sales)
+divide-column	field	amount / quantity
+divide-literal	field	amount / 100
+divide-scales	field	rate / rate
+divide-twice	field	quantity / quantity / quantity
+divide-by-quotient	field	amount / (price / quantity)
+divide-by-zero	field	amount / 0
+divide-no-room	field	total / 0.0000000000001
+divide-large	field	9007199254740993 / 3 - 3002399751580331
+add-wide	field	quantity + quantity
+add-chain	field	amount + price - 1
+add-null	field	amount + NULL
+null-plus-null	field	NULL + NULL
+subtract-nested	field	price - (amount - 1)
+subtract-quotient	field	1 - amount / quantity
+times-wide	field	price * quantity
+times-wide-both	field	total * total
+times-scales	field	price * rate
+times-rounded	field	rate * rate
+quotient-times-literal	field	amount / quantity * 100
+quotient-times-column	field	amount / quantity * total
+quotient-times-quotient	field	(amount / quantity) * (price / quantity)
+quotient-compared	field	amount / quantity > 1
+quotient-distinct	field	amount / quantity IS DISTINCT FROM 1
+remainder	field	amount % 7
+remainder-of-quotient	field	(amount / quantity) % 2
+remainder-of-float	field	score % 2
+minus-minus	field	-(-price)
+minus-sum	field	-(price + 1)
+float-divided	field	score / amount
+float-divided-wide	field	score / quantity
+float-times-literal	field	score * 1.5
+float-minus-float	field	score - (score - 1)
+other-plus	field	raw + 1
+text-times	field	status * 2
+date-plus	field	ordered + 1
+discount	field	price * (1 - amount / 100)

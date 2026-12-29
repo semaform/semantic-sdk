@@ -42,3 +42,9 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `offset-timestamps` | open | - | What `CASE` and functions do with values of different offsets | - |
 | `current-time` | open | - | Whose day it is. The portable language does not say, and the session's time zone decides in Snowflake | - |
 | `measures` | open | - | A Semantic View has no name for a measure of its source | - |
+| `add` | documented | <https://docs.snowflake.com/en/sql-reference/operators-arithmetic> | "The scale for the output is the largest scale of the inputs." One more digit before the point | 2026-12-29 |
+| `multiply` | documented | <https://docs.snowflake.com/en/sql-reference/operators-arithmetic> | "adding the number of digits in the scale of both inputs, up to a maximum threshold of 12 digits". Whether the rest is rounded or cut is not documented, so the bound covers both | 2026-12-29 |
+| `divide` | documented | <https://docs.snowflake.com/en/sql-reference/operators-arithmetic> | "Snowflake rounds the output (rather than truncating the output)." The scale is `max(S1, min(S1 + 6, 12))` | 2026-12-29 |
+| `divide` | documented | <https://docs.snowflake.com/en/sql-reference/functions/div0> | "Unlike the division operator, DIV0 returns a 0 (rather than reporting an error) when the divisor is 0." | 2026-12-29 |
+| `remainder` | documented | <https://docs.snowflake.com/en/sql-reference/functions/mod> | "the remainder from truncation-based division (rounding toward zero)". What a zero divisor gives is not documented, and the portable language leaves it open | 2026-12-29 |
+| `double-arithmetic` | documented | <https://docs.snowflake.com/en/sql-reference/operators-arithmetic> | "Floating-point data types (FLOAT, DOUBLE, REAL, and so on) utilize 8-byte doubles." | 2026-12-29 |

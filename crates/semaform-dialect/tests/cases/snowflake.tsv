@@ -67,3 +67,39 @@ current-timestamp	DIA001 at CURRENT_TIMESTAMP	-	-	current-time
 metric-name	"REVENUE"	decimal(38,2)	none	names
 metric-name-used	CAST("REVENUE" AS NUMBER(38, 2)) > CAST('5' AS NUMBER(38, 2))	boolean	none	names comparisons numbers number-casts
 measure	DIA001 at AGG(source.total_sales)	-	-	measures
+divide-column	CAST("AMOUNT" AS NUMBER(22, 12)) / "QUANTITY"	decimal(22,12)	0.0000000000005	divide number-casts
+divide-literal	CAST(CAST("AMOUNT" AS NUMBER(22, 12)) / CAST('100' AS NUMBER(3, 0)) AS NUMBER(14, 4))	decimal(14,4)	none	divide number-casts numbers
+divide-scales	CAST("RATE" AS NUMBER(21, 12)) / "RATE"	decimal(30,12)	0.0000000000005	divide number-casts
+divide-twice	(CAST("QUANTITY" AS NUMBER(38, 12)) / "QUANTITY") / "QUANTITY"	decimal(38,12)	0.000000000001	divide number-casts
+divide-by-quotient	DIA009 at price / quantity	-	-	divide
+divide-by-zero	CAST("AMOUNT" AS NUMBER(22, 12)) / CAST('0' AS NUMBER(1, 0))	decimal(22,12)	0.0000000000005	divide number-casts numbers
+divide-no-room	DIA002 at total / 0.0000000000001	-	-	divide
+divide-large	(CAST('9007199254740993' AS NUMBER(28, 12)) / CAST('3' AS NUMBER(1, 0))) - CAST('3002399751580331' AS NUMBER(16, 0))	decimal(29,12)	0.0000000000005	divide add numbers
+add-wide	CAST("QUANTITY" AS NUMBER(37, 0)) + CAST("QUANTITY" AS NUMBER(37, 0))	decimal(38,0)	none	add number-casts
+add-chain	("AMOUNT" + "PRICE") - CAST('1' AS NUMBER(1, 0))	decimal(14,2)	none	add numbers
+add-null	"AMOUNT" + CAST(NULL AS NUMBER(12, 2))	decimal(13,2)	none	add nulls number-casts
+null-plus-null	NULL	null	none	nulls
+subtract-nested	"PRICE" - ("AMOUNT" - CAST('1' AS NUMBER(1, 0)))	decimal(14,2)	none	add numbers
+subtract-quotient	CAST('1' AS NUMBER(1, 0)) - (CAST("AMOUNT" AS NUMBER(22, 12)) / "QUANTITY")	decimal(23,12)	0.0000000000005	add divide number-casts numbers
+times-wide	"PRICE" * CAST("QUANTITY" AS NUMBER(26, 0))	decimal(38,2)	none	multiply number-casts
+times-wide-both	CAST("TOTAL" AS NUMBER(19, 2)) * CAST("TOTAL" AS NUMBER(19, 2))	decimal(38,4)	none	multiply number-casts
+times-scales	"PRICE" * "RATE"	decimal(30,11)	none	multiply
+times-rounded	"RATE" * "RATE"	decimal(30,12)	0.000000000001	multiply
+quotient-times-literal	(CAST("AMOUNT" AS NUMBER(22, 12)) / "QUANTITY") * CAST('100' AS NUMBER(3, 0))	decimal(25,12)	0.00000000005	divide multiply number-casts numbers
+quotient-times-column	DIA009 at amount / quantity * total	-	amount * total / quantity	multiply
+quotient-times-quotient	DIA009 at price / quantity	-	-	multiply
+quotient-compared	DIA009 at amount / quantity	-	-	divide
+quotient-distinct	DIA009 at amount / quantity	-	-	divide
+remainder	MOD("AMOUNT", CAST('7' AS NUMBER(1, 0)))	decimal(12,2)	none	remainder numbers
+remainder-of-quotient	DIA009 at amount / quantity	-	-	remainder
+remainder-of-float	DIA002 at score	-	-	remainder
+minus-minus	-(-"PRICE")	decimal(12,2)	none	signs
+minus-sum	-("PRICE" + CAST('1' AS NUMBER(1, 0)))	decimal(13,2)	none	signs add numbers
+float-divided	"SCORE" / CAST("AMOUNT" AS DOUBLE)	float	floating	double-arithmetic double-casts
+float-divided-wide	DIA002 at quantity	-	CAST(quantity AS DOUBLE)	double-casts
+float-times-literal	"SCORE" * CAST(CAST('1.5' AS NUMBER(2, 1)) AS DOUBLE)	float	floating	double-arithmetic double-casts numbers
+float-minus-float	"SCORE" - ("SCORE" - CAST(CAST('1' AS NUMBER(1, 0)) AS DOUBLE))	float	floating	double-arithmetic double-casts numbers
+other-plus	DIA002 at raw	-	-	add
+text-times	DIA002 at status	-	-	multiply
+date-plus	DIA002 at ordered	-	-	add
+discount	"PRICE" * (CAST('1' AS NUMBER(1, 0)) - CAST(CAST("AMOUNT" AS NUMBER(22, 12)) / CAST('100' AS NUMBER(3, 0)) AS NUMBER(14, 4)))	decimal(27,6)	none	multiply add divide number-casts numbers

@@ -3,11 +3,13 @@
 use std::collections::HashMap;
 
 use semaform_expr::{
-    Between, Case, CheckedModel, Comparison, ComparisonOp, DatetimeKind, Expr, ExprId, ExprKind,
-    InList, IsDistinctFrom, IsNull, Like, Literal, LiteralType, Logic, LogicOp, MetricId, Owner,
-    Queryable, ResolvedExpression, ResolvedSql, Sign, Target, TypedLiteral, excerpt,
+    ArithmeticOp, Between, Case, Chain, CheckedModel, Comparison, ComparisonOp, DatetimeKind, Expr,
+    ExprId, ExprKind, InList, IsDistinctFrom, IsNull, Like, Literal, LiteralType, Logic, LogicOp,
+    MetricId, Owner, Queryable, ResolvedExpression, ResolvedSql, Sign, Target, TypedLiteral,
+    excerpt,
 };
 
+use super::arithmetic::{self, DOUBLE_DIGITS, Problem, Side, calculate};
 use super::number::{self, Digits, Error, Number};
 use super::types::Type;
 use super::value::{self, Value};
@@ -18,8 +20,6 @@ use crate::refusal::{Code, Refusal, Refusals};
 
 /// The most bytes of SQL for one expression.
 const MAX_SQL: usize = 1 << 20;
-/// How many digits a floating-point number keeps.
-const DOUBLE_DIGITS: u8 = 15;
 
 /// This part cannot be written. The reason is in the list already.
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +32,8 @@ pub(super) type Made<T = Value> = Result<T, Stop>;
 #[derive(Clone, Copy, Debug)]
 pub(super) enum At<'e> {
     Part(&'e Expr),
+    /// The beginning of a chain, up to and with this step.
+    Step(&'e Expr, usize),
 }
 
 impl<'e> From<&'e Expr> for At<'e> {
@@ -113,6 +115,10 @@ impl<'a> Walk<'a> {
     fn id(&self, at: At<'_>) -> Option<ExprId> {
         match at {
             At::Part(part) => self.model.expr_id(self.owner, part),
+            At::Step(chain, step) => {
+                let chain = self.model.expr_id(self.owner, chain)?;
+                self.model.chain_step(chain, step)
+            }
         }
     }
 
@@ -120,7 +126,38 @@ impl<'a> Walk<'a> {
     pub(super) fn text(&self, at: At<'_>) -> String {
         match at {
             At::Part(part) => part::text(self.model, self.owner, part).to_owned(),
+            At::Step(part, last) => {
+                let ExprKind::Chain(chain) = part.kind() else {
+                    return String::new();
+                };
+                let mut text = self.operand_text((&chain.first).into());
+                for step in chain.rest.iter().take(last.saturating_add(1)) {
+                    let operand = self.operand_text((&step.operand).into());
+                    text.push_str(&format!(" {} {operand}", symbol(step.op)));
+                }
+                text
+            }
         }
+    }
+
+    /// The text of a part, with parentheses if another operator needs them.
+    pub(super) fn operand_text(&self, at: At<'_>) -> String {
+        let text = self.text(at);
+        let is_single = match at {
+            At::Part(part) => matches!(
+                part.kind(),
+                ExprKind::Name(_)
+                    | ExprKind::Literal(_)
+                    | ExprKind::TypedLiteral(_)
+                    | ExprKind::Case(_)
+                    | ExprKind::Cast(_)
+                    | ExprKind::Extract(_)
+                    | ExprKind::Position(_)
+                    | ExprKind::Call(_)
+            ),
+            At::Step(..) => false,
+        };
+        if is_single { text } else { format!("({text})") }
     }
 
     /// The text of a part, short enough for a message.
@@ -169,6 +206,7 @@ impl<'a> Walk<'a> {
             ExprKind::TypedLiteral(it) => self.typed_literal(it, at),
             ExprKind::CurrentDatetime(kind) => Err(self.current(*kind, at)),
             ExprKind::Sign(it) => self.sign(it),
+            ExprKind::Chain(it) => self.chain(it, part),
             ExprKind::Not(it) => {
                 let operand = self.condition(&it.operand)?;
                 let sql = format!("NOT {}", operand.operand());
@@ -188,11 +226,16 @@ impl<'a> Walk<'a> {
                 Err(self.no_equivalent(at, format!("`{text}` cannot be written for Snowflake")))
             }
         }?;
-        if value.sql.len() > MAX_SQL {
-            let message = format!("the SQL would be over {MAX_SQL} bytes long");
-            return Err(self.refuse(at, Code::TooLong, message, None));
-        }
+        self.within_limit(&value, at)?;
         Ok(value)
+    }
+
+    fn within_limit(&mut self, value: &Value, at: At<'_>) -> Made<()> {
+        if value.sql.len() <= MAX_SQL {
+            return Ok(());
+        }
+        let message = format!("the SQL would be over {MAX_SQL} bytes long");
+        Err(self.refuse(at, Code::TooLong, message, None))
     }
 
     /// Writes several parts, all of them even if one is refused.
@@ -390,6 +433,140 @@ impl<'a> Walk<'a> {
                 &[&operand],
             )
         })
+    }
+
+    fn chain(&mut self, chain: &Chain, part: &Expr) -> Made {
+        let operands = std::iter::once(&chain.first);
+        let operands = self.values(operands.chain(chain.rest.iter().map(|it| &it.operand)))?;
+        let mut operands = operands.into_iter();
+        let Some(mut left) = operands.next() else {
+            return Err(Stop);
+        };
+        // The operands of the last step, if it was a division that a product follows.
+        let mut divided: Option<(Value, Value)> = None;
+        for (index, (step, right)) in chain.rest.iter().zip(operands).enumerate() {
+            let at = At::Step(part, index);
+            let next = chain.rest.get(index.saturating_add(1)).map(|it| it.op);
+            let keeps = step.op == ArithmeticOp::Divide && next == Some(ArithmeticOp::Multiply);
+            let kept = keeps.then(|| (left.0.clone(), right.0.clone()));
+            let made = match calculate(step.op, left.0.clone(), right.0.clone()) {
+                Ok(made) => made,
+                Err(problem) => {
+                    // `a / b * c` can fail where `a * c / b` does not.
+                    let hint = divided
+                        .filter(|_| matches!(problem, Problem::TooInexact | Problem::TooWide))
+                        .and_then(|(a, b)| {
+                            let product = calculate(ArithmeticOp::Multiply, a, right.0.clone());
+                            calculate(ArithmeticOp::Divide, product.ok()?, b).ok()?;
+                            self.reordered(chain, index)
+                        });
+                    let hint = hint.or_else(|| match problem {
+                        Problem::TooWide => self.narrower(step.op, &left, &right),
+                        _ => None,
+                    });
+                    return Err(self.not_calculated(problem, at, left.1, right.1, hint));
+                }
+            };
+            self.within_limit(&made, at)?;
+            left = (made, at);
+            divided = kept;
+        }
+        Ok(left.0)
+    }
+
+    /// How to cast the operands to fewer digits, if that is enough.
+    fn narrower(
+        &self,
+        op: ArithmeticOp,
+        left: &Operand<'_>,
+        right: &Operand<'_>,
+    ) -> Option<String> {
+        const PRECISION: u8 = 18;
+        const SCALE: u8 = 6;
+        // The operand as a cast, or as it is.
+        let cast = |(value, at): &Operand<'_>| {
+            let digits = value.value_type.digits()?;
+            let scale = digits.after.min(SCALE);
+            let is_wide = digits.precision() > PRECISION && value.error == Error::None;
+            is_wide.then(|| {
+                let text = self.text(*at);
+                let cast = Value::new(
+                    "",
+                    Type::Number {
+                        precision: PRECISION,
+                        scale,
+                    },
+                );
+                (
+                    cast,
+                    format!("CAST({text} AS DECIMAL({PRECISION}, {scale}))"),
+                )
+            })
+        };
+        let plain = |(value, at): &Operand<'_>| Some((value.clone(), self.operand_text(*at)));
+        let tries = [
+            (plain(left), cast(right)),
+            (cast(left), plain(right)),
+            (cast(left), cast(right)),
+        ];
+        tries.into_iter().find_map(|(left, right)| {
+            let ((left, left_text), (right, right_text)) = (left?, right?);
+            calculate(op, left, right).ok()?;
+            let op = symbol(op);
+            Some(format!(
+                "use fewer digits, as in `{left_text} {op} {right_text}`"
+            ))
+        })
+    }
+
+    /// The text of `a / b * c` as `a * c / b`, where `c` belongs to this step.
+    fn reordered(&self, chain: &Chain, step: usize) -> Option<String> {
+        let divisor = chain.rest.get(step.checked_sub(1)?)?;
+        let factor = chain.rest.get(step)?;
+        let mut text = self.operand_text((&chain.first).into());
+        let before = chain.rest.get(..step.checked_sub(1)?)?;
+        for step in before.iter().chain([factor, divisor]) {
+            let operand = self.operand_text((&step.operand).into());
+            text.push_str(&format!(" {} {operand}", symbol(step.op)));
+        }
+        Some(format!("multiply first, as in `{text}`"))
+    }
+
+    /// Reports why something cannot be calculated.
+    pub(super) fn not_calculated(
+        &mut self,
+        problem: Problem,
+        at: At<'_>,
+        left: At<'_>,
+        right: At<'_>,
+        hint: Option<String>,
+    ) -> Stop {
+        let operand = |side| match side {
+            Side::Left => left,
+            Side::Right => right,
+        };
+        let text = self.short(at);
+        match problem {
+            Problem::WrongType(side) => {
+                let text = self.short(operand(side));
+                let message = format!("`{text}` is no number that can be used here");
+                self.refuse(operand(side), Code::WrongType, message, hint)
+            }
+            Problem::TooPrecise(side) => self.too_precise(operand(side)),
+            Problem::Inexact(side) => {
+                let text = self.short(operand(side));
+                let message = format!("`{text}` is not exact, and has to be here");
+                self.refuse(operand(side), Code::TooInexact, message, hint)
+            }
+            Problem::TooInexact => {
+                let message = format!("`{text}` could be off by more than 0.000001");
+                self.refuse(at, Code::TooInexact, message, hint)
+            }
+            Problem::TooWide => self.too_wide(at, hint),
+            Problem::Unknown => {
+                self.no_equivalent(at, format!("`{text}` cannot be written for Snowflake"))
+            }
+        }
     }
 
     /// Writes a part that has to be true or false.
@@ -637,7 +814,7 @@ impl<'a> Walk<'a> {
                     .iter()
                     .max_by_key(|it| digits(it).map(|it| it.before));
                 if let Some((_, at)) = widest {
-                    self.too_wide(*at);
+                    self.too_wide(*at, None);
                 }
                 Err(Stop)
             }
@@ -646,16 +823,14 @@ impl<'a> Walk<'a> {
     }
 
     /// There is no type with enough digits for an operation.
-    pub(super) fn too_wide(&mut self, at: At<'_>) -> Stop {
+    pub(super) fn too_wide(&mut self, at: At<'_>, hint: Option<String>) -> Stop {
         let text = self.short(at);
         let message = format!(
             "`{text}` can have too many digits for this, because Snowflake has at most \
              {} for a number",
             number::MAX_DIGITS
         );
-        let hint =
-            format!("cast an operand to fewer digits, such as `CAST({text} AS DECIMAL(18, 6))`");
-        self.refuse(at, Code::WrongType, message, Some(hint))
+        self.refuse(at, Code::WrongType, message, hint)
     }
 
     /// An operand with the type that it shares with others, which it can have.
@@ -683,16 +858,29 @@ impl<'a> Walk<'a> {
 
     /// A number in floating point, if that keeps all of its digits.
     pub(super) fn double(&mut self, value: Value, at: At<'_>) -> Made {
-        let precision = value.value_type.digits().map_or(0, Digits::precision);
-        if precision <= DOUBLE_DIGITS {
-            return Ok(value.into_double());
-        }
+        arithmetic::double(value).map_err(|_| self.too_precise(at))
+    }
+
+    fn too_precise(&mut self, at: At<'_>) -> Stop {
         let text = self.short(at);
         let message = format!(
-            "`{text}` can have {precision} digits, and floating point keeps only {DOUBLE_DIGITS}"
+            "`{text}` can have more digits than the {DOUBLE_DIGITS} that floating point keeps"
         );
         let hint = format!("accept that with `CAST({} AS DOUBLE)`", self.text(at));
-        Err(self.refuse(at, Code::WrongType, message, Some(hint)))
+        self.refuse(at, Code::WrongType, message, Some(hint))
+    }
+}
+
+/// How an operator is written in the portable language.
+fn symbol(op: ArithmeticOp) -> &'static str {
+    match op {
+        ArithmeticOp::Add => "+",
+        ArithmeticOp::Subtract => "-",
+        ArithmeticOp::Concat => "||",
+        ArithmeticOp::Multiply => "*",
+        ArithmeticOp::Divide => "/",
+        ArithmeticOp::Remainder => "%",
+        _ => "?",
     }
 }
 
