@@ -317,15 +317,19 @@ impl Maker {
     }
 }
 
-/// A kind and an expression that the checker accepts, as often as asked for.
-pub fn expressions(seed: u64, count: usize) -> Vec<(&'static str, String)> {
+/// The most candidates in a row that the checker may refuse.
+const MAX_REFUSED: usize = 1_000;
+
+/// Gives a kind, an expression that the checker accepts, and the shop with it, as often as
+/// asked for.
+pub fn each(seed: u64, count: usize, mut give: impl FnMut(&'static str, &str, Setting)) {
     let mut maker = Maker {
         random: Random(seed),
         prefix: "",
         is_in_aggregate: false,
     };
-    let mut made = Vec::new();
-    while made.len() < count {
+    let (mut made, mut refused) = (0, 0);
+    while made < count {
         let chosen = maker.random.below(20);
         let (kind, expression) = if chosen == 0 {
             maker.prefix = "";
@@ -338,9 +342,18 @@ pub fn expressions(seed: u64, count: usize) -> Vec<(&'static str, String)> {
             maker.prefix = "orders.";
             ("model_metric", maker.of_rows(3))
         };
-        if Setting::new(kind, &expression).is_ok() {
-            made.push((kind, expression));
+        match Setting::new(kind, &expression) {
+            Ok(setting) => {
+                give(kind, &expression, setting);
+                (made, refused) = (made + 1, 0);
+            }
+            Err(error) => {
+                refused += 1;
+                assert!(
+                    refused < MAX_REFUSED,
+                    "with the seed {seed}, nothing is accepted: {expression}\n{error}"
+                );
+            }
         }
     }
-    made
 }
