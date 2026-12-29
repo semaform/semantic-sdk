@@ -66,6 +66,13 @@ impl fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 impl Type {
+    /// A count, which is a `BIGINT`. That many rows do not exist, and so more digits are left
+    /// to calculate with.
+    pub(crate) const COUNT: Self = Self::Decimal {
+        precision: 15,
+        scale: 0,
+    };
+
     /// The type of a column from `FULL_DATA_TYPE` in `INFORMATION_SCHEMA.COLUMNS`, such as
     /// `decimal(12,2)`. The column `DATA_TYPE` leaves out what is in the parentheses.
     ///

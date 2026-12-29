@@ -203,6 +203,24 @@ impl Walk<'_> {
         })
     }
 
+    pub(super) fn concat_all(&mut self, items: &[Expr]) -> Made {
+        let mut operands = self.values(items)?.into_iter();
+        let Some(mut left) = operands.next() else {
+            return Err(Stop);
+        };
+        for (right, at) in operands {
+            let made = self.concat(left, (right, at))?;
+            self.within_limit(&made, at)?;
+            left = (made, at);
+        }
+        Ok(left.0)
+    }
+    /// `TO_DATE` and `TO_TIMESTAMP` without a format, of a literal.
+    pub(super) fn read(&mut self, item: &Expr, target: Type) -> Made {
+        let value = self.text_argument(item)?;
+        self.convert_to(value, target, false, item)
+    }
+
     /// A literal that is read as a date or timestamp.
     pub(super) fn temporal(&mut self, text: &str, target: Type, at: At<'_>) -> Made {
         let (sql, form) = match target {
