@@ -107,6 +107,20 @@ fn a_sum_has_the_digits_that_both_pages_promise() {
 }
 
 #[test]
+fn a_sum_is_cast_before_use() {
+    // No page is sure of its digits.
+    for (function, sql) in [
+        ("FLOOR", "FLOOR(CAST(SUM(`X`) AS DECIMAL(22, 2)))"),
+        ("CEIL", "CEIL(CAST(SUM(`X`) AS DECIMAL(22, 2)))"),
+        ("ABS", "ABS(CAST(SUM(`X`) AS DECIMAL(22, 2)))"),
+        ("-", "-CAST(SUM(`X`) AS DECIMAL(22, 2))"),
+    ] {
+        let made = rendered(&format!("{function}(SUM(source.x))"), decimal(12, 2));
+        assert!(made.sql.contains(sql), "{}", made.sql);
+    }
+}
+
+#[test]
 fn medians_are_exact() {
     let column = (12, 2);
     let median = rendered("MEDIAN(source.x)", decimal(12, 2));

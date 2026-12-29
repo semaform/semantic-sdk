@@ -56,6 +56,7 @@ pub(super) fn round(value: Value, digits: i8, how: Rounding) -> Calculated {
         return Err(Problem::Unknown);
     }
     let result = whole(given).ok_or(Problem::TooWide)?;
+    let value = value.into_decimal();
     Ok(Value {
         literal: value.known_null(),
         ..guarded(

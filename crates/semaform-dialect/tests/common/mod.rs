@@ -5,6 +5,7 @@ pub mod cases;
 pub mod databricks;
 pub mod evaluate;
 pub mod generate;
+pub mod hostile;
 
 use std::collections::HashMap;
 use std::sync::Arc;
