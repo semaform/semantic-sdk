@@ -3,6 +3,7 @@
 
 pub mod cases;
 pub mod evaluate;
+pub mod generate;
 
 use std::collections::HashMap;
 use std::sync::Arc;
