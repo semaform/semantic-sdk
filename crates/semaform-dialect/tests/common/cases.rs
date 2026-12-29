@@ -203,7 +203,7 @@ pub fn cells(row: &Row) -> Columns {
     cells.collect()
 }
 
-fn columns_of(dataset: &'static str) -> impl Iterator<Item = (String, Word)> {
+pub fn columns_of(dataset: &'static str) -> impl Iterator<Item = (String, Word)> {
     let columns = lines(COLUMNS).filter(move |it| it[0] == dataset);
     columns.map(|it| (it[1].to_owned(), Word::read(it[2])))
 }
