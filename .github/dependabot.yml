@@ -10,6 +10,11 @@ updates:
         # Pinned exactly because loader behavior depends on them.
         # Each update gets its own pull request.
         exclude-patterns: [saphyr-parser, icu_casemap]
+    ignore:
+      # The library that adbc_driver_manager loads is of its own version's type, so ours has to
+      # be the same. Remove this when adbc_driver_manager uses 0.9.
+      - dependency-name: libloading
+        versions: [">=0.9"]
 
   - package-ecosystem: github-actions
     directory: /
