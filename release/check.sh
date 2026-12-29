@@ -4,12 +4,15 @@
 #
 #   sh release/check.sh [--allow-dirty] [--steps LIST] [--out FOLDER]
 #   sh release/check.sh --release COMMIT --out FOLDER
+#   sh release/check.sh --update-consumer-lock [--allow-dirty]
 #
 # --allow-dirty   checks the files as they are, and not the last commit
 # --steps LIST    only these steps, such as 1-4,6. For the tests of this script. Steps 1 to 3 always
 #                 run, because the others need them
 # --out FOLDER    keeps the source, the packages and the results there. It has to be empty
 # --release       packages exactly this commit, which has to allow publishing
+# --update-consumer-lock
+#                 writes release/consumer/Cargo.lock, with the versions of the root Cargo.lock
 #
 # SEMAFORM_PRIVATE_WORDS can name a file with one word on each line that no package may have.
 set -eu
@@ -29,14 +32,15 @@ lowest Rust'
 
 usage() {
     echo "$1" >&2
-    sed -n '5,6s/^# *//p' "$here/check.sh" >&2
+    sed -n '5,7s/^# *//p' "$here/check.sh" >&2
     exit 2
 }
 
-dirty= chosen=1-7 out= commit= mode=rehearsal
+dirty= chosen=1-7 out= commit= mode=rehearsal update=
 while [ $# -gt 0 ]; do
     case $1 in
         --allow-dirty) dirty=yes ;;
+        --update-consumer-lock) update=yes ;;
         --steps | --out | --release)
             test $# -ge 2 || usage "$1 needs a value"
             case $1 in
@@ -59,11 +63,18 @@ wants() {
 }
 if [ "$mode" = release ]; then
     test -n "$commit" || usage "--release needs a commit"
-    test -z "$dirty" && test "$chosen" = 1-7 && test -n "$out" ||
+    test -z "$dirty$update" && test "$chosen" = 1-7 && test -n "$out" ||
         usage "--release needs --out, and does not go with --allow-dirty or --steps"
 fi
 
+if [ -n "$update" ]; then
+    test "$chosen" = 1-7 && test -z "$out" || usage "--update-consumer-lock does not go with these"
+    wanted=" 1 2 3"
+fi
+
 work_folder
+step= results=/dev/null
+no_configuration_above "$work"
 if [ -n "$out" ]; then
     made=
     if [ ! -d "$out" ]; then
@@ -262,10 +273,11 @@ if wants 4; then
             cd "$unpacked/$crate-$(candidate "$crate")"
             { grep -rniF -f "$work/words" . || true; } | cut -d : -f 1,2 | sed 's|^\./||' |
                 while IFS= read -r place; do
-                    if printf '%s\n' "$place" | grep -qiF -f "$work/words"; then
-                        place="a file whose name has one too"
+                    if printf '%s\n' "$crate/$place" | grep -qiF -f "$work/words"; then
+                        problem "a private word is in a file whose name has one too"
+                    else
+                        problem "a private word is in $crate/$place"
                     fi
-                    problem "a private word is in $crate/$place"
                 done
             if find . | sed 's|^\./||' | grep -qiF -f "$work/words"; then
                 problem "a private word is in the name of a file in $crate"
@@ -294,6 +306,11 @@ fi
 if wants 5; then
     begin tests
     : >"$work/problems"
+    test -r "$here/not-run.txt" || die "cannot read release/not-run.txt"
+    for crate in $(sed -n '/^#/!s/ .*//p' "$here/not-run.txt" | sort -u); do
+        jq -e --arg name "$crate" 'any(.packages[]; .name == $name)' "$work/workspace.json" >/dev/null ||
+            problem "not-run.txt names $crate, which is not in the workspace"
+    done
     for crate in $crates; do
         name=$crate-$(candidate "$crate")
         # A copy, so that the unpacked package stays as it is.
@@ -329,13 +346,73 @@ if wants 5; then
     done >"$work/summary" || exit 1
     cat "$work/summary" >&2
     pass "$(paste -sd , - <"$work/summary" | sed 's/,/, /g')"
-    not_run_tests | while IFS='	' read -r step reason; do not_run "$reason"; done
+    not_run_tests >"$work/not-run"
+    while IFS='	' read -r step reason; do not_run "$reason"; done <"$work/not-run"
 else
     step=tests
     not_run "not asked for"
 fi
 
-for each in "6:outside program" "7:lowest Rust"; do
-    step=${each#*:}
-    if wants "${each%%:*}"; then not_run "not built yet"; else not_run "not asked for"; fi
-done
+# Makes a copy of the outside program that takes the crates from the packages.
+consumer=$work/consumer
+copy_consumer() {
+    cp -R "$source/release/consumer" "$consumer"
+    overrides "$consumer" $crates
+}
+
+if [ -n "$update" ]; then
+    copy_consumer
+    # Cargo keeps the versions of this file for all that the program needs, and drops the rest.
+    cp "$source/Cargo.lock" "$consumer/Cargo.lock"
+    same_source "$consumer" $crates || die "the outside program does not use the packages"
+    cp "$consumer/Cargo.lock" "$root/release/consumer/Cargo.lock"
+    echo "wrote release/consumer/Cargo.lock"
+    results=/dev/null
+    exit 0
+fi
+
+if wants 6; then
+    begin "outside program"
+    copy_consumer
+    (cd "$consumer" && cargo metadata --no-deps --format-version 1) >"$work/consumer.json" ||
+        die "cannot read the manifest of the outside program"
+    for crate in $crates; do
+        jq -e --arg name "$crate" 'any(.packages[0].dependencies[];
+            .name == $name and .path == null and (.source // "" | startswith("registry+")))' \
+            "$work/consumer.json" >/dev/null ||
+            die "the outside program does not use $crate from a registry"
+    done
+    (cd "$consumer" && cargo metadata --locked --format-version 1) >/dev/null ||
+        die "release/consumer/Cargo.lock does not fit. Run: sh release/check.sh --update-consumer-lock"
+    (cd "$consumer" && cargo run --locked --target-dir "$build") >&2 ||
+        die "the outside program fails"
+    same_source "$consumer" $crates || die "the outside program did not use the packages"
+    pass
+else
+    step="outside program"
+    not_run "not asked for"
+fi
+
+if wants 7; then
+    begin "lowest Rust"
+    test -d "$consumer" || copy_consumer
+    lowest=$(jq -r --arg name "${crates%%[!a-z-]*}" \
+        '.packages[] | select(.name == $name) | .rust_version // ""' "$work/workspace.json")
+    test -n "$lowest" || die "the crates do not say which Rust version they need"
+    # The programs themselves, because `cargo` need not be the one of rustup.
+    export RUSTUP_AUTO_INSTALL=0
+    lowest_cargo=$(rustup which --toolchain "$lowest" cargo) &&
+        lowest_rustc=$(rustup which --toolchain "$lowest" rustc) ||
+        die "Rust $lowest is missing. Run: rustup toolchain install $lowest --profile minimal"
+    case $("$lowest_rustc" --version) in
+        "rustc $lowest."* | "rustc $lowest "*) ;;
+        *) die "$lowest_rustc is not Rust $lowest" ;;
+    esac
+    (cd "$consumer" && RUSTC=$lowest_rustc "$lowest_cargo" build --locked \
+        --target-dir "$build/lowest") >&2 || die "it does not build with Rust $lowest"
+    same_source "$consumer" $crates || die "the outside program did not use the packages"
+    pass "$lowest"
+else
+    step="lowest Rust"
+    not_run "not asked for"
+fi
