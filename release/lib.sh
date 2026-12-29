@@ -155,6 +155,9 @@ clean_env() {
     ln -s "$callers/registry" "$callers/.package-cache" "$work/cargo-home/"
     export CARGO_HOME="$work/cargo-home"
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    # Only for debugging and for building again. They take several gigabytes, more than a small
+    # computer may have.
+    export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
 }
 
 # Cargo reads the configuration of all folders above, which would change what is checked.

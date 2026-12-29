@@ -914,6 +914,7 @@ test_release_is_not_changed() {
     unset SEMAFORM_BUILD
     SEMAFORM_PRIVATE_WORDS=$mine/words evidence --release HEAD
     folder=$mine/evidence
+    test -e "$folder/report.md" || fail "there is no report. $(tail -40 "$mine/output"; df -h "$mine")"
     # The newest versions of others depend on the day.
     if grep '| failed |' "$folder/report.md" | grep -v '^| newest versions '; then fail "see above"; fi
     if grep -rl REHEARSAL "$folder" --include='*.md' --include='*.json' --include='SHA*' --exclude-dir=source; then
