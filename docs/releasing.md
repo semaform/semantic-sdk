@@ -82,24 +82,38 @@ git push origin "v$version"
 By a person, on the same machine and with the same Cargo. `cargo login` comes first, with a token that
 can only publish these crates and expires soon. `cargo logout` comes last.
 
-One crate after the other, in the order of `release/crates.txt`. For each:
+One crate after the other, in the order of `release/crates.txt`. Copy the steps one by one, and go on only after
+reading what each says.
 
 ```sh
 crate=semaform-model
+```
 
-# 1. `absent` for this crate, and `same` for all before it.
+**1.** It has to say `absent` for this crate, and `same` for all before it:
+
+```sh
 sh release/published.sh "$version" "$evidence/SHA256SUMS"
+```
 
-# 2. The archive has the approved checksum. All lines have to show the same.
+**2.** It has to end with `This is the approved archive`. If it does not, stop:
+
+```sh
 rm -rf "$evidence/dry"
-(cd "$evidence/source" && cargo publish --dry-run --locked -p "$crate" --target-dir "$evidence/dry")
-find "$evidence/dry" -name "$crate-$version.crate" -exec shasum -a 256 {} +
-grep "$crate-" "$evidence/SHA256SUMS"
+(cd "$evidence/source" && cargo publish --dry-run --locked -p "$crate" --target-dir "$evidence/dry") &&
+    cmp "$evidence/dry/package/tmp-crate/$crate-$version.crate" "$evidence/packages/$crate-$version.crate" &&
+    (cd "$evidence" && grep "  packages/$crate-$version.crate\$" SHA256SUMS | shasum -a 256 -c -) &&
+    echo "This is the approved archive"
+```
 
-# 3. The upload. It cannot be undone.
+**3.** The upload. It cannot be undone:
+
+```sh
 (cd "$evidence/source" && cargo publish --locked -p "$crate")
+```
 
-# 4. `same` for this crate. Only then comes the next one.
+**4.** It has to say `same` for this crate. Only then comes the next one:
+
+```sh
 sh release/published.sh "$version" "$evidence/SHA256SUMS"
 ```
 
@@ -124,7 +138,7 @@ What counts is what crates.io has, not what Cargo said. Cargo can report a timeo
 
 | State | Meaning | What to do |
 |---|---|---|
-| `absent` | Not public, or not visible yet | Wait some minutes and ask again. If it is still absent, go on with this crate at step 6.1. If the first upload did work, crates.io refuses a second one |
+| `absent` | Not public, or not visible yet | Wait some minutes and ask again. If it is still absent, go on with this crate at step 1 above. If the first upload did work, crates.io refuses a second one |
 | `same` | Public, with the approved checksum | Go on with the next crate |
 | `withdrawn` | The same, but withdrawn with `cargo yank` | Stop. The owner finds out why, and takes that back or ends this release |
 | `different` | Public, with another checksum | Stop. Upload nothing more |

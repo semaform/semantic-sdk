@@ -20,6 +20,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/.." && pwd -P)
 . "$here/lib.sh"
+need_commands git jq cargo
 
 steps='copy
 list
@@ -164,6 +165,9 @@ for crate in $crates; do
     version=$(jq -r .version "$work/crate.json")
     if [ -z "$first" ]; then first="$crate $version"; fi
     test "$version" = "${first#* }" || die "$crate has the version $version, and $first"
+    old=$(jq -r --arg req "^$version" '.dependencies[] | select(.path and .kind != "dev" and .req != $req)
+        | "\(.name) \(.req)"' "$work/crate.json" | head -n 1)
+    test -z "$old" || die "$crate asks for $old, and not for ^$version"
     before="$before $crate"
 done
 printf '%s\n' "$crates" >"$work/approved"
@@ -203,7 +207,7 @@ problem() {
 
 # look_for WHAT EXPRESSION: finds text in the packages, other than in licences and notices.
 look_for() {
-    (cd "$unpacked" && grep -rnoE --exclude=LICENSE --exclude=NOTICE -e "$2" .) | plain_names |
+    (cd "$unpacked" && grep -arnoE --exclude=LICENSE --exclude=NOTICE -e "$2" .) | plain_names |
         while IFS=: read -r file line text; do
             test "$text" != security@semaform.dev || continue
             if awk -F ' [|] ' -v file="$file" -v text="$text" '
@@ -273,13 +277,15 @@ if wants 4; then
         not_run "SEMAFORM_PRIVATE_WORDS names no file"
     else
         test -r "$SEMAFORM_PRIVATE_WORDS" || die "cannot read the file with the private words"
-        grep -v '^[[:space:]]*$' "$SEMAFORM_PRIVATE_WORDS" >"$work/words" ||
+        # Files from Windows have a mark at the end of each line, which no text would match.
+        tr -d '\r' <"$SEMAFORM_PRIVATE_WORDS" |
+            sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep . >"$work/words" ||
             die "the file with the private words is empty"
         # Neither the words nor the lines are shown, since the output can be public.
         : >"$work/problems"
         for crate in $crates; do
             cd "$unpacked/$crate-$(candidate "$crate")"
-            { grep -rniF -f "$work/words" . || true; } | cut -d : -f 1,2 | sed 's|^\./||' |
+            { grep -arniF -f "$work/words" . || true; } | cut -d : -f 1,2 | sed 's|^\./||' |
                 while IFS= read -r place; do
                     if printf '%s\n' "$crate/$place" | grep -qiF -f "$work/words"; then
                         problem "a private word is in a file whose name has one too"
@@ -293,7 +299,7 @@ if wants 4; then
         done
         cd "$out"
         if [ -s "$work/problems" ]; then die "$(sort -u "$work/problems")"; fi
-        pass
+        pass "$(wc -l <"$work/words" | tr -d ' ') words"
     fi
 
     begin contents
@@ -391,6 +397,11 @@ if wants 6; then
             .name == $name and .path == null and (.source // "" | startswith("registry+")))' \
             "$work/consumer.json" >/dev/null ||
             die "the outside program does not use $crate from a registry"
+        requirement="^$(candidate "$crate")"
+        jq -e --arg name "$crate" --arg req "$requirement" \
+            'any(.packages[0].dependencies[]; .name == $name and .req == $req)' \
+            "$work/consumer.json" >/dev/null ||
+            die "the outside program does not ask for $crate $requirement"
     done
     check_consumer
     (cd "$consumer" && cargo run --locked --target-dir "$build") >&2 ||

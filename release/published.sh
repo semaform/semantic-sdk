@@ -20,6 +20,7 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 . "$here/lib.sh"
+need_commands curl jq
 
 refuse() {
     echo "$1" >&2
@@ -73,7 +74,7 @@ state_of() {
     # Each line of the answer is a version. An answer of another form says nothing.
     jq -rse --arg name "$1" --arg version "$version" --arg sum "$(approved_sum "$1")" '
         if length == 0 or any(.[]; (type != "object") or .name != $name
-            or (.vers | type != "string" or (test("^[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]+)?$") | not))
+            or (.vers | type != "string" or (test("^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z-]+([.][0-9A-Za-z-]+)*)?([+][0-9A-Za-z-]+([.][0-9A-Za-z-]+)*)?$") | not))
             or (.cksum | type != "string" or (test("^[0-9a-f]{64}$") | not))
             or (.yanked | type) != "boolean") then error("form") else . end
         | map(select(.vers | sub("[+].*$"; "") == $version))
