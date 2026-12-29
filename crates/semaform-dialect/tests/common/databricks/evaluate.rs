@@ -245,7 +245,9 @@ const SILENT_ON_NULL: [&str; 34] = [
     "UPPER",
 ];
 
-const AGGREGATES: [&str; 13] = [
+const AGGREGATES: [&str; 15] = [
+    "APPROX_COUNT_DISTINCT",
+    "APPROX_PERCENTILE",
     "COUNT",
     "SUM",
     "MIN",
@@ -436,7 +438,7 @@ impl Evaluator<'_> {
     /// Calculates each aggregate, also those in a branch that is not chosen.
     fn all_aggregates(&self, sql: &Sql) -> Made<()> {
         if let Sql::Call { name, .. } = sql
-            && (AGGREGATES.contains(&name.as_str()) || name.starts_with("APPROX_"))
+            && AGGREGATES.contains(&name.as_str())
         {
             return match self.value(sql) {
                 // It matters only if it is chosen.
@@ -663,7 +665,7 @@ impl Evaluator<'_> {
                 arguments,
                 order,
             } => {
-                if AGGREGATES.contains(&name.as_str()) || name.starts_with("APPROX_") {
+                if AGGREGATES.contains(&name.as_str()) {
                     let item = match order {
                         Some((key, _)) => Some(&**key),
                         None => arguments.first(),
@@ -1029,9 +1031,18 @@ impl Evaluator<'_> {
             cells = unique;
         }
         let doubles = || cells.iter().map(double_of).collect::<Made<Vec<_>>>();
-        let fraction = || match arguments.first() {
-            Some(Sql::Number(it)) => Ok(it.parse::<f64>().expect(it)),
-            _ => unsupported("a percentile without a fraction"),
+        let fraction = match (name, arguments) {
+            ("PERCENTILE_DISC" | "PERCENTILE_CONT", [it]) | ("APPROX_PERCENTILE", [_, it]) => {
+                match it {
+                    Sql::Number(it) => it.parse::<f64>().ok(),
+                    _ => None,
+                }
+                .filter(|it| (0.0..=1.0).contains(it))
+            }
+            _ => Some(0.0),
+        };
+        let Some(fraction) = fraction else {
+            return unsupported("a percentile without a fraction from 0 to 1");
         };
         let size = cells.len() as f64;
         Ok(match name {
@@ -1054,7 +1065,6 @@ impl Evaluator<'_> {
                 Cell::Double(Some(if is_root { variance.sqrt() } else { variance }))
             }
             "PERCENTILE_DISC" | "PERCENTILE_CONT" => {
-                let fraction = fraction()?;
                 let keys = cells.iter().map(|it| match self.cast(it, To::Double)? {
                     Cell::Double(Some(it)) => Ok(it),
                     it => unsupported(format!("{it:?} as a key")),

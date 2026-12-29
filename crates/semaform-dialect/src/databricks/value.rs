@@ -31,7 +31,10 @@ impl Value {
         if given == digits && self.is_type_certain && !self.value_type.is_integer() {
             return self;
         }
-        let fits = self.room().is_some_and(|it| it.fits(digits));
+        let fits = match self.number_literal() {
+            Some((number, _)) => number.has_place_in(digits),
+            None => given.fits(digits),
+        };
         let sql = match self.number_literal() {
             Some((number, is_negative)) if fits => written(number, is_negative, digits),
             _ => cast(&self.sql, digits),

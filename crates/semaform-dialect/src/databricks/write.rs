@@ -160,11 +160,13 @@ impl Walk<'_> {
         let is_day = |it: Type| matches!(it, Type::Date | Type::Timestamp);
         let mismatched = operands.iter().find(|(it, _)| {
             let other = it.value_type;
+            // A result has to have the type already. Only a comparison reads a text.
+            let is_read = used == Use::Compared && it.text_literal().is_some();
             let fits = other == Type::Null
                 || other == lead
                 || (other.is_number() && lead.is_number())
                 || (is_day(other) && is_day(lead))
-                || (it.text_literal().is_some() && is_day(lead));
+                || (is_read && is_day(lead));
             !fits
         });
         if let Some((value, at)) = mismatched {
@@ -196,12 +198,18 @@ impl Walk<'_> {
     /// The digits that have room for all of these numbers.
     fn common_digits(&mut self, operands: &[Operand<'_>]) -> Made<Digits> {
         let digits = |it: &Operand<'_>| it.0.value_type.digits();
-        let all: Vec<_> = operands.iter().filter_map(digits).collect();
+        // Zero has a place in every type.
+        let is_zero = |it: &Operand<'_>| it.0.number_literal().is_some_and(|it| it.0.is_zero());
+        let others = operands.iter().filter(|it| !is_zero(it));
+        let mut all: Vec<_> = others.filter_map(digits).collect();
+        if all.is_empty() {
+            all.extend(operands.iter().filter_map(digits));
+        }
         match number::common(&all) {
             Some(Ok(common)) => {
                 let is_cut = |it: &&Operand<'_>| {
                     let literal = it.0.number_literal();
-                    literal.is_some_and(|it| !it.0.digits().fits(common))
+                    literal.is_some_and(|it| !it.0.has_place_in(common))
                 };
                 match operands.iter().find(is_cut) {
                     Some((_, at)) => Err(self.too_wide(*at, None)),

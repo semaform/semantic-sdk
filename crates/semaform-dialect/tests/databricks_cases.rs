@@ -5,6 +5,7 @@ mod common;
 use std::collections::HashMap;
 
 use common::cases::*;
+use semaform_dialect::databricks::Type;
 
 /// What is written, or the refusals and their whole text.
 fn written(case: &Case) -> (String, String) {
@@ -16,6 +17,46 @@ fn written(case: &Case) -> (String, String) {
         ),
         Err(it) => (setting.refusals(&it).join(" and "), it.to_string()),
     }
+}
+
+/// The SQL for a field of the orders, or the refusals.
+fn field(expression: &str) -> String {
+    let setting = Setting::new("field", expression).unwrap_or_else(|it| panic!("{it}"));
+    match setting.render_databricks() {
+        Ok(it) => it.sql,
+        Err(it) => setting.refusals(&it).join(" and "),
+    }
+}
+
+#[test]
+fn text_is_read_as_a_date_only_to_compare() {
+    for expression in [
+        "CASE WHEN flag THEN ordered ELSE '2024-01-01' END",
+        "CASE WHEN flag THEN '2024-01-01' ELSE shipped END",
+    ] {
+        assert_eq!(field(expression), "DIA002 at '2024-01-01'");
+    }
+    let compared = "CASE ordered WHEN '2024-01-01' THEN 1 END = 1";
+    assert!(field(compared).contains("WHEN DATE'2024-01-01'"));
+}
+
+#[test]
+fn zero_fits_a_fraction() {
+    let column_type = Type::Decimal {
+        precision: 38,
+        scale: 38,
+    };
+    let of = |expression| {
+        let setting = Setting::new("field", expression).expect("a field");
+        let written = setting.render_databricks_with("AMOUNT", column_type);
+        written.map_or_else(|it| setting.refusals(&it).join(" and "), |it| it.sql)
+    };
+    assert_eq!(of("amount > 0"), "`AMOUNT` > CAST('0' AS DECIMAL(38, 38))");
+    assert_eq!(of("amount > 1"), "DIA002 at 1");
+    assert_eq!(
+        field("0 = 0"),
+        "CAST('0' AS DECIMAL(1, 0)) = CAST('0' AS DECIMAL(1, 0))"
+    );
 }
 
 /// Cases that are not right yet. The list only shrinks.
@@ -350,6 +391,12 @@ fn each_case_is_written_as_expected() {
                     shown => hint.is_some_and(|it| it.contains(&format!("`{shown}`"))),
                 }
         };
+        // Even a case that is not right yet is never written where it has to be refused.
+        assert!(
+            expected.is_written() || !message.is_empty(),
+            "{}: {found}",
+            case.id
+        );
         match (is_right, PENDING.contains(&case.id)) {
             (true, true) => done.push(case.id),
             (false, false) => {

@@ -178,6 +178,11 @@ impl Number {
         self.digits == 0
     }
 
+    /// Whether a type with these digits holds it. Zero needs none before the point.
+    pub(crate) fn has_place_in(self, digits: Digits) -> bool {
+        self.is_zero() || self.digits().fits(digits)
+    }
+
     fn checked_digits(self, max_scale: u8) -> Option<Digits> {
         let length = u8::try_from(self.digits.checked_ilog10().map_or(1, |it| it + 1)).ok()?;
         Digits::new(length.saturating_sub(self.scale), self.scale, max_scale)
