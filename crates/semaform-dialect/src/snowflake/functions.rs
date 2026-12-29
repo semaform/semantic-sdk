@@ -5,11 +5,12 @@ use semaform_expr::{Literal, Target};
 
 use super::arithmetic::{calculate, divide_evenly};
 use super::cast::null;
-use super::number::{Error, Number};
 use super::quotient::Rounding;
 use super::types::Type;
 use super::value::Value;
 use super::walk::{At, Made, Operand, Walk, as_timestamp};
+use crate::shared::error::Error;
+use crate::shared::exact::Number;
 
 /// What the portable `TRIM` removes. Snowflake removes only spaces unless it is told.
 const WHITESPACE: &str = r"' \t\n\x0b\f\r'";

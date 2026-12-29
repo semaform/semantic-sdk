@@ -79,7 +79,9 @@
 mod name;
 mod part;
 mod refusal;
+mod shared;
 pub mod snowflake;
 
 pub use name::{Name, NameError};
 pub use refusal::{Code, Refusal, Refused};
+pub use shared::error::{Bound, Error};

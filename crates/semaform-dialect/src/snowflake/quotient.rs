@@ -6,9 +6,11 @@
 use semaform_expr::ArithmeticOp;
 
 use super::arithmetic::{Calculated, Problem, Side, calculate, divide_evenly};
-use super::number::{self, Digits, Error, MAX_DIGITS, Number, ROOM};
+use super::number::{self, MAX_SCALE};
 use super::types::Type;
 use super::value::Value;
+use crate::shared::error::Error;
+use crate::shared::exact::{Digits, MAX_DIGITS, Number, ROOM};
 
 /// What an inexact value is the exact quotient of. Both are exact.
 #[derive(Clone, Debug)]
@@ -123,7 +125,7 @@ fn digits_of_rounded(given: Digits, digits: i8, how: Rounding) -> Result<(Digits
     if before > room && room < ROOM {
         return Err(Problem::TooWide);
     }
-    let result = Digits::new(before.min(room), after).ok_or(Problem::TooWide)?;
+    let result = number::digits_of(before.min(room), after).ok_or(Problem::TooWide)?;
     Ok((result, before <= room))
 }
 
@@ -131,7 +133,7 @@ fn digits_of_rounded(given: Digits, digits: i8, how: Rounding) -> Result<(Digits
 fn scaled(value: &Value, exponent: u8, factor: u8) -> Calculated {
     let power = i8::try_from(exponent)
         .ok()
-        .and_then(|it| Number::parse(&format!("{factor}e{it}")))
+        .and_then(|it| Number::parse(&format!("{factor}e{it}"), MAX_SCALE))
         .ok_or(Problem::TooWide)?;
     if exponent == 0 && factor == 1 {
         return Ok(value.clone());
@@ -142,7 +144,7 @@ fn scaled(value: &Value, exponent: u8, factor: u8) -> Calculated {
         Value::number(power, false),
     )?;
     let before = product.value_type.digits().map_or(0, |it| it.before);
-    let whole = Digits::new(before.max(1), 0).ok_or(Problem::TooWide)?;
+    let whole = number::digits_of(before.max(1), 0).ok_or(Problem::TooWide)?;
     Ok(product.with_enough_digits(whole))
 }
 
@@ -274,7 +276,8 @@ fn round_quotient(
         whole = calculate(op, whole, step)?;
     }
     if digits != 0 {
-        let unit = Number::power_of_ten(digits.saturating_neg()).ok_or(Problem::TooWide)?;
+        let unit =
+            Number::power_of_ten(digits.saturating_neg(), MAX_SCALE).ok_or(Problem::TooWide)?;
         whole = calculate(Multiply, whole, Value::number(unit, false))?;
     }
     if whole.error != Error::None {

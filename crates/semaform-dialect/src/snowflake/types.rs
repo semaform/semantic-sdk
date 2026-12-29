@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use super::number::Digits;
+use super::number::MAX_SCALE;
+use crate::shared::exact::Digits;
 
 /// The type of a value in Snowflake, as far as it matters here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -105,7 +106,7 @@ impl Type {
     /// Fails for a number that no column can have.
     pub(crate) fn checked(self) -> Result<Self, CatalogError> {
         match self {
-            Self::Number { precision, scale } => Digits::of_type(precision, scale)
+            Self::Number { precision, scale } => Digits::of_type(precision, scale, MAX_SCALE)
                 .map(|_| self)
                 .ok_or(CatalogError::ImpossibleDigits),
             _ => Ok(self),
@@ -122,7 +123,7 @@ impl Type {
     /// `None` if it is no exact number.
     pub(crate) fn digits(self) -> Option<Digits> {
         match self {
-            Self::Number { precision, scale } => Digits::of_type(precision, scale),
+            Self::Number { precision, scale } => Digits::of_type(precision, scale, MAX_SCALE),
             _ => None,
         }
     }

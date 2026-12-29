@@ -60,7 +60,7 @@ use semaform_expr::{CheckedModel, DatasetId, DatasetMetricId, FieldId, Ident, Ow
 
 use crate::name::{Name, NameError};
 pub use crate::refusal::Refused;
-pub use number::{Bound, Error};
+pub use crate::shared::error::{Bound, Error};
 pub use types::{CatalogError, Type};
 
 /// SQL for one field or metric.

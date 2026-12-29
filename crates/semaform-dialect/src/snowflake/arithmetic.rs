@@ -6,10 +6,12 @@
 use semaform_expr::ArithmeticOp;
 
 use super::cast::null;
-use super::number::{self, Bound, Digits, Error, Number, Plan, Size};
+use super::number::{self, Plan};
 use super::quotient::Quotient;
 use super::types::Type;
 use super::value::{Literal, Value, cast};
+use crate::shared::error::{Bound, Error};
+use crate::shared::exact::{Number, Size, TooWide};
 
 /// How many digits a floating-point number keeps.
 pub(super) const DOUBLE_DIGITS: u8 = 15;
@@ -37,8 +39,8 @@ pub(super) enum Problem {
     Unknown,
 }
 
-impl From<number::TooWide> for Problem {
-    fn from(_: number::TooWide) -> Self {
+impl From<TooWide> for Problem {
+    fn from(_: TooWide) -> Self {
         Self::TooWide
     }
 }
@@ -200,7 +202,7 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
         ..value
     };
     Ok(match even {
-        Some(after) if is_exact => match Digits::new(plan.result.before, after) {
+        Some(after) if is_exact => match number::digits_of(plan.result.before, after) {
             Some(digits) => value.with_enough_digits(digits),
             None => value,
         },
@@ -224,7 +226,7 @@ pub(super) fn divide_evenly(left: Value, right: Value) -> Calculated {
         return Err(Problem::Unknown);
     };
     let plan = number::whole_quotient(l, r)?;
-    let whole = Digits::new(plan.result.before, 0).ok_or(Problem::TooWide)?;
+    let whole = number::digits_of(plan.result.before, 0).ok_or(Problem::TooWide)?;
     Ok(with_plan(ArithmeticOp::Divide, left, right, plan)?.with_enough_digits(whole))
 }
 
@@ -262,11 +264,11 @@ fn error(
                 (None, Some(it)) => Some(it.times(size(left))),
                 (None, None) => None,
             };
-            [grown, rounds.then(|| Bound::of_product(after))]
+            [grown, rounds.then(|| number::bound_of_product(after))]
         }
         ArithmeticOp::Divide => {
             let grown = l.map(|it| it.over(size(right)));
-            [grown, (!is_even).then(|| Bound::of_quotient(after))]
+            [grown, (!is_even).then(|| number::bound_of_quotient(after))]
         }
         _ => [l.map(Some), r.map(Some)],
     };

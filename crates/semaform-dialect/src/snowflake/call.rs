@@ -3,10 +3,12 @@
 use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId, Owner, Target};
 
 use super::arithmetic::Problem;
-use super::number::{Error, Number};
+use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::value::Value;
 use super::walk::{At, Made, Walk};
+use crate::shared::error::Error;
+use crate::shared::exact::Number;
 
 impl Walk<'_> {
     pub(super) fn call(&mut self, call: &Call, part: &Expr) -> Made {
@@ -71,7 +73,7 @@ impl Walk<'_> {
         let read = match unsigned.kind() {
             // It leaves out zeros after the point.
             ExprKind::Literal(Literal::Number(text)) => {
-                Number::parse(text).and_then(|it| it.to_string().parse::<i8>().ok())
+                Number::parse(text, MAX_SCALE).and_then(|it| it.to_string().parse::<i8>().ok())
             }
             _ => None,
         };

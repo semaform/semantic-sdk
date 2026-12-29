@@ -10,13 +10,15 @@ use semaform_expr::{
 };
 
 use super::arithmetic::{self, DOUBLE_DIGITS, Problem, Side, calculate};
-use super::number::{self, Digits, Error, Number};
+use super::number::{self, MAX_SCALE};
 use super::types::Type;
 use super::value::{self, Value};
 use super::{Column, Source, convert, write_name};
 use crate::name::Name;
 use crate::part;
 use crate::refusal::{Code, Refusal, Refusals};
+use crate::shared::error::Error;
+use crate::shared::exact::{Digits, Number};
 
 /// The most bytes of SQL for one expression.
 const MAX_SQL: usize = 1 << 20;
@@ -383,7 +385,7 @@ impl<'a> Walk<'a> {
         let bad =
             |walk: &mut Self, message: &str| Err(walk.refuse(at, Code::BadLiteral, message, None));
         match literal {
-            Literal::Number(text) => match Number::parse(text) {
+            Literal::Number(text) => match Number::parse(text, MAX_SCALE) {
                 Some(number) => Ok(Value::number(number, false)),
                 None => bad(
                     self,
