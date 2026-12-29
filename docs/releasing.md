@@ -136,7 +136,9 @@ is `absent`, with the same commit and approval. On another machine, make the clo
 not, the release cannot be completed.
 
 **After `different`,** download the public archive and compare it with the approved one, file by file. The owner decides whether
-to withdraw it with `cargo yank`, which stops new uses and deletes nothing. The release ends there. The
+to withdraw it with `cargo yank`, which stops new uses and deletes nothing. The record says `different` for this crate. The next
+evidence then does not compare it with the tag, which is not what users got, but says that somebody has to compare it with
+the public archive. The release ends there. The
 crates that need this one could not go out as approved anyway, because their packages contain its checksum.
 
 **If a release cannot be completed, or needs a change,** its version is not used again:

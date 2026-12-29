@@ -10,6 +10,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 . "$here/lib.sh"
 export SEMAFORM_BUILD
+# Somebody who prepares a release may have set these.
+unset SEMAFORM_PRIVATE_WORDS SEMAFORM_CRATES SEMAFORM_ADVISORIES SEMAFORM_INDEX
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 
 all=$(sed -n 's/^test_\([a-z0-9_]*\)() {$/\1/p' "$here/tests.sh")
 folder=$(mktemp -d)
@@ -109,6 +112,8 @@ test_an_empty_list_is_an_error() {
 repository() {
     copy_to "$mine/copy of it"
     copy="$mine/copy of it"
+    # Real releases are left out, because the copy does not have their tags.
+    rm -f "$copy"/docs/releases/[0-9]*.md
     git -C "$copy" init -q -b main
     commit_all
 }
@@ -139,6 +144,14 @@ expect() {
         failed) test "$status" -ne 0 || fail "it ended without a failure" ;;
     esac
     grep -qF -- "${3:-}" "$mine/output" || fail "'$3' is not in: $(tail -20 "$mine/output")"
+}
+
+# raise VERSION: gives the crates of the copy another version, but not the outside program.
+raise() {
+    replace Cargo.toml "
+version = \"$version\"" "
+version = \"$1\""
+    replace crates/semaform-expr/Cargo.toml "version = \"$version\"" "version = \"$1\""
 }
 
 # Leaves only `semaform-model` to check, which is quicker.
@@ -210,16 +223,16 @@ test_missing_dependency() {
 test_mixed_versions() {
     repository
     replace crates/semaform-adbc/Cargo.toml '
-version.workspace = true' '
-version = "0.1.1"'
+version.workspace = true' "
+version = \"$version-other\""
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     check --allow-dirty --steps 1-3
-    expect list failed "semaform-adbc has the version 0.1.1, and semaform-model 0.1.0"
+    expect list failed "semaform-adbc has the version $version-other, and semaform-model $version"
 }
 
 test_path_only() {
     repository
-    replace crates/semaform-expr/Cargo.toml ', version = "0.1.0" }' ' }'
+    replace crates/semaform-expr/Cargo.toml ", version = \"$version\" }" ' }'
     check --allow-dirty --steps 1-4
     expect package failed semaform-model
 }
@@ -451,13 +464,12 @@ test_reads_outside() {
         >>"$copy/crates/semaform-model/tests/public_api.rs"
     check --allow-dirty --steps 1-3,5
     expect tests failed "reads_outside"
-    expect tests failed "the tests of the package semaform-model-0.1.0 fail"
+    expect tests failed "the tests of the package semaform-model-$version fail"
 }
 
 test_other_version() {
     repository
-    replace Cargo.toml 'version = "0.1.0"' 'version = "0.7.0"'
-    replace crates/semaform-expr/Cargo.toml 'version = "0.1.0"' 'version = "0.7.0"'
+    raise 0.7.0
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     check --allow-dirty --steps 1-5
     expect tests passed "semaform-expr-0.7.0"
@@ -623,8 +635,8 @@ test_consumer_other_source() {
 
 test_consumer_lacks_a_crate() {
     repository
-    replace release/consumer/Cargo.toml 'semaform-adbc = "0.1.0"
-' ''
+    replace release/consumer/Cargo.toml "semaform-adbc = \"$version\"
+" ''
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "the outside program does not use semaform-adbc from a registry"
 }
@@ -644,16 +656,16 @@ test_nothing_runs_from_elsewhere() {
 
 test_consumer_uses_a_folder() {
     repository
-    replace release/consumer/Cargo.toml 'semaform-adbc = "0.1.0"' \
-        'semaform-adbc = { version = "0.1.0", path = "'"$copy/crates/semaform-adbc"'" }'
+    replace release/consumer/Cargo.toml "semaform-adbc = \"$version\"" \
+        "semaform-adbc = { version = \"$version\", path = \"$copy/crates/semaform-adbc\" }"
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "the outside program does not use semaform-adbc from a registry"
 }
 
 test_consumer_old_lock() {
     repository
-    replace release/consumer/Cargo.lock 'name = "semaform-model"
-version = "0.1.0"' 'name = "semaform-model"
+    replace release/consumer/Cargo.lock "name = \"semaform-model\"
+version = \"$version\"" 'name = "semaform-model"
 version = "0.0.9"'
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "Run: sh release/check.sh --update-consumer-lock --allow-dirty"
@@ -905,38 +917,43 @@ test_wrong_tools() {
     grep -q "cargo-deny is not in release/tools.txt" "$mine/output" || fail "$(cat "$mine/output")"
 }
 
-# A record that says that the model, and only the model, is public in 0.1.0.
+# A record that says that the model, and only the model, is public in the present version. $1 is its state.
 record() {
     mkdir -p "$copy/docs/releases"
-    printf '| Crate | State | Since | Checksum on crates.io |\n|---|---|---|---|\n| semaform-model | public | 2027-01-01 | 0 |\n| semaform-expr | absent | | |\n' \
-        >"$copy/docs/releases/0.1.0.md"
+    printf '| Crate | State | Since | Checksum on crates.io |\n|---|---|---|---|\n| semaform-model | %s | 2027-01-01 | 0 |\n| semaform-expr | absent | | |\n' \
+        "$1" >"$copy/docs/releases/$version.md"
 }
 
 test_compatibility() {
     repository
-    record
+    record different
+    commit_all
+    evidence --only compatibility
+    reports "compatibility semaform-model" "NOT RUN" "compare them by hand"
+    test "$status" -eq 0
+
+    record public
     commit_all
     evidence --only compatibility
     reports "compatibility" failed "git fetch --tags"
     test "$status" -ne 0
 
-    git -C "$copy" tag v0.1.0
+    git -C "$copy" tag "v$version"
     printf '\n/// Old.\npub fn old_function() {}\n' >>"$copy/crates/semaform-model/src/lib.rs"
     git -C "$copy" -c user.name=test -c user.email=test@invalid commit -q -a -m old
-    git -C "$copy" tag -f v0.1.0 >/dev/null
+    git -C "$copy" tag -f "v$version" >/dev/null
     git -C "$copy" -c user.name=test -c user.email=test@invalid revert --no-edit HEAD >/dev/null
     evidence --only compatibility
-    reports "compatibility semaform-model" failed "0.1.0"
+    reports "compatibility semaform-model" failed "$version"
     reports "compatibility semaform-expr" "NOT RUN" "not public yet"
     grep -q old_function "$mine/output" || fail "it does not name the function"
     test "$status" -ne 0
 
-    replace Cargo.toml 'version = "0.1.0"' 'version = "0.2.0"'
-    replace crates/semaform-expr/Cargo.toml 'version = "0.1.0"' 'version = "0.2.0"'
+    raise 0.99.0
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     commit_all
     evidence --only compatibility
-    reports "compatibility semaform-model" passed "0.1.0"
+    reports "compatibility semaform-model" passed "$version"
     test "$status" -eq 0 || fail "$(tail -20 "$mine/output")"
 }
 
@@ -1083,6 +1100,11 @@ test_broken_answer() {
     echo '{"name":"another","vers":"0.1.0","cksum":"0","yanked":false}' >"$mine/index/se/ma/semaform-expr"
     : >"$mine/index/se/ma/semaform-adbc"
     states 2 unknown unknown unknown "the answer cannot be read"
+    rm "$mine"/index/se/ma/*
+    public model "" "$(sum_of model)" false
+    public expr 0.1.0 "" false
+    public adbc 0.1.0 "$(sum_of adbc)" false
+    states 2 unknown unknown same "the answer cannot be read"
 }
 
 test_wrong_sums() {
@@ -1097,10 +1119,18 @@ test_wrong_sums() {
     refused 0.1.1 "$mine/SHA256SUMS"
     refused 0.1 "$mine/SHA256SUMS"
     refused 0.1.0
+    echo semaform-model >"$mine/list"
+    # In a subshell, since the setting would stay for the calls below.
+    (
+        export SEMAFORM_CRATES="$mine/list"
+        refused 0.1.0 "$mine/SHA256SUMS"
+    )
     mkdir "$mine/a" "$mine/b"
     { echo '# REHEARSAL'; cat "$mine/SHA256SUMS"; } >"$mine/a/SHA256SUMS"
     refused 0.1.0 "$mine/a/SHA256SUMS"
     grep -v adbc "$mine/SHA256SUMS" >"$mine/b/SHA256SUMS"
+    refused 0.1.0 "$mine/b/SHA256SUMS"
+    { cat "$mine/SHA256SUMS"; echo "$(sum_of x)  packages/semaform-x-0.1.0.crate"; } >"$mine/b/SHA256SUMS"
     refused 0.1.0 "$mine/b/SHA256SUMS"
 }
 
