@@ -20,7 +20,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 . "$here/lib.sh"
-need_commands curl jq
+# 1 would mean another checksum.
+(need_commands curl jq) || exit 2
 
 refuse() {
     echo "$1" >&2
