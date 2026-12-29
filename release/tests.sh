@@ -320,7 +320,8 @@ test_a_private_word_in_a_name() {
     printf '// semaform-model/src/\n' >>"$copy/crates/semaform-model/src/lib.rs"
     printf 'semaform-model/src/\n' >"$mine/words"
     SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
-    expect "private words" failed "a private word is in semaform-model/src/lib.rs:"
+    expect "private words" failed "a private word is in"
+    if grep -qF 'semaform-model/src/' "$mine/output" "$mine/out/results.tsv"; then fail "it is shown"; fi
 }
 
 test_private_words() {
@@ -518,6 +519,147 @@ test_a_link_is_refused() {
     ln -s /etc/hosts "$copy/crates/semaform-model/tests/cases/link.yaml"
     check --allow-dirty --steps 1-3
     expect copy failed "link.yaml is a link"
+}
+
+test_no_list_of_tests() {
+    repository
+    only_the_model
+    rm "$copy/release/not-run.txt"
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "cannot read"
+}
+
+test_the_list_and_the_crates() {
+    repository
+    only_the_model
+    check --allow-dirty --steps 1-3,5
+    expect tests passed
+    if grep -q semaform-adbc "$mine/out/results.tsv"; then fail "a crate that was not checked is shown"; fi
+    echo 'semaform-none | lib | a | ignored | b' >>"$copy/release/not-run.txt"
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "not-run.txt names semaform-none, which is not in the workspace"
+}
+
+test_a_configuration_above_the_work_is_refused() {
+    repository
+    mkdir -p "$mine/above/.cargo" "$mine/above/tmp"
+    echo '[build]' >"$mine/above/.cargo/config.toml"
+    TMPDIR=$mine/above/tmp check --steps 1-3
+    test "$status" -ne 0 || fail "it was accepted"
+    grep -q "$mine/above/.cargo/config.toml" "$mine/output" || fail "$(cat "$mine/output")"
+    test -z "$(ls -A "$mine/above/tmp")" || fail "files are left"
+}
+
+test_a_linked_folder_is_refused() {
+    repository
+    cases=crates/semaform-model/tests/cases
+    mv "$copy/$cases" "$mine/elsewhere"
+    ln -s "$mine/elsewhere" "$copy/$cases"
+    echo "/$cases" >>"$copy/.git/info/exclude"
+    check --allow-dirty --steps 1-3
+    expect copy failed "$cases is a link"
+}
+
+test_a_folder_with_quotes() {
+    small_world 0.1.0
+    mv "$unpacked" "$mine/Matt's \"new\" \\ builds"
+    unpacked="$mine/Matt's \"new\" \\ builds"
+    overrides "$program" semaform-model
+    same_source "$program" semaform-model
+}
+
+test_locked_other_source() {
+    small_world 0.1.1
+    # The override is there, but does not fit. Cargo only warns.
+    overrides "$program" semaform-model
+    (cd "$program" && cargo generate-lockfile)
+    (cd "$program" && cargo build --locked --target-dir "$mine/target")
+    if same_source "$program" semaform-model 2>"$mine/error"; then fail "it was accepted"; fi
+    grep -q "semaform-model is 0.1.1 from registry+" "$mine/error" || fail "$(cat "$mine/error")"
+}
+
+test_newest_other_source() {
+    small_world 0.1.1
+    overrides "$program" semaform-model
+    (cd "$program" && cargo update)
+    if same_source "$program" semaform-model 2>"$mine/error"; then fail "it was accepted"; fi
+    grep -q "semaform-model is 0.1.1 from registry+" "$mine/error" || fail "$(cat "$mine/error")"
+}
+
+# How Cargo chooses today. A change of that would show here.
+test_newest_keeps_ours() {
+    small_world 0.1.0
+    overrides "$program" semaform-model
+    (cd "$program" && cargo update)
+    same_source "$program" semaform-model
+}
+
+test_consumer_passes() {
+    repository
+    check --steps 1-4,6,7
+    expect "outside program" passed "outside program: ok"
+    expect "lowest Rust" passed
+    test "$status" -eq 0
+}
+
+test_consumer_other_source() {
+    repository
+    replace release/check.sh 'overrides "$consumer" $crates' 'overrides "$consumer" semaform-expr semaform-adbc'
+    # Without a network, so that it does not matter what crates.io has.
+    CARGO_NET_OFFLINE=true check --allow-dirty --steps 1-3,6
+    expect "outside program" failed
+}
+
+test_consumer_lacks_a_crate() {
+    repository
+    replace release/consumer/Cargo.toml 'semaform-adbc = "0.1.0"
+' ''
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program does not use semaform-adbc from a registry"
+}
+
+test_consumer_uses_a_folder() {
+    repository
+    replace release/consumer/Cargo.toml 'semaform-adbc = "0.1.0"' \
+        'semaform-adbc = { version = "0.1.0", path = "'"$copy/crates/semaform-adbc"'" }'
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program does not use semaform-adbc from a registry"
+}
+
+test_consumer_old_lock() {
+    repository
+    replace release/consumer/Cargo.lock 'name = "semaform-model"
+version = "0.1.0"' 'name = "semaform-model"
+version = "0.0.9"'
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "--update-consumer-lock"
+    sh "$copy/release/check.sh" --allow-dirty --update-consumer-lock >"$mine/output" 2>&1 ||
+        fail "$(cat "$mine/output")"
+    cmp "$copy/release/consumer/Cargo.lock" "$root/release/consumer/Cargo.lock"
+}
+
+test_consumer_wrong_result() {
+    repository
+    replace release/consumer/src/main.rs 'OSS043' 'OSS042'
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program fails"
+}
+
+test_too_new_for_the_lowest_rust() {
+    repository
+    # Came with Rust 1.92.
+    printf '\n/// New.\npub fn new() -> Box<std::mem::MaybeUninit<u8>> {\n    Box::new_zeroed()\n}\n' \
+        >>"$copy/crates/semaform-model/src/lib.rs"
+    check --allow-dirty --steps 1-3,6,7
+    expect "outside program" passed
+    expect "lowest Rust" failed "new_zeroed"
+}
+
+test_no_toolchain() {
+    repository
+    replace Cargo.toml 'rust-version = "1.91"' 'rust-version = "1.85.9"'
+    check --allow-dirty --steps 1-3,7
+    expect "lowest Rust" failed "rustup toolchain install 1.85.9 --profile minimal"
 }
 
 failed=0

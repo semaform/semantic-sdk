@@ -1,0 +1,24 @@
+version: 0.3.0.dev0
+name: shop
+datasets:
+  - name: orders
+    source: sales.public.orders
+    fields:
+      - {name: id, expression: {sql: order_id}}
+      - {name: customer, expression: {sql: o_custkey}}
+      - {name: amount, expression: {sql: amount_cents / 100}}
+    primary_key: [id]
+  - name: customers
+    source: sales.public.customers
+    fields:
+      - {name: id, expression: {sql: c_custkey}}
+    primary_key: [id]
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer]
+    to_columns: [id]
+metrics:
+  - {name: revenue, expression: {sql: SUM(orders.amount)}}
+  - {name: buyers, expression: {sql: COUNT(DISTINCT customers.id)}}

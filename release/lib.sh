@@ -36,6 +36,14 @@ copy_files() {
         echo "names with line breaks, tabs or quotes cannot be copied" >&2
         return 1
     fi
+    # All folders with those above them. A linked one would lead out of the working tree.
+    awk -F / '{ path = ""; for (i = 1; i < NF; i++) { path = path $i; if (!seen[path]++) print path; path = path "/" } }' \
+        "$2.files" | while IFS= read -r folder; do
+        if [ -L "$1/$folder" ]; then
+            echo "$folder is a link, which is not copied" >&2
+            exit 1
+        fi
+    done || return 1
     sed -n 's|/[^/]*$||p' "$2.files" | sort -u | (cd "$2" && tr '\n' '\0' | xargs -0 mkdir -p)
     # Not with tar, which changes letters with accents on macOS.
     while IFS= read -r file; do
@@ -107,7 +115,8 @@ finish() {
 
 # Makes the temporary folder `work`, which is removed at the end, also after an interrupt.
 work_folder() {
-    work=$(mktemp -d)
+    # Without a template, macOS does not use TMPDIR.
+    work=$(mktemp -d "${TMPDIR:-/tmp}/semaform.XXXXXX")
     work=$(cd "$work" && pwd -P)
     trap finish EXIT
     trap 'exit 130' INT TERM HUP
@@ -161,7 +170,8 @@ overrides() {
     {
         echo '[patch.crates-io]'
         for each in "$@"; do
-            echo "$each = { path = '$unpacked/$each-$(candidate "$each")' }"
+            path=$(printf '%s' "$unpacked/$each-$(candidate "$each")" | sed 's/[\\"]/\\&/g')
+            printf '%s = { path = "%s" }\n' "$each" "$path"
         done
     } >"$folder/.cargo/config.toml"
 }
@@ -235,6 +245,10 @@ inventory() {
 # account_for_tests CRATE WORKSPACE PACKAGE LIST: prints each test that is in the workspace and not
 # in the package, or that is ignored, and that the list does not explain, and each wrong entry.
 account_for_tests() {
+    test -r "$4" || {
+        echo "cannot read $4" >&2
+        return 1
+    }
     awk -F '\t' -v crate="$1" '
         function told(key) { return crate " " substr(key, 1, index(key, FS) - 1) " " substr(key, index(key, FS) + 1) }
         FILENAME == ARGV[1] { workspace[$1 FS $2] = 1; next }
@@ -263,12 +277,14 @@ account_for_tests() {
                         print told(key) " cannot be " kind[key]
                 } else print told(key) " has the unknown kind " kind[key]
             }
-        }' "$2" "$3" "$4" | LC_ALL=C sort
+        }' "$2" "$3" "$4" >"$work/unexplained" || return 1
+    LC_ALL=C sort "$work/unexplained"
 }
 
-# The tests of the approved crates that do not run in a package, each with the reason.
+# The tests of the checked crates that do not run in a package, each with the reason.
 not_run_tests() {
-    awk -F ' [|] ' -v OFS='\t' '!/^#/ && ($4 == "left out" || $4 == "ignored") { print $1 " " $3, $5 }' \
+    awk -F ' [|] ' -v OFS='\t' -v names="$(cut -f 1 "$versions" | tr '\n' ' ')" '
+        !/^#/ && index(" " names, " " $1 " ") && ($4 == "left out" || $4 == "ignored") { print $1 " " $3, $5 }' \
         "$here/not-run.txt"
 }
 
