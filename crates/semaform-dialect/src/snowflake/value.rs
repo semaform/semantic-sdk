@@ -15,6 +15,8 @@ pub(crate) struct Value {
     /// type, but it has to be cast where its type matters.
     pub(crate) is_type_certain: bool,
     pub(crate) error: Error,
+    /// Whether a part of it was rounded. An estimate can have one, and its error does not say so.
+    pub(crate) is_rounded: bool,
     /// Whether a function made it a floating-point number, and not the author.
     pub(crate) is_float_by_function: bool,
     pub(crate) is_never_null: bool,
@@ -50,6 +52,7 @@ impl Value {
             value_type,
             is_type_certain: true,
             error: Error::None,
+            is_rounded: false,
             is_float_by_function: false,
             is_never_null: false,
             can_overflow: false,
@@ -68,6 +71,7 @@ impl Value {
                 .map(|it| it.error)
                 .max()
                 .unwrap_or(Error::None),
+            is_rounded: operands.iter().any(|it| it.can_be_lost()),
             is_float_by_function: operands.iter().any(|it| it.is_float_by_function),
             is_never_null: operands.iter().all(|it| it.is_never_null),
             can_overflow: operands.iter().any(|it| it.can_overflow),
@@ -77,11 +81,23 @@ impl Value {
         }
     }
 
+    /// Whether a small number could have lost all of its digits, so that it is 0.
+    pub(crate) fn can_be_lost(&self) -> bool {
+        matches!(self.error, Error::AtMost(_)) || (self.error != Error::None && self.is_rounded)
+    }
+
+    /// Whether it is null in every row.
+    pub(crate) fn is_null(&self) -> bool {
+        self.value_type == Type::Null || matches!(self.literal, Some(Literal::Null))
+    }
+
     /// One of several results, chosen by these conditions.
     pub(crate) fn chosen_by(self, tests: &[Self]) -> Self {
         Self {
             can_overflow: self.can_overflow || tests.iter().any(|it| it.can_overflow),
             has_aggregate: self.has_aggregate || tests.iter().any(|it| it.has_aggregate),
+            has_lost_aggregate: self.has_lost_aggregate
+                || tests.iter().any(|it| it.has_lost_aggregate),
             ..self
         }
     }
@@ -90,7 +106,9 @@ impl Value {
     pub(crate) fn instead_of(self, operands: &[Self]) -> Self {
         Self {
             has_lost_aggregate: self.has_lost_aggregate
-                || operands.iter().any(|it| it.has_aggregate),
+                || operands
+                    .iter()
+                    .any(|it| it.has_aggregate || it.has_lost_aggregate),
             ..self
         }
     }

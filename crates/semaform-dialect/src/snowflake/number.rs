@@ -283,6 +283,15 @@ impl Number {
         }
     }
 
+    /// Twice as much. `None` if Snowflake has no type for it.
+    pub(crate) fn doubled(self) -> Option<Self> {
+        let number = Self {
+            digits: self.digits.checked_mul(2)?,
+            ..self
+        };
+        number.checked_digits().map(|_| number)
+    }
+
     pub(crate) fn is_zero(self) -> bool {
         self.digits == 0
     }

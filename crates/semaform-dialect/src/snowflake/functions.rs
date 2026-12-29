@@ -489,9 +489,7 @@ impl Walk<'_> {
         let (Some(result), [first, second]) = (result, values.as_slice()) else {
             return Ok(Value::null());
         };
-        let is_same = result.value_type == first.value_type
-            || (result.value_type.digits().is_some() && first.value_type.digits().is_some());
-        let (sql, kept) = if is_same {
+        let (sql, kept) = if result.value_type == first.value_type {
             (format!("NULLIF({}, {})", first.sql, second.sql), first)
         } else {
             // It gives the first one as it is, and not as it is compared.

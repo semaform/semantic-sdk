@@ -67,11 +67,13 @@ pub(super) struct Walk<'a> {
     known: HashMap<Owner, Result<Value, NameRefused>>,
 }
 
-/// Writes the whole expression of a field or metric.
+/// Writes the whole expression of a field or metric. `written` counts the bytes written for
+/// it and everything that it uses.
 pub(super) fn owner(
     model: &CheckedModel,
     owner: Owner,
     source: &dyn Source,
+    written: &mut usize,
 ) -> Result<Value, Refusals> {
     let refuse = |code, message: String| {
         let place = match owner {
@@ -111,10 +113,12 @@ pub(super) fn owner(
         owner,
         names,
         refusals: Refusals::default(),
-        written: 0,
+        written: *written,
         known: HashMap::new(),
     };
-    walk.value(names.expr()).map_err(|Stop| walk.refusals)
+    let made = walk.value(names.expr());
+    *written = walk.written;
+    made.map_err(|Stop| walk.refusals)
 }
 
 impl<'a> Walk<'a> {
@@ -342,7 +346,15 @@ impl<'a> Walk<'a> {
         let sql = self.write_name(&name, at)?;
         let (model, source) = (self.model, self.source);
         let known = self.known.entry(owner).or_insert_with(|| {
-            self::owner(model, owner, source).map_err(|refusals| {
+            let made = self::owner(model, owner, source, &mut self.written);
+            // Only its name is written, so its SQL is not kept.
+            let made = made.map(|value| Value {
+                sql: String::new(),
+                literal: None,
+                quotient: None,
+                ..value
+            });
+            made.map_err(|refusals| {
                 let refused = refusals.into_refused();
                 let first = refused.refusals.into_iter().next();
                 NameRefused {
@@ -357,8 +369,6 @@ impl<'a> Walk<'a> {
                 sql,
                 is_operator: false,
                 is_never_null: false,
-                literal: None,
-                quotient: None,
                 ..value
             }),
             Err(NameRefused { code, message }) => {

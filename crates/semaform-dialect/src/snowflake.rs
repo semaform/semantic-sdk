@@ -56,7 +56,7 @@ pub fn render(
     owner: Owner,
     source: &dyn Source,
 ) -> Result<Rendered, Refused> {
-    match walk::owner(model, owner, source) {
+    match walk::owner(model, owner, source, &mut 0) {
         Ok(value) => Ok(Rendered {
             sql: value.sql,
             result: value.value_type,

@@ -9,7 +9,7 @@ use super::cast::null;
 use super::number::{self, Bound, Digits, Error, Number, Plan, Size};
 use super::quotient::Quotient;
 use super::types::Type;
-use super::value::{Value, cast};
+use super::value::{Literal, Value, cast};
 
 /// How many digits a floating-point number keeps.
 pub(super) const DOUBLE_DIGITS: u8 = 15;
@@ -61,7 +61,7 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
             }
         }
     }
-    let has_null = is_null(&left) || is_null(&right);
+    let has_null = left.is_null() || right.is_null();
     let (left, right) = match (is_null(&left), is_null(&right)) {
         (true, true) => return Ok(left.instead_of(&[right])),
         (true, false) => (null_like(&left, &right), right),
@@ -74,16 +74,22 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
     if left.value_type == Type::Float || right.value_type == Type::Float {
         return in_floating_point(op, left, right);
     }
-    let could_overflow = left.can_overflow || right.can_overflow;
-    let operands = has_null.then(|| [left.clone(), right.clone()]);
-    let made = exactly(op, left, right)?;
-    match operands {
-        // The other operand would be cast to less, which can fail although the result is null.
-        Some(operands) if made.can_overflow && !could_overflow => {
-            Ok(null(made.value_type).instead_of(&operands))
-        }
-        _ => Ok(made),
+    if !has_null {
+        return exactly(op, left, right);
     }
+    // An operand could be cast to less, which can fail although the result is null.
+    let safe = |it: &Value| Value {
+        can_overflow: false,
+        ..it.clone()
+    };
+    let tried = exactly(op, safe(&left), safe(&right))?;
+    if tried.can_overflow {
+        return Ok(null(tried.value_type).instead_of(&[left, right]));
+    }
+    Ok(Value {
+        literal: Some(Literal::Null),
+        ..exactly(op, left, right)?
+    })
 }
 
 /// Writes a sign before a number or null.
@@ -92,7 +98,7 @@ pub(super) fn signed(value: Value, is_minus: bool) -> Value {
         let is_negative = (is_negative != is_minus) && !number.is_zero();
         return Value::number(number, is_negative);
     }
-    if value.value_type == Type::Null {
+    if value.is_null() {
         return value;
     }
     let sign = if is_minus { '-' } else { '+' };
@@ -121,7 +127,7 @@ fn null_like(null: &Value, other: &Value) -> Value {
 /// As a floating-point number, if that keeps all digits. A number that was rounded has the
 /// wrong ones: a small quotient can even be 0.
 pub(super) fn double(value: Value, side: Side) -> Calculated {
-    if let Error::AtMost(_) = value.error {
+    if value.can_be_lost() {
         return Err(Problem::Inexact(side));
     }
     match value.value_type.digits() {
@@ -175,6 +181,12 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
         _ => None,
     };
     let error = error(op, &left, &right, plan, even.is_some())?;
+    let scale = |it: &Value| it.room().map_or(0, |it| it.after);
+    let is_rounded = match op {
+        ArithmeticOp::Multiply => scale(&left).saturating_add(scale(&right)) > plan.result.after,
+        ArithmeticOp::Divide => even.is_none(),
+        _ => false,
+    };
     let is_exact = left.error == Error::None;
     let quotient = match error {
         Error::AtMost(_) => Quotient::after(op, &left, &right),
@@ -183,6 +195,7 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
     let value = with_plan(op, left, right, plan)?;
     let value = Value {
         error,
+        is_rounded: value.is_rounded || is_rounded,
         quotient,
         ..value
     };
@@ -222,7 +235,7 @@ fn error(
     plan: Plan,
     is_even: bool,
 ) -> Result<Error, Problem> {
-    if op == ArithmeticOp::Divide && matches!(right.error, Error::AtMost(_)) {
+    if op == ArithmeticOp::Divide && right.can_be_lost() {
         return Err(Problem::Inexact(Side::Right));
     }
     let worst = left.error.max(right.error);

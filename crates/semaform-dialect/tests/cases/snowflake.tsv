@@ -362,3 +362,11 @@ count-null	COUNT(CAST(NULL AS VARCHAR))	decimal(15,0)	none	count nulls
 count-distinct-null	COUNT(DISTINCT CASE WHEN "FLAG" THEN CAST(NULL AS VARCHAR) END)	decimal(15,0)	none	count nulls case
 min-id	MIN("ID")	decimal(38,0)	none	min-max
 approx-count-filter	DIA001 at APPROX_COUNT_DISTINCT(orders.status) FILTER (WHERE orders.flag)	-	-	approx-nulls
+null-cast-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END + CAST(1 AS INTEGER)	-	-	nulls
+estimate-rounded-divisor	DIA009 at COALESCE(1 / 3000000000000, APPROX_COUNT_DISTINCT(orders.status))	-	-	approx-count
+null-cast-times-wide	CAST(NULL AS NUMBER(38, 0))	decimal(38,0)	none	nulls number-casts
+null-times-sum	CAST(NULL AS NUMBER(38, 0))	decimal(38,0)	none	nulls number-casts
+average-large-filter	DIA002 at AVG(1e26) FILTER (WHERE flag)	-	-	sum
+median-large-filter	DIA002 at MEDIAN(5e25) FILTER (WHERE flag)	-	-	percentile
+median-literal	CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST('10000000000000000000000000' AS NUMBER(26, 0))) AS NUMBER(26, 0)) - CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST('-10000000000000000000000000' AS NUMBER(26, 0))) AS NUMBER(26, 0)) AS NUMBER(38, 12)) / CAST('2' AS NUMBER(1, 0)) AS NUMBER(27, 1))	decimal(27,1)	none	percentile add divide numbers number-casts
+nullif-scales	CAST(CASE WHEN CAST('1' AS NUMBER(2, 1)) = CAST('0.5' AS NUMBER(2, 1)) THEN NULL ELSE CAST('1' AS NUMBER(1, 0)) END AS NUMBER(38, 0))	decimal(38,0)	none	nullif case numbers number-casts nulls
