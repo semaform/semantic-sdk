@@ -265,6 +265,7 @@ test_a_release_uses_its_own_lists() {
     commit_all
     echo 'semaform-model/src/lib.rs | QXZQ | y' >>"$copy/release/allowed-text.txt"
     echo word-that-is-nowhere >"$mine/words"
+    unset SEMAFORM_BUILD
     SEMAFORM_PRIVATE_WORDS=$mine/words check --release HEAD
     expect copy failed "the scripts are not those of the commit"
     if grep -q QXZQ "$mine/output"; then fail "the text is shown"; fi
@@ -604,7 +605,7 @@ test_consumer_passes() {
 
 test_consumer_other_source() {
     repository
-    replace release/check.sh 'overrides "$consumer" $crates' 'overrides "$consumer" semaform-expr semaform-adbc'
+    replace release/lib.sh 'overrides "$1" $crates' 'overrides "$1" semaform-expr semaform-adbc'
     # Without a network, so that it does not matter what crates.io has.
     CARGO_NET_OFFLINE=true check --allow-dirty --steps 1-3,6
     expect "outside program" failed
@@ -616,6 +617,19 @@ test_consumer_lacks_a_crate() {
 ' ''
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "the outside program does not use semaform-adbc from a registry"
+}
+
+# The lock file has a version that the packages do not have. Nothing of it may run.
+test_nothing_runs_from_elsewhere() {
+    repository
+    replace release/lib.sh 'same_source() {' 'same_source() { return 1
+'
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program does not use the packages"
+    if grep -q 'Compiling' "$mine/output"; then fail "it was built"; fi
+    check --allow-dirty --steps 1-3,7
+    expect "lowest Rust" failed "the outside program does not use the packages"
+    if grep -q 'Compiling' "$mine/output"; then fail "it was built"; fi
 }
 
 test_consumer_uses_a_folder() {
@@ -632,8 +646,8 @@ test_consumer_old_lock() {
 version = "0.1.0"' 'name = "semaform-model"
 version = "0.0.9"'
     check --allow-dirty --steps 1-3,6
-    expect "outside program" failed "--update-consumer-lock"
-    sh "$copy/release/check.sh" --allow-dirty --update-consumer-lock >"$mine/output" 2>&1 ||
+    expect "outside program" failed "Run: sh release/check.sh --update-consumer-lock --allow-dirty"
+    sh "$copy/release/check.sh" --update-consumer-lock --allow-dirty >"$mine/output" 2>&1 ||
         fail "$(cat "$mine/output")"
     cmp "$copy/release/consumer/Cargo.lock" "$root/release/consumer/Cargo.lock"
 }
@@ -660,6 +674,234 @@ test_no_toolchain() {
     replace Cargo.toml 'rust-version = "1.91"' 'rust-version = "1.85.9"'
     check --allow-dirty --steps 1-3,7
     expect "lowest Rust" failed "rustup toolchain install 1.85.9 --profile minimal"
+}
+
+# Runs the evidence script of the copy with an empty folder `$mine/evidence`. Sets `status`.
+evidence() {
+    rm -rf "$mine/evidence"
+    set +e
+    sh "$copy/release/evidence.sh" --out "$mine/evidence" "$@" >"$mine/output" 2>&1
+    status=$?
+    set -e
+}
+
+# reports STEP STATE [TEXT]: a line of the table in the report.
+reports() {
+    grep -F "| $1 | $2 |" "$mine/evidence/report.md" | grep -qF -- "${3:-}" ||
+        fail "no line '$1 $2 ${3:-}' in the report. $(grep '^| ' "$mine/evidence/report.md"; tail -20 "$mine/output")"
+}
+
+# Lets the copy publish, in one more commit, and makes a list of private words.
+candidate_commit() {
+    allow_publishing "$copy"
+    commit_all
+    echo word-that-is-nowhere >"$mine/words"
+}
+
+test_evidence() {
+    repository
+    evidence --steps 1-4
+    test "$status" -eq 0 || fail "$(tail -40 "$mine/output")"
+    folder=$mine/evidence
+    test "$(cd "$folder" && find . -type f | grep -v -e '\.crate$' -e '/contents/' | LC_ALL=C sort | tr '\n' ' ')" = \
+        "./NOTICES.md ./SHA256SUMS.REHEARSAL ./report.md ./sbom.cdx.json " || fail "$(find "$folder" -type f)"
+    for file in report.md NOTICES.md SHA256SUMS.REHEARSAL; do
+        head -n 1 "$folder/$file" | grep -q REHEARSAL || fail "$file is not marked"
+    done
+    jq -e '.metadata.component | .name == "semaform-sdk" and (.description | contains("REHEARSAL"))' \
+        "$folder/sbom.cdx.json" >/dev/null || fail "the SBOM is not marked"
+    reports compatibility "NOT RUN" "no earlier release"
+    reports "newest versions" passed
+    reports tests "NOT RUN" "not asked for"
+
+    # Nothing of this computer, and not the outside program.
+    if grep -nE 'file:|/Users/|/home/|/tmp|/var/folders|outside-program' -r "$folder" --include='*.md' \
+        --include='*.json' --include='SHA*'; then fail "a path"; fi
+    jq -e 'all(.components[]; (.licenses | length) > 0)
+        and (has("serialNumber") or (.metadata | has("timestamp")) | not)
+        and ([.dependencies[].dependsOn[]?] - [.components[]."bom-ref"] == [])' \
+        "$folder/sbom.cdx.json" >/dev/null || fail "the SBOM is not complete"
+
+    # The same packages in both, and in what Cargo says.
+    (cd "$copy" && cargo tree --locked --target all -e normal,build --prefix none -f '{p}' \
+        -p semaform-model -p semaform-expr -p semaform-adbc) | awk 'NF { print $1, substr($2, 2) }' |
+        LC_ALL=C sort -u >"$mine/tree"
+    jq -r '.components[] | "\(.name) \(.version)"' "$folder/sbom.cdx.json" | LC_ALL=C sort |
+        diff "$mine/tree" - || fail "the SBOM differs"
+    sed -n 's/^- `\(.*\)`$/\1/p' "$folder/NOTICES.md" | LC_ALL=C sort -u |
+        diff "$mine/tree" - || fail "the notices differ"
+
+    # The same again for the same commit.
+    mv "$folder" "$mine/first"
+    sleep 2
+    evidence --steps 1-4
+    for each in "$mine/first" "$folder"; do
+        grep -vE '^Made on |^\| (known problems|newest versions) ' "$each/report.md" >"$mine/new"
+        mv "$mine/new" "$each/report.md"
+    done
+    diff -r "$mine/first" "$folder" || fail "they differ"
+}
+
+test_release_needs_permission() {
+    repository
+    echo word >"$mine/words"
+    unset SEMAFORM_BUILD
+    SEMAFORM_PRIVATE_WORDS=$mine/words evidence --release HEAD
+    test "$status" -ne 0 || fail "it was accepted"
+    grep -q 'does not allow publishing' "$mine/output" || fail "$(cat "$mine/output")"
+    test ! -e "$mine/evidence" || fail "something was written"
+}
+
+test_release_needs_private_words() {
+    repository
+    candidate_commit
+    unset SEMAFORM_BUILD
+    evidence --release HEAD
+    test "$status" -ne 0 || fail "it was accepted"
+    grep -q 'needs SEMAFORM_PRIVATE_WORDS' "$mine/output" || fail "$(cat "$mine/output")"
+    test ! -e "$mine/evidence" || fail "something was written"
+}
+
+test_release_refuses_other_settings() {
+    repository
+    candidate_commit
+    export SEMAFORM_PRIVATE_WORDS="$mine/words"
+    for wrong in "--steps 1-3" "--only licences"; do
+        evidence --release HEAD $wrong
+        test "$status" -eq 2 || fail "$wrong gives $status"
+    done
+    for name in SEMAFORM_ADVISORIES SEMAFORM_BUILD SEMAFORM_CRATES; do
+        (
+            unset SEMAFORM_BUILD
+            export "$name=$mine/none"
+            evidence --release HEAD
+            test "$status" -eq 2 && grep -q "$name" "$mine/output"
+        ) || fail "$name is accepted"
+    done
+}
+
+test_release_is_not_changed() {
+    repository
+    candidate_commit
+    commit=$(git -C "$copy" rev-parse HEAD)
+    unset SEMAFORM_BUILD
+    SEMAFORM_PRIVATE_WORDS=$mine/words evidence --release HEAD
+    test "$status" -eq 0 || fail "$(tail -40 "$mine/output")"
+    folder=$mine/evidence
+    if grep -rl REHEARSAL "$folder" --include='*.md' --include='*.json' --include='SHA*' --exclude-dir=source; then
+        fail "it is marked as a rehearsal"
+    fi
+    grep -q "$commit" "$folder/report.md"
+    test -z "$(git -C "$folder/source" status --porcelain)" || fail "the source was changed"
+    for file in "$folder"/packages/*.crate; do
+        tar -xzOf "$file" "$(basename "$file" .crate)/.cargo_vcs_info.json" |
+            jq -e --arg commit "$commit" '.git.sha1 == $commit and (.git | has("dirty") | not)' >/dev/null ||
+            fail "$file is not of the commit"
+    done
+    (cd "$folder/source" && cargo publish --dry-run --no-verify --locked -p semaform-model \
+        --target-dir "$mine/dry")
+    sum=$(checksum "$(find "$mine/dry" -name 'semaform-model-*.crate' | head -n 1)")
+    grep -q "^$sum  packages/semaform-model-" "$folder/SHA256SUMS" || fail "another checksum"
+}
+
+test_new_licence() {
+    repository
+    sh "$copy/release/evidence.sh" --licences >"$mine/output" 2>&1 || fail "$(cat "$mine/output")"
+    replace release/deny.toml '    "ISC",
+' ''
+    commit_all
+    if sh "$copy/release/evidence.sh" --licences >"$mine/output" 2>&1; then fail "it was accepted"; fi
+    grep -q libloading "$mine/output" || fail "$(cat "$mine/output")"
+}
+
+test_licences_are_those_of_the_audit() {
+    documented=$(sed -n '/^## Dependencies/,/^## Open/s/^| \([A-Z][A-Za-z0-9.-]*\)[ ,].*/\1/p' "$root/docs/provenance.md" |
+        grep -v '^Licence$' | LC_ALL=C sort)
+    for file in deny about; do
+        sed -nE '/^(allow|accepted) = \[/,/^]/s/^    "(.*)",$/\1/p' "$root/release/$file.toml" >"$mine/list" 2>/dev/null
+        test "$(LC_ALL=C sort "$mine/list")" = "$documented" || fail "$file.toml has others: $(cat "$mine/list")"
+    done
+}
+
+test_wrong_tools() {
+    repository
+    mkdir "$mine/bin"
+    printf '#!/bin/sh\necho cargo-deny 0.0.1\n' >"$mine/bin/cargo-deny"
+    chmod +x "$mine/bin/cargo-deny"
+    version=$(sed -n 's/^cargo-deny \([0-9.]*\).*/\1/p' "$copy/release/tools.txt")
+    if PATH=$mine/bin:$PATH sh "$copy/release/evidence.sh" --licences >"$mine/output" 2>&1; then
+        fail "another version is accepted"
+    fi
+    grep -q "cargo install --locked cargo-deny --version $version" "$mine/output" || fail "$(cat "$mine/output")"
+    replace release/tools.txt "cargo-deny $version" "cargo-none 1.2.3"
+    if sh "$copy/release/evidence.sh" --licences >"$mine/output" 2>&1; then fail "a missing tool is accepted"; fi
+    grep -q "cargo-deny is not in release/tools.txt" "$mine/output" || fail "$(cat "$mine/output")"
+}
+
+# A record that says that the model, and only the model, is public in 0.1.0.
+record() {
+    mkdir -p "$copy/docs/releases"
+    printf '| Crate | State | Since | Checksum on crates.io |\n|---|---|---|---|\n| semaform-model | public | 2027-01-01 | 0 |\n| semaform-expr | absent | | |\n' \
+        >"$copy/docs/releases/0.1.0.md"
+}
+
+test_compatibility() {
+    repository
+    record
+    commit_all
+    evidence --only compatibility
+    reports "compatibility" failed "git fetch --tags"
+    test "$status" -ne 0
+
+    git -C "$copy" tag v0.1.0
+    printf '\n/// Old.\npub fn old_function() {}\n' >>"$copy/crates/semaform-model/src/lib.rs"
+    git -C "$copy" -c user.name=test -c user.email=test@invalid commit -q -a -m old
+    git -C "$copy" tag -f v0.1.0 >/dev/null
+    git -C "$copy" -c user.name=test -c user.email=test@invalid revert --no-edit HEAD >/dev/null
+    evidence --only compatibility
+    reports "compatibility semaform-model" failed "0.1.0"
+    reports "compatibility semaform-expr" "NOT RUN" "not public yet"
+    grep -q old_function "$mine/output" || fail "it does not name the function"
+    test "$status" -ne 0
+
+    replace Cargo.toml 'version = "0.1.0"' 'version = "0.2.0"'
+    replace crates/semaform-expr/Cargo.toml 'version = "0.1.0"' 'version = "0.2.0"'
+    (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
+    commit_all
+    evidence --only compatibility
+    reports "compatibility semaform-model" passed "0.1.0"
+    test "$status" -eq 0 || fail "$(tail -20 "$mine/output")"
+}
+
+# A made-up database with a problem in the crate $1. The tests never ask the real one.
+database() {
+    rm -rf "$mine/db" "$mine/db-copy"
+    mkdir -p "$mine/db/crates/$1"
+    printf '```toml\n[advisory]\nid = "RUSTSEC-2020-9999"\npackage = "%s"\ndate = "2020-01-01"\n\n[versions]\npatched = []\n```\n\n# Made up\n\nFor a test.\n' \
+        "$1" >"$mine/db/crates/$1/RUSTSEC-2020-9999.md"
+    git -C "$mine/db" init -q -b main
+    git -C "$mine/db" add -A
+    git -C "$mine/db" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false commit -q -m db
+    printf '[advisories]\ndb-urls = ["https://advisories.invalid/db"]\ndb-path = "%s"\n' "$mine/db-copy" >"$mine/advisories.toml"
+    export SEMAFORM_ADVISORIES="$mine/advisories.toml" GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.file://$mine/db.insteadOf" GIT_CONFIG_VALUE_0=https://advisories.invalid/db
+}
+
+test_known_problems() {
+    repository
+    database libloading
+    evidence --only "known problems"
+    test "$status" -ne 0 || fail "it passed"
+    reports "known problems" failed "RUSTSEC-2020-9999 in libloading"
+    database a-crate-that-we-do-not-use
+    evidence --only "known problems"
+    test "$status" -eq 0 || fail "$(tail -20 "$mine/output")"
+    reports "known problems" passed "$(git -C "$mine/db" rev-parse HEAD)"
+    database libloading
+    rm -rf "$mine/db"
+    evidence --only "known problems"
+    test "$status" -ne 0 || fail "it passed without a database"
+    reports "known problems" failed "could not be checked"
 }
 
 failed=0

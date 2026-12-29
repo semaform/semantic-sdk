@@ -1,0 +1,13 @@
+# Changes
+
+All crates have the same version. `docs/compatibility.md` says what a version promises.
+
+## Unreleased
+
+The first version. It supports Apache Ossie `0.3.0.dev0`, as of commit `f04ba81`, and needs Rust 1.91.
+
+- `semaform-model` loads and checks semantic models in YAML and JSON.
+- `semaform-expr` parses their portable SQL expressions, finds what names refer to and how datasets join, and
+  checks types and metrics.
+- `semaform-adbc` finds and loads ADBC drivers with pinned checksums, opens connections, runs statements
+  and looks up tables. Statements were not tested with a real Snowflake or Databricks account.

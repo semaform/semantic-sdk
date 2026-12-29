@@ -65,6 +65,9 @@ if [ "$mode" = release ]; then
     test -n "$commit" || usage "--release needs a commit"
     test -z "$dirty$update" && test "$chosen" = 1-7 && test -n "$out" ||
         usage "--release needs --out, and does not go with --allow-dirty or --steps"
+    for name in SEMAFORM_BUILD SEMAFORM_CRATES; do
+        test -z "$(printenv "$name")" || usage "a release does not take $name"
+    done
 fi
 
 if [ -n "$update" ]; then
@@ -324,6 +327,7 @@ if wants 5; then
             locked=
             overrides "$work/tests/$name" $needed
         fi
+        same_source "$work/tests/$name" "$crate" || die "another $crate or one it needs would be used"
         inventory "$source" "$crate" -p "$crate" --locked >"$work/$crate.workspace"
         inventory "$work/tests/$name" "$crate" $locked >"$work/$crate.package"
         account_for_tests "$crate" "$work/$crate.workspace" "$work/$crate.package" \
@@ -332,7 +336,6 @@ if wants 5; then
     if [ -s "$work/problems" ]; then die "$(cat "$work/problems")"; fi
     for crate in $crates; do
         name=$crate-$(candidate "$crate")
-        same_source "$work/tests/$name" "$crate" || die "another $crate or one it needs was used"
         locked=--locked
         if [ -e "$work/tests/$name/.cargo/config.toml" ]; then locked=; fi
         (cd "$work/tests/$name" && cargo test $locked --target-dir "$build") >"$work/output" 2>&1 || {
@@ -353,15 +356,10 @@ else
     not_run "not asked for"
 fi
 
-# Makes a copy of the outside program that takes the crates from the packages.
 consumer=$work/consumer
-copy_consumer() {
-    cp -R "$source/release/consumer" "$consumer"
-    overrides "$consumer" $crates
-}
 
 if [ -n "$update" ]; then
-    copy_consumer
+    copy_consumer "$consumer"
     # Cargo keeps the versions of this file for all that the program needs, and drops the rest.
     cp "$source/Cargo.lock" "$consumer/Cargo.lock"
     same_source "$consumer" $crates || die "the outside program does not use the packages"
@@ -373,7 +371,7 @@ fi
 
 if wants 6; then
     begin "outside program"
-    copy_consumer
+    copy_consumer "$consumer"
     (cd "$consumer" && cargo metadata --no-deps --format-version 1) >"$work/consumer.json" ||
         die "cannot read the manifest of the outside program"
     for crate in $crates; do
@@ -383,10 +381,11 @@ if wants 6; then
             die "the outside program does not use $crate from a registry"
     done
     (cd "$consumer" && cargo metadata --locked --format-version 1) >/dev/null ||
-        die "release/consumer/Cargo.lock does not fit. Run: sh release/check.sh --update-consumer-lock"
+        die "release/consumer/Cargo.lock does not fit. Run: sh release/check.sh --update-consumer-lock${dirty:+ --allow-dirty}"
+    # Before anything of them runs.
+    same_source "$consumer" $crates || die "the outside program does not use the packages"
     (cd "$consumer" && cargo run --locked --target-dir "$build") >&2 ||
         die "the outside program fails"
-    same_source "$consumer" $crates || die "the outside program did not use the packages"
     pass
 else
     step="outside program"
@@ -395,7 +394,7 @@ fi
 
 if wants 7; then
     begin "lowest Rust"
-    test -d "$consumer" || copy_consumer
+    test -d "$consumer" || copy_consumer "$consumer"
     lowest=$(jq -r --arg name "${crates%%[!a-z-]*}" \
         '.packages[] | select(.name == $name) | .rust_version // ""' "$work/workspace.json")
     test -n "$lowest" || die "the crates do not say which Rust version they need"
@@ -408,9 +407,9 @@ if wants 7; then
         "rustc $lowest."* | "rustc $lowest "*) ;;
         *) die "$lowest_rustc is not Rust $lowest" ;;
     esac
+    same_source "$consumer" $crates || die "the outside program does not use the packages"
     (cd "$consumer" && RUSTC=$lowest_rustc "$lowest_cargo" build --locked \
         --target-dir "$build/lowest") >&2 || die "it does not build with Rust $lowest"
-    same_source "$consumer" $crates || die "the outside program did not use the packages"
     pass "$lowest"
 else
     step="lowest Rust"

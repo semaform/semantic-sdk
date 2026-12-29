@@ -176,6 +176,12 @@ overrides() {
     } >"$folder/.cargo/config.toml"
 }
 
+# copy_consumer FOLDER: copies the outside program there. It takes the crates from the packages.
+copy_consumer() {
+    cp -R "$source/release/consumer" "$1"
+    overrides "$1" $crates
+}
+
 # same_source FOLDER CRATE...: the approved crates that a build in the folder uses are all there
 # once, in the version being checked and from their packages. The named ones have to be there.
 same_source() {

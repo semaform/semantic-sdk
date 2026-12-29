@@ -1,0 +1,12 @@
+# The same licences as in deny.toml. If a crate offers several, the first one here is taken.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "ISC",
+    "Zlib",
+]
+# What only tests need does not reach a user, and neither does the outside program.
+ignore-dev-dependencies = true
+private = { ignore = true }

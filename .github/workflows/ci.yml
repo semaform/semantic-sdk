@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,7 +52,12 @@ jobs:
       - name: Install the lowest Rust version
         run: rustup toolchain install "$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install cargo-deny
+        run: |
+          version=$(sed -n 's/^cargo-deny //p' release/tools.txt)
+          cargo install --locked cargo-deny --version "$version"
       - run: sh release/check.sh
+      - run: sh release/evidence.sh --licences
 
   release-scripts:
     runs-on: ubuntu-latest
@@ -64,4 +70,43 @@ jobs:
       - name: Install the lowest Rust version
         run: rustup toolchain install "$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the tools
+        run: |
+          grep -v '^#' release/tools.txt | while read -r tool version arguments; do
+            cargo install --locked "$tool" --version "$version" $arguments
+          done
       - run: sh release/tests.sh
+
+  # What an approval would be based on. A rehearsal, since main does not allow publishing.
+  evidence:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The last release is compared, which needs its tag.
+          fetch-depth: 0
+          fetch-tags: true
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install the lowest Rust version
+        run: rustup toolchain install "$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the tools
+        run: |
+          grep -v '^#' release/tools.txt | while read -r tool version arguments; do
+            cargo install --locked "$tool" --version "$version" $arguments
+          done
+      - run: sh release/evidence.sh --out "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence
+          path: |
+            ${{ runner.temp }}/evidence/packages
+            ${{ runner.temp }}/evidence/contents
+            ${{ runner.temp }}/evidence/*.md
+            ${{ runner.temp }}/evidence/*.json
+            ${{ runner.temp }}/evidence/SHA*
+          if-no-files-found: ignore
