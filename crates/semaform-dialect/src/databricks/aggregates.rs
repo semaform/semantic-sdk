@@ -2,7 +2,7 @@
 
 use semaform_expr::{Arguments, ArithmeticOp, Call, Direction, Expr, ExprKind, Function, Literal};
 
-use super::arithmetic::{calculate, with_plan};
+use super::arithmetic::{calculate, double, with_plan};
 use super::cast::typed_null;
 use super::number::{self, MAX_SCALE, Plan};
 use super::rounding::{Rounding, round};
@@ -12,7 +12,7 @@ use super::write::{At, Made, Walk};
 use crate::refusal::Code;
 use crate::shared::dialect::{Kind, Use};
 use crate::shared::error::Error;
-use crate::shared::exact::{Digits, KEPT, Number};
+use crate::shared::exact::{Digits, KEPT, Number, ROOM};
 use crate::shared::problems::{DOUBLE_DIGITS, Problem, Side};
 
 /// The most digits that a sum has by the page of Databricks and by Spark.
@@ -125,13 +125,13 @@ impl Walk<'_> {
         let [item] = items else {
             return Err(self.not_written(call, at));
         };
-        let value = self.filtered(call, item)?;
+        let (value, literal) = self.of_rows_kept(call, item)?;
         self.need_number(&value, item)?;
         self.summable(&value, item)?;
         if is_distinct {
             self.exact(&value, item.into())?;
         }
-        Ok(sum_of(value, is_distinct))
+        self.with_room(sum_of(value, is_distinct), literal, at)
     }
 
     /// Each row would add to the error of a sum, and its digits need room.
@@ -240,7 +240,12 @@ impl Walk<'_> {
             )
         };
         let made = self.calculated(ArithmeticOp::Divide, sum_of(value, false), count, item, at)?;
-        self.with_room(made, literal, at)
+        let mut made = self.with_room(made, literal, at)?;
+        if literal.is_some_and(|it| it.digits().before > ROOM) {
+            // Rounding it by its operands would not know how many digits they need.
+            made.quotient = None;
+        }
+        Ok(made)
     }
 
     /// The sum of both middle values, divided by 2. They are the same for an odd count.
@@ -332,12 +337,10 @@ impl Walk<'_> {
         };
         let number = self.fraction(fraction)?;
         if !is_safe_fraction(number) {
-            let text = self.text(at);
             let message = format!("Databricks could take the next row for {number}");
-            let hint = text
-                .to_ascii_uppercase()
-                .starts_with("PERCENTILE_DISC")
-                .then(|| "use `PERCENTILE_CONT`, which is between two rows".to_owned());
+            let is_possible = value.value_type.is_number() && double(value, Side::Left).is_ok();
+            let hint =
+                is_possible.then(|| "use `PERCENTILE_CONT`, which is between two rows".to_owned());
             return Err(self.refuse(fraction.into(), Code::NoEquivalent, message, hint));
         }
         self.need_number(&value, item)?;

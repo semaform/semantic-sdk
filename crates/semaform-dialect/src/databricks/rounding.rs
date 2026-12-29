@@ -85,8 +85,9 @@ fn half() -> Result<Value, Problem> {
 /// Rounds a number and the same without its sign, since `FLOOR` goes down and not to zero.
 fn in_steps(value: Value, given: Digits, digits: i8, how: Rounding) -> Calculated {
     let is_half = how == Rounding::HalfAway;
-    // The least number of digits before the point that has to work, and all of a literal.
-    let least = match value.number_literal() {
+    // The least number of digits before the point that has to work, and all of a literal. Zero
+    // has none.
+    let least = match value.number_literal().filter(|it| !it.0.is_zero()) {
         Some((number, _)) => number.digits().before,
         None => given.before.min(ROOM),
     };

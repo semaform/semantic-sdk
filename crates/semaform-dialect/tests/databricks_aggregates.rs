@@ -121,6 +121,39 @@ fn a_sum_is_cast_before_use() {
 }
 
 #[test]
+fn a_literal_has_room_in_what_is_made_of_it() {
+    let columns = [("x", decimal(12, 2)), ("f", Type::Boolean)];
+    for expression in [
+        "SUM(1e31)",
+        "SUM(DISTINCT 1e31)",
+        "SUM(1e31) FILTER (WHERE source.f)",
+        "ROUND(AVG(1e25), 10)",
+    ] {
+        let refused = render(expression, &columns).expect_err(expression);
+        assert!(!refused.refusals.is_empty(), "{expression}");
+    }
+    assert!(render("SUM(1e30)", &columns).is_ok());
+    let made = rendered("ROUND(AVG(3), 10)", decimal(12, 2));
+    let rows = numbers(&["1", "2"]);
+    assert_eq!(over(&made, (12, 2), &rows), Some(read("3")));
+}
+
+#[test]
+fn the_hint_for_a_fraction_can_be_written() {
+    let percentile = |name| format!("{name}(0.07) WITHIN GROUP (ORDER BY source.x)");
+    for (column, has_hint) in [
+        (decimal(12, 2), true),
+        (Type::Double, true),
+        (Type::BigInt, false),
+    ] {
+        let (code, hint) = refused(&percentile("PERCENTILE_DISC"), column);
+        assert_eq!((code, hint.is_some()), (Code::NoEquivalent, has_hint));
+        let instead = render(&percentile("PERCENTILE_CONT"), &[("x", column)]);
+        assert_eq!(instead.is_ok(), has_hint);
+    }
+}
+
+#[test]
 fn medians_are_exact() {
     let column = (12, 2);
     let median = rendered("MEDIAN(source.x)", decimal(12, 2));
