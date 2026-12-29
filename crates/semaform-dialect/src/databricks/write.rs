@@ -1,8 +1,11 @@
 //! Literals, chains, and one type for several operands.
 
-use semaform_expr::{Cast, Chain, Expr, Extract, Like, Literal, LiteralType, Sign, TypedLiteral};
+use semaform_expr::{
+    ArithmeticOp, Chain, Expr, Extract, Like, Literal, LiteralType, Sign, TypedLiteral,
+};
 
 use super::Databricks;
+use super::arithmetic::{self, calculate};
 use super::literals;
 use super::number::{self, MAX_SCALE};
 use super::types::Type;
@@ -10,9 +13,10 @@ use super::value::{self, Value};
 use crate::refusal::Code;
 use crate::shared::conditions::joined;
 use crate::shared::dialect::{Kind, Use};
+use crate::shared::error::Error;
 use crate::shared::exact::{Digits, Number};
-use crate::shared::problems::DOUBLE_DIGITS;
-use crate::shared::walk;
+use crate::shared::problems::{Problem, Side};
+use crate::shared::walk::{self, symbol};
 pub(super) use crate::shared::walk::{At, Stop};
 
 pub(super) type Walk<'a> = walk::Walk<'a, Databricks>;
@@ -58,42 +62,125 @@ impl Walk<'_> {
         self.temporal(&literal.value, target, at)
     }
 
-    pub(super) fn no_time(&mut self, at: At<'_>) -> Stop {
-        self.no_equivalent(at, "a time needs a type of Databricks that is in Beta")
+    pub(super) fn sign(&mut self, sign: &Sign) -> Made {
+        let operand = self.value(&sign.operand)?;
+        if operand.value_type != Type::Null && !operand.value_type.is_number() {
+            return Err(self.wrong_type((&sign.operand).into(), operand.value_type, "a number"));
+        }
+        Ok(arithmetic::signed(operand, sign.negative))
     }
 
-    /// A literal that is read as a date or timestamp.
-    pub(super) fn temporal(&mut self, text: &str, target: Type, at: At<'_>) -> Made {
-        let (sql, form) = match target {
-            Type::Date => (literals::date(text), "a date is written as `2024-01-15`"),
-            _ => (
-                literals::timestamp(text),
-                "a timestamp is written as `2024-01-15 10:30:00`, with at most six digits of a \
-                 second",
-            ),
+    pub(super) fn chain(&mut self, chain: &Chain, part: &Expr) -> Made {
+        let operands = std::iter::once(&chain.first);
+        let operands = self.values(operands.chain(chain.rest.iter().map(|it| &it.operand)))?;
+        self.steps(chain, part, operands)
+    }
+
+    /// Not in `chain`, so that nested ones need less of the stack.
+    fn steps(&mut self, chain: &Chain, part: &Expr, operands: Vec<Operand<'_>>) -> Made {
+        let mut operands = operands.into_iter();
+        let Some(mut left) = operands.next() else {
+            return Err(Stop);
         };
-        let Some(sql) = sql else {
-            let text = self.short(at);
-            let message = format!("`{text}` is not {} that exists; {form}", target.describe());
-            return Err(self.refuse(at, Code::BadLiteral, message, None));
+        // The operands of the last step, if it was a division that a product follows.
+        let mut divided: Option<(Value, Value)> = None;
+        for (index, (step, right)) in chain.rest.iter().zip(operands).enumerate() {
+            let at = At::Step(part, index);
+            if step.op == ArithmeticOp::Concat {
+                let made = self.concat(left, right)?;
+                self.within_limit(&made, at)?;
+                left = (made, at);
+                divided = None;
+                continue;
+            }
+            let next = chain.rest.get(index.saturating_add(1)).map(|it| it.op);
+            let keeps = step.op == ArithmeticOp::Divide && next == Some(ArithmeticOp::Multiply);
+            let kept = keeps.then(|| (left.0.clone(), right.0.clone()));
+            let made = match calculate(step.op, left.0.clone(), right.0.clone()) {
+                Ok(made) => made,
+                Err(problem) => {
+                    // `a / b * c` can fail where `a * c / b` does not.
+                    let hint = divided
+                        .filter(|_| matches!(problem, Problem::TooInexact | Problem::TooWide))
+                        .and_then(|(a, b)| {
+                            let product = calculate(ArithmeticOp::Multiply, a, right.0.clone());
+                            calculate(ArithmeticOp::Divide, product.ok()?, b).ok()?;
+                            self.reordered(chain, index)
+                        });
+                    let hint = hint.or_else(|| match problem {
+                        Problem::TooWide => self.narrower(step.op, &left, &right),
+                        _ => None,
+                    });
+                    return Err(self.not_calculated(problem, at, left.1, right.1, hint));
+                }
+            };
+            self.within_limit(&made, at)?;
+            left = (made, at);
+            divided = kept;
+        }
+        Ok(left.0)
+    }
+
+    /// How to cast the operands to fewer digits, if that is enough.
+    fn narrower(
+        &self,
+        op: ArithmeticOp,
+        left: &Operand<'_>,
+        right: &Operand<'_>,
+    ) -> Option<String> {
+        const PRECISION: u8 = 18;
+        const SCALE: u8 = 6;
+        // The operand as a cast, or as it is.
+        let cast = |(value, at): &Operand<'_>| {
+            let digits = value.value_type.digits()?;
+            let scale = digits.after.min(SCALE);
+            // Without a name, which always has backticks, it is the same number in every row, and
+            // could lose its digits in all of them.
+            let is_wide = digits.precision() > PRECISION
+                && value.error == Error::None
+                && value.sql.contains('`');
+            is_wide.then(|| {
+                let text = self.text(*at);
+                let cast = Value::new(
+                    "",
+                    Type::Decimal {
+                        precision: PRECISION,
+                        scale,
+                    },
+                );
+                (
+                    cast,
+                    format!("CAST({text} AS DECIMAL({PRECISION}, {scale}))"),
+                )
+            })
         };
-        Ok(Value {
-            is_never_null: true,
-            ..Value::new(sql, target)
+        let plain = |(value, at): &Operand<'_>| Some((value.clone(), self.operand_text(*at)));
+        let tries = [
+            (plain(left), cast(right)),
+            (cast(left), plain(right)),
+            (cast(left), cast(right)),
+        ];
+        tries.into_iter().find_map(|(left, right)| {
+            let ((left, left_text), (right, right_text)) = (left?, right?);
+            calculate(op, left, right).ok()?;
+            let op = symbol(op);
+            Some(format!(
+                "use fewer digits, as in `{left_text} {op} {right_text}`"
+            ))
         })
     }
 
-    pub(super) fn sign(&mut self, sign: &Sign) -> Made {
-        let _ = self.value(&sign.operand)?;
-        Err(self.no_equivalent((&sign.operand).into(), "a sign cannot be written yet"))
-    }
-
-    pub(super) fn chain(&mut self, _: &Chain, part: &Expr) -> Made {
-        Err(self.no_equivalent(part.into(), "this cannot be calculated yet"))
-    }
-
-    pub(super) fn cast(&mut self, _: &Cast, part: &Expr) -> Made {
-        Err(self.no_equivalent(part.into(), "this cannot be cast yet"))
+    /// The text of `a / b * c` as `a * c / b`, where `c` belongs to this step.
+    fn reordered(&self, chain: &Chain, step: usize) -> Option<String> {
+        let divisor = chain.rest.get(step.checked_sub(1)?)?;
+        let factor = chain.rest.get(step)?;
+        let mut text = self.operand_text((&chain.first).into());
+        let before = chain.rest.get(..step.checked_sub(1)?)?;
+        for step in before.iter().chain([factor, divisor]) {
+            let operand = self.operand_text((&step.operand).into());
+            text.push_str(&format!(" {} {operand}", symbol(step.op)));
+        }
+        Some(format!("multiply first, as in `{text}`"))
     }
 
     pub(super) fn extract(&mut self, _: &Extract, at: At<'_>) -> Made {
@@ -258,13 +345,10 @@ impl Walk<'_> {
 
     /// A number in floating point, if that keeps all of its digits.
     pub(super) fn double(&mut self, value: Value, at: At<'_>) -> Made {
-        if value.can_be_lost() {
-            return Err(self.inexact_double(at));
-        }
-        match value.value_type.digits() {
-            Some(digits) if digits.precision() > DOUBLE_DIGITS => Err(self.too_precise(at)),
-            _ => Ok(value.into_double()),
-        }
+        arithmetic::double(value, Side::Left).map_err(|problem| match problem {
+            Problem::Inexact(_) => self.inexact_double(at),
+            _ => self.too_precise(at),
+        })
     }
 }
 

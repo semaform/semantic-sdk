@@ -377,6 +377,28 @@ impl Setting {
         databricks::render(&self.shop.model, self.owner, &lake)
     }
 
+    /// The same, with just these columns.
+    pub fn render_databricks_of(
+        &self,
+        columns: &[(&str, databricks::Type)],
+    ) -> Result<databricks::Rendered, Refused> {
+        let model = &self.shop.model;
+        let dataset = model.resolved().datasets().next().expect("a dataset");
+        let dataset = &model
+            .resolved()
+            .dataset(dataset)
+            .expect("a dataset")
+            .name()
+            .value;
+        let columns = columns.iter();
+        let columns = columns.map(|(name, it)| (dataset.clone(), name.to_uppercase(), *it));
+        let lake = Lake {
+            model,
+            columns: columns.collect(),
+        };
+        databricks::render(model, self.owner, &lake)
+    }
+
     /// The same, with another type for a column of the orders.
     pub fn render_databricks_with(
         &self,
