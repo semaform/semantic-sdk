@@ -4,6 +4,7 @@ mod arithmetic;
 mod call;
 mod cast;
 mod convert;
+mod functions;
 mod number;
 mod quotient;
 mod types;

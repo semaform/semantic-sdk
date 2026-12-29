@@ -212,7 +212,9 @@ impl Evaluator<'_> {
             ExprKind::Literal(Literal::Boolean(it)) => Cell::Boolean(Some(*it)),
             ExprKind::Literal(Literal::String(it)) => {
                 let text = it.replace("\\\\", "\\");
-                assert!(!it.replace("\\\\", "").contains('\\'), "an escape: {it}");
+                if it.replace("\\\\", "").contains('\\') {
+                    return unsupported("an escape");
+                }
                 Cell::Text(Some(text))
             }
             ExprKind::Sign(it) => match self.value(&it.operand)? {
@@ -416,11 +418,23 @@ impl Evaluator<'_> {
             return unsupported("a call");
         };
         let name = call.name.value.as_str();
+        if matches!(
+            name,
+            "DATE_PART" | "DATEADD" | "DATEDIFF" | "DATE_TRUNC" | "DAYOFWEEKISO"
+        ) {
+            return unsupported("dates");
+        }
         if matches!(name, "ROUND" | "TRUNC" | "FLOOR" | "CEIL") {
             return self.rounding(name, items);
         }
         let cells = self.values(items)?;
+        if let Some(cell) = text_function(name, &cells) {
+            return Ok(cell);
+        }
         match (name, &cells[..]) {
+            ("POWER", [Cell::Double(a), Cell::Double(b)]) => {
+                Ok(Cell::Double(a.zip(*b).map(|(a, b)| a.powf(b))))
+            }
             (
                 "MOD",
                 [
@@ -534,4 +548,71 @@ fn constant(part: &Expr) -> Made<i32> {
         ExprKind::Sign(it) if it.negative => Ok(-constant(&it.operand)?),
         _ => unsupported("a constant"),
     }
+}
+
+/// Functions of text with just characters, or `None` if it is another function. All of them
+/// are documented to give null for null, except where the SQL has a test for it.
+fn text_function(name: &str, cells: &[Cell]) -> Option<Cell> {
+    let known = [
+        "LENGTH",
+        "LOWER",
+        "UPPER",
+        "LEFT",
+        "RIGHT",
+        "SUBSTR",
+        "REPLACE",
+        "SPLIT_PART",
+        "POSITION",
+        "CONTAINS",
+        "STARTSWITH",
+        "ENDSWITH",
+    ];
+    if !known.contains(&name) {
+        return None;
+    }
+    let number = |value: Option<usize>| Cell::Number {
+        value: value.map(|it| BigRational::from(BigInt::from(it))),
+        digits: Digits::new(15, 0),
+    };
+    if cells.iter().any(Cell::is_null) {
+        return Some(match name {
+            "LENGTH" | "POSITION" => number(None),
+            "CONTAINS" | "STARTSWITH" | "ENDSWITH" => Cell::Boolean(None),
+            _ => Cell::Text(None),
+        });
+    }
+    let text = |index: usize| match &cells[index] {
+        Cell::Text(Some(it)) => it.as_str(),
+        other => panic!("{name} of {other:?}"),
+    };
+    let count = |index: usize| match &cells[index] {
+        Cell::Number {
+            value: Some(it), ..
+        } => it.to_usize().expect("a small number"),
+        other => panic!("{name} of {other:?}"),
+    };
+    let length = |it: &str| it.chars().count();
+    let part = |it: &str, start: usize, count: usize| -> Cell {
+        Cell::Text(Some(it.chars().skip(start).take(count).collect()))
+    };
+    Some(match name {
+        "LENGTH" => number(Some(length(text(0)))),
+        "LOWER" => Cell::Text(Some(text(0).to_lowercase())),
+        "UPPER" => Cell::Text(Some(text(0).to_uppercase())),
+        "LEFT" => part(text(0), 0, count(1)),
+        "RIGHT" => part(text(0), length(text(0)).saturating_sub(count(1)), count(1)),
+        "SUBSTR" => part(text(0), count(1) - 1, count(2)),
+        "REPLACE" => Cell::Text(Some(text(0).replace(text(1), text(2)))),
+        "SPLIT_PART" => {
+            let found = text(0).split(text(1)).nth(count(2) - 1);
+            Cell::Text(Some(found.unwrap_or_default().to_owned()))
+        }
+        "POSITION" => {
+            let found = text(1).find(text(0));
+            number(Some(found.map_or(0, |it| length(&text(1)[..it]) + 1)))
+        }
+        "CONTAINS" => Cell::Boolean(Some(text(0).contains(text(1)))),
+        "STARTSWITH" => Cell::Boolean(Some(text(0).starts_with(text(1)))),
+        _ => Cell::Boolean(Some(text(0).ends_with(text(1)))),
+    })
 }

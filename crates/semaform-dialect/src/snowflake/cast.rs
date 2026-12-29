@@ -4,7 +4,7 @@ use semaform_expr::{Cast, CastTarget, Expr};
 
 use super::arithmetic::Problem;
 use super::convert;
-use super::number::{Digits, MAX_DIGITS};
+use super::number::{Digits, Error, MAX_DIGITS};
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::{Value, cast};
@@ -18,13 +18,25 @@ impl Walk<'_> {
     pub(super) fn cast(&mut self, it: &Cast, part: &Expr) -> Made {
         let target = self.target(&it.target, At::Part(part));
         let value = self.value(&it.operand);
-        self.convert_to(value?, target?, it.null_on_failure, &it.operand)
+        let (value, (target, is_integer)) = (value?, target?);
+        let has_fraction = value.room().is_some_and(|it| it.after > 0);
+        if is_integer && has_fraction {
+            // Languages differ in how they round to a whole number.
+            let at = At::Part(&it.operand);
+            let message = format!("`{}` can have a fraction", self.short(at));
+            let text = self.text(at);
+            let hint = format!("say how to round, as in `CAST(ROUND({text}, 0) AS INTEGER)`");
+            return Err(self.refuse(at, Code::WrongType, message, Some(hint)));
+        }
+        self.convert_to(value, target, it.null_on_failure, &it.operand)
     }
 
-    fn target(&mut self, target: &CastTarget, at: At<'_>) -> Made<Type> {
+    /// The type, and whether it is one of the whole numbers.
+    fn target(&mut self, target: &CastTarget, at: At<'_>) -> Made<(Type, bool)> {
         let name = target.name.value.to_ascii_uppercase();
         let arguments: Vec<_> = target.arguments.iter().map(|it| it.text.as_str()).collect();
-        Ok(match (name.as_str(), arguments.as_slice()) {
+        let is_integer = matches!(name.as_str(), "INTEGER" | "INT" | "BIGINT");
+        let found = match (name.as_str(), arguments.as_slice()) {
             ("VARCHAR" | "STRING", []) => Type::Text,
             ("INTEGER" | "INT" | "BIGINT", []) => Type::Number {
                 precision: MAX_DIGITS,
@@ -55,7 +67,8 @@ impl Walk<'_> {
                 return Err(self.refuse(at, Code::NoEquivalent, message, Some(hint)));
             }
             _ => return Err(self.no_equivalent(at, "a type that is not known here")),
-        })
+        };
+        Ok((found, is_integer))
     }
 
     /// `CAST`, or `TRY_CAST` if it gives `null_on_failure`. Snowflake's own `TRY_CAST` takes
@@ -69,7 +82,7 @@ impl Walk<'_> {
     ) -> Made {
         let at = At::Part(operand);
         if value.value_type == Type::Null {
-            return Ok(null(target));
+            return Ok(typed_null(&value, target));
         }
         if let Some(text) = value.text_literal()
             && matches!(target, Type::Date | Type::Time | Type::Timestamp)
@@ -85,19 +98,14 @@ impl Walk<'_> {
         }
         match (value.value_type, target) {
             (_, Type::Text) => self.as_text(value, at),
-            (from, Type::Number { precision, scale }) => {
-                let (Some(from), Some(digits)) = (from.digits(), target.digits()) else {
+            (from, Type::Number { .. }) => {
+                let Some(digits) = target.digits() else {
                     return Err(self.wrong_type(at, from, "an exact number"));
                 };
-                if (precision, scale) == (MAX_DIGITS, 0) && from.after > 0 {
-                    // Languages differ in how they round to a whole number.
-                    let message = format!("`{}` can have a fraction", self.short(at));
-                    let text = self.text(at);
-                    let hint =
-                        format!("say how to round, as in `CAST(ROUND({text}, 0) AS INTEGER)`");
-                    return Err(self.refuse(at, Code::WrongType, message, Some(hint)));
-                }
                 self.as_decimal(value, digits, null_on_failure, operand)
+            }
+            (_, Type::Float) if matches!(value.error, Error::AtMost(_)) => {
+                Err(self.inexact_double(at))
             }
             (Type::Number { .. } | Type::Float, Type::Float) => Ok(Value {
                 sql: format!("CAST({} AS DOUBLE)", value.sql),
@@ -146,8 +154,8 @@ impl Walk<'_> {
         let Some(from) = value.room() else {
             return Err(self.wrong_type(at, value.value_type, "an exact number"));
         };
-        let is_shorter = digits.after < from.after;
-        let rounds = is_shorter || value.quotient.is_some();
+        let is_inexact = matches!(value.error, Error::AtMost(_));
+        let rounds = is_inexact || digits.after < from.after;
         // 99.9 can become 100.
         let needed = from.before.saturating_add(u8::from(rounds));
         let places = i8::try_from(digits.after).unwrap_or(i8::MAX);
@@ -172,7 +180,7 @@ impl Walk<'_> {
     pub(super) fn as_text(&mut self, value: Value, at: At<'_>) -> Made {
         let format = match value.value_type {
             Type::Text => return Ok(value),
-            Type::Null => return Ok(null(Type::Text)),
+            Type::Null => return Ok(typed_null(&value, Type::Text)),
             Type::Number { scale: 0, .. } => WHOLE,
             Type::Date => convert::DATE,
             other => {
@@ -217,9 +225,13 @@ impl Walk<'_> {
 }
 
 /// Null of a type.
-fn null(target: Type) -> Value {
+pub(super) fn null(target: Type) -> Value {
+    typed_null(&Value::null(), target)
+}
+
+/// SQL that gives null without a type, with one.
+fn typed_null(value: &Value, target: Type) -> Value {
     let name = match target {
-        Type::Number { .. } => "",
         Type::Float => "DOUBLE",
         Type::Boolean => "BOOLEAN",
         Type::Date => "DATE",
@@ -227,10 +239,11 @@ fn null(target: Type) -> Value {
         Type::Timestamp => "TIMESTAMP_NTZ",
         _ => "VARCHAR",
     };
-    match target.digits() {
-        Some(digits) => Value::new(cast("NULL", digits), target),
-        None => Value::new(format!("CAST(NULL AS {name})"), target),
-    }
+    let sql = match target.digits() {
+        Some(digits) => cast(&value.sql, digits),
+        None => format!("CAST({} AS {name})", value.sql),
+    };
+    value.typed_null(sql, target)
 }
 
 fn as_type(value: &Value, target: Type, name: &str) -> Value {
