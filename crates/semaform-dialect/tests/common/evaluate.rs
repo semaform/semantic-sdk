@@ -465,6 +465,11 @@ impl Evaluator<'_> {
             ("SIGN", [Cell::Number { value, .. }]) => {
                 number(value.as_ref().map(BigRational::signum), Digits::new(1, 0))
             }
+            ("SIGN", [Cell::Double(value)]) => {
+                let sign = value.map(|it| if it == 0.0 { 0.0 } else { it.signum() });
+                let sign = sign.map(|it| BigRational::from_float(it).expect("a sign"));
+                number(sign, Digits::new(1, 0))
+            }
             ("ABS", [Cell::Number { value, digits }]) => {
                 number(value.as_ref().map(BigRational::abs), *digits)
             }

@@ -70,7 +70,7 @@ impl Walk<'_> {
             (Function::Substring, [text, start, count]) => {
                 let text = self.text_argument(text);
                 let start = self.place(start);
-                let count = self.whole(count);
+                let count = self.length(count);
                 let values = [text?, start?, count?];
                 Ok(strict("SUBSTR", Type::Text, &values, false))
             }
@@ -110,7 +110,12 @@ impl Walk<'_> {
                 let value = self.number(x)?;
                 self.exact(&value, x.into())?;
                 let one = Type::number(Number::whole(1).digits());
-                Ok(strict("SIGN", one, &[value], true))
+                // -1, 0 or 1 are exact, also for a floating-point number.
+                Ok(Value {
+                    error: Error::None,
+                    is_float_by_function: false,
+                    ..strict("SIGN", one, &[value], true)
+                })
             }
             (Function::Power, [_, _]) => self.floating("POWER", items),
             (Function::Sqrt, [_]) => self.floating("SQRT", items),
@@ -162,11 +167,15 @@ impl Walk<'_> {
                 | Function::RegexpCount,
                 _,
             ) => {
+                // Reports what is wrong inside too.
+                let _ = self.values(items);
                 let message = "the portable language does not say how a pattern is written, and \
                                warehouses differ";
                 Err(self.no_equivalent(at, message))
             }
             (Function::ToDate | Function::ToTimestamp | Function::ToChar, _) => {
+                // Reports what is wrong inside too.
+                let _ = self.values(items);
                 let message = "the words of a format differ between warehouses";
                 Err(self.no_equivalent(at, message))
             }
@@ -220,6 +229,18 @@ impl Walk<'_> {
         match value.value_type {
             Type::Null | Type::Number { scale: 0, .. } => Ok(value),
             other => Err(self.wrong_type(item.into(), other, "a whole number")),
+        }
+    }
+
+    /// A count of characters.
+    fn length(&mut self, item: &Expr) -> Made {
+        let value = self.whole(item)?;
+        match value.number_literal() {
+            Some((number, true)) if !number.is_zero() => {
+                let message = "a count of characters cannot be negative";
+                Err(self.no_equivalent(item.into(), message))
+            }
+            _ => Ok(value),
         }
     }
 
@@ -350,7 +371,7 @@ impl Walk<'_> {
         let operands = vec![(from_value, from.into()), (to_value, to.into())];
         let (mut values, value_type) = self.one_type(operands, false)?;
         if values.iter().any(|it| it.value_type == Type::Null) {
-            return Ok(null(COUNT));
+            return Ok(null(COUNT).instead_of(&values));
         }
         if is_time(unit) && value_type == Type::Date {
             values = values.iter().map(as_timestamp).collect();
@@ -391,7 +412,7 @@ impl Walk<'_> {
     }
 
     fn side(&mut self, name: &str, text: &Expr, count: &Expr) -> Made {
-        let (text, count) = (self.text_argument(text), self.whole(count));
+        let (text, count) = (self.text_argument(text), self.length(count));
         Ok(strict(name, Type::Text, &[text?, count?], false))
     }
 
@@ -402,12 +423,8 @@ impl Walk<'_> {
 
     fn search(&mut self, name: &str, text: &Expr, searched: &Expr) -> Made {
         let text = self.text_argument(text);
-        let value = self.text_argument(searched)?;
-        if value.text_literal().is_some_and(str::is_empty) {
-            // Says why.
-            return self.literal_text(searched);
-        }
-        Ok(strict(name, Type::Boolean, &[text?, value], false))
+        let searched = self.literal_text(searched);
+        Ok(strict(name, Type::Boolean, &[text?, searched?], false))
     }
 
     // Choices.
@@ -425,7 +442,7 @@ impl Walk<'_> {
         let (results, value_type) = self.one_type(results, false)?;
         let sql: Vec<_> = results.iter().map(|it| it.sql.as_str()).collect();
         let sql = format!("IFF({}, {})", condition.sql, sql.join(", "));
-        Ok(chosen(sql, value_type, &results, condition.can_overflow))
+        Ok(chosen(sql, value_type, &results, condition))
     }
 
     fn if_not_null(&mut self, tested: &Expr, yes: &Expr, no: &Expr) -> Made {
@@ -438,21 +455,29 @@ impl Walk<'_> {
             sql.push_str(&format!(" {word} {}", it.sql));
         }
         sql.push_str(" END");
-        Ok(chosen(sql, value_type, &results, tested.can_overflow))
+        Ok(chosen(sql, value_type, &results, tested))
     }
 
     fn null_if(&mut self, operands: Vec<Operand<'_>>) -> Made {
+        let result = operands.first().map(|it| it.0.clone());
         let values = self.comparable(operands)?;
-        let Some(first) = values.first() else {
+        let (Some(result), [first, second]) = (result, values.as_slice()) else {
             return Ok(Value::null());
         };
-        let sql: Vec<_> = values.iter().map(|it| it.sql.as_str()).collect();
-        let sql = format!("NULLIF({})", sql.join(", "));
+        let is_same = result.value_type == first.value_type
+            || (result.value_type.is_number() && first.value_type.is_number());
+        let (sql, kept) = if is_same {
+            (format!("NULLIF({}, {})", first.sql, second.sql), first)
+        } else {
+            // It gives the first one as it is, and not as it is compared.
+            let (a, b) = (first.operand(), second.operand());
+            let sql = format!("CASE WHEN {a} = {b} THEN NULL ELSE {} END", result.sql);
+            (sql, &result)
+        };
         Ok(Value {
             is_type_certain: false,
             is_never_null: false,
-            can_overflow: values.iter().any(|it| it.can_overflow),
-            ..Value::of(sql, first.value_type, &[first])
+            ..Value::of(sql, kept.value_type, &[kept]).chosen_by(&values)
         })
     }
 
@@ -508,12 +533,10 @@ fn monday(value: &Value) -> Option<String> {
 }
 
 /// One of two results.
-fn chosen(sql: String, value_type: Type, results: &[Value], can_overflow: bool) -> Value {
-    let made = Value::of(sql, value_type, &results.iter().collect::<Vec<_>>());
+fn chosen(sql: String, value_type: Type, results: &[Value], test: Value) -> Value {
     Value {
         is_type_certain: false,
-        can_overflow: made.can_overflow || can_overflow,
-        ..made
+        ..Value::of(sql, value_type, &results.iter().collect::<Vec<_>>()).chosen_by(&[test])
     }
 }
 
@@ -528,10 +551,11 @@ fn strict(name: &str, value_type: Type, values: &[Value], is_guarded: bool) -> V
 /// SQL that is null if one of these values is.
 fn of_arguments(sql: String, value_type: Type, values: &[Value], is_guarded: bool) -> Value {
     if values.iter().any(|it| it.value_type == Type::Null) {
-        return match value_type {
+        let made = match value_type {
             Type::Null => Value::null(),
             _ => null(value_type),
         };
+        return made.instead_of(values);
     }
     let mut tests = Vec::new();
     for it in values {

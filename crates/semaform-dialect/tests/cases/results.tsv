@@ -269,3 +269,6 @@ nullifzero	edges	4	\N	exact
 nullifzero	one	1	2.5	exact
 null-argument	one	1	\N	exact
 null-text-argument	one	1	\N	exact
+sign-float	one	1	2	exact
+sign-float	edges	3	0	exact
+null-times-wide	one	1	\N	exact

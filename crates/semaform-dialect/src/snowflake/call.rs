@@ -39,6 +39,7 @@ impl Walk<'_> {
                 Ok(Value {
                     is_type_certain: false,
                     is_never_null: false,
+                    has_aggregate: true,
                     ..Value::of(
                         format!("SUM({})", value.sql),
                         Type::number(digits),
