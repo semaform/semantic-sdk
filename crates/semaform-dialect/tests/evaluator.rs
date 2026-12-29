@@ -32,3 +32,21 @@ fn there_is_no_logarithm_of_base_one() {
     let found = evaluate(sql, &flag(true), Products::Rounded);
     assert_eq!(found, Evaluation::Fails(Failure::NoLogarithm));
 }
+
+#[test]
+fn a_number_without_a_type_is_only_counted() {
+    for sql in [
+        "1 * 1",
+        "SUM(1)",
+        "1 = 1",
+        "ABS(1)",
+        "-1",
+        "COALESCE(1, 2) + 1e3",
+    ] {
+        let found = evaluate_rows(sql, &flag(true), &[flag(true)], Products::Rounded);
+        assert!(
+            matches!(found, Evaluation::Unsupported(_)),
+            "{sql}: {found:?}"
+        );
+    }
+}

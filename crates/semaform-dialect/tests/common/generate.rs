@@ -328,7 +328,8 @@ pub fn each(seed: u64, count: usize, mut give: impl FnMut(&'static str, &str, Se
         prefix: "",
         is_in_aggregate: false,
     };
-    let (mut made, mut refused) = (0, 0);
+    let mut made = 0;
+    let mut patience = Patience::new(MAX_REFUSED);
     while made < count {
         let chosen = maker.random.below(20);
         let (kind, expression) = if chosen == 0 {
@@ -345,15 +346,36 @@ pub fn each(seed: u64, count: usize, mut give: impl FnMut(&'static str, &str, Se
         match Setting::new(kind, &expression) {
             Ok(setting) => {
                 give(kind, &expression, setting);
-                (made, refused) = (made + 1, 0);
+                made += 1;
+                patience.accepted();
             }
-            Err(error) => {
-                refused += 1;
-                assert!(
-                    refused < MAX_REFUSED,
-                    "with the seed {seed}, nothing is accepted: {expression}\n{error}"
-                );
-            }
+            Err(error) => assert!(
+                patience.refused(),
+                "with the seed {seed}, nothing is accepted: {expression}
+{error}"
+            ),
         }
+    }
+}
+
+/// How many more candidates can be refused in a row.
+pub struct Patience {
+    most: usize,
+    left: usize,
+}
+
+impl Patience {
+    pub fn new(most: usize) -> Self {
+        Self { most, left: most }
+    }
+
+    pub fn accepted(&mut self) {
+        self.left = self.most;
+    }
+
+    /// False if that was one too many.
+    pub fn refused(&mut self) -> bool {
+        self.left = self.left.saturating_sub(1);
+        self.left > 0
     }
 }

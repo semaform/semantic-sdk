@@ -10,7 +10,7 @@ mod common;
 use std::fmt::Write;
 
 use common::cases::{Setting, cases};
-use common::generate::each;
+use common::generate::{Patience, each};
 use semaform_expr::Owner;
 
 /// Kinds, expressions and what was made of them.
@@ -77,7 +77,8 @@ fn the_generator_reaches_what_is_hard() {
 fn write_recording() {
     let path = std::env::var("SEMAFORM_RECORDING").expect("a path in SEMAFORM_RECORDING");
     let cases = cases().into_iter().map(|it| {
-        let setting = Setting::new(it.kind, it.expression).unwrap_or_else(|it| panic!("{it}"));
+        let setting = Setting::new(it.kind, it.expression)
+            .unwrap_or_else(|error| panic!("{}: {}\n{error}", it.id, it.expression));
         [
             it.kind.to_owned(),
             it.expression.to_owned(),
@@ -89,4 +90,13 @@ fn write_recording() {
         writeln!(text, "{kind}\t{expression:?}\t{line}").expect("text");
     }
     std::fs::write(path, text).expect("a file");
+}
+
+#[test]
+fn the_generator_gives_up_after_enough_in_a_row() {
+    let mut patience = Patience::new(3);
+    assert!(patience.refused() && patience.refused());
+    patience.accepted();
+    assert!(patience.refused() && patience.refused());
+    assert!(!patience.refused());
 }

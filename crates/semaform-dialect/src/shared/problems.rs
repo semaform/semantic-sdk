@@ -81,15 +81,22 @@ impl<D: Dialect> Walk<'_, D> {
 
     /// Refuses a number that is not exact, where a small error could change everything.
     pub(crate) fn exact(&mut self, value: &Value<D>, at: At<'_>) -> Made<()> {
+        let is_accepted = match value.error {
+            Error::None => true,
+            Error::Floating => !value.is_float_by_function,
+            Error::AtMost(_) | Error::Estimate => false,
+        };
+        if is_accepted {
+            return Ok(());
+        }
         let text = self.short(at);
         let mut hint = None;
         let message = match value.error {
-            Error::Floating if value.is_float_by_function => {
+            Error::None | Error::Floating => {
                 let full = self.text(at);
                 hint = Some(format!("accept that with `CAST({full} AS DOUBLE)`"));
                 format!("`{text}` is calculated in floating point, and an exact number is needed")
             }
-            Error::None | Error::Floating => return Ok(()),
             Error::AtMost(bound) => {
                 format!("`{text}` can be off by {bound}, and an exact number is needed here")
             }
