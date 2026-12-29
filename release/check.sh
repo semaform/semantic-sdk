@@ -148,6 +148,7 @@ pass "${commit:-rehearsal of $original${changes:+ with changes}}"
 begin list
 (cd "$source" && cargo metadata --no-deps --locked --format-version 1) >"$work/workspace.json"
 before=
+first=
 for crate in $crates; do
     jq -e --arg name "$crate" '.packages[] | select(.name == $name)' \
         "$work/workspace.json" >"$work/crate.json" || die "$crate is not in the workspace"
@@ -159,6 +160,9 @@ for crate in $crates; do
             *) die "$crate needs $needed, which has to come before it in release/crates.txt" ;;
         esac
     done
+    version=$(jq -r .version "$work/crate.json")
+    if [ -z "$first" ]; then first="$crate $version"; fi
+    test "$version" = "${first#* }" || die "$crate has the version $version, and $first"
     before="$before $crate"
 done
 printf '%s\n' "$crates" >"$work/approved"
@@ -369,6 +373,13 @@ if [ -n "$update" ]; then
     exit 0
 fi
 
+# The lock file has to fit as it is, and the packages have to be used, before anything of them runs.
+check_consumer() {
+    (cd "$consumer" && cargo metadata --locked --format-version 1) >/dev/null ||
+        die "release/consumer/Cargo.lock does not fit. Run: sh release/check.sh --update-consumer-lock${dirty:+ --allow-dirty}"
+    same_source "$consumer" $crates || die "the outside program does not use the packages"
+}
+
 if wants 6; then
     begin "outside program"
     copy_consumer "$consumer"
@@ -380,10 +391,7 @@ if wants 6; then
             "$work/consumer.json" >/dev/null ||
             die "the outside program does not use $crate from a registry"
     done
-    (cd "$consumer" && cargo metadata --locked --format-version 1) >/dev/null ||
-        die "release/consumer/Cargo.lock does not fit. Run: sh release/check.sh --update-consumer-lock${dirty:+ --allow-dirty}"
-    # Before anything of them runs.
-    same_source "$consumer" $crates || die "the outside program does not use the packages"
+    check_consumer
     (cd "$consumer" && cargo run --locked --target-dir "$build") >&2 ||
         die "the outside program fails"
     pass
@@ -407,7 +415,7 @@ if wants 7; then
         "rustc $lowest."* | "rustc $lowest "*) ;;
         *) die "$lowest_rustc is not Rust $lowest" ;;
     esac
-    same_source "$consumer" $crates || die "the outside program does not use the packages"
+    check_consumer
     (cd "$consumer" && RUSTC=$lowest_rustc "$lowest_cargo" build --locked \
         --target-dir "$build/lowest") >&2 || die "it does not build with Rust $lowest"
     pass "$lowest"

@@ -65,6 +65,8 @@ if [ "$mode" = release ]; then
     for name in SEMAFORM_ADVISORIES SEMAFORM_BUILD SEMAFORM_CRATES; do
         test -z "$(printenv "$name")" || usage "a release does not take $name"
     done
+    # A name such as HEAD can move while this runs.
+    commit=$(git -C "$root" rev-parse --verify "$commit^{commit}") || exit 1
     git -C "$root" show "$commit:Cargo.toml" | grep -qxF 'publish = ["crates-io"]' || {
         echo "$commit does not allow publishing" >&2
         exit 1
@@ -118,7 +120,7 @@ out=$(cd "$out" && pwd -P)
 source=$out/source unpacked=$out/unpacked versions=$out/versions.tsv
 crates=$(approved)
 sdk=$(candidate "${crates%%[!a-z-]*}")
-original=$(git -C "$root" rev-parse "${commit:-HEAD}^{commit}")
+original=$(sed -n 's/^copy	passed	//p' "$out/results.tsv" | grep -oE '[0-9a-f]{40}')
 marked=
 if [ "$mode" = rehearsal ]; then marked="REHEARSAL, not for a release. "; fi
 
@@ -189,8 +191,10 @@ fi
 
 # What Cargo builds for the outside program on any platform, without the program itself.
 packages_in_use() {
-    (cd "$consumer" && cargo tree --locked --target all -e normal,build --prefix none -f '{p}') |
-        awk 'NF && $1 != "outside-program" { print $1 " " substr($2, 2) }' | LC_ALL=C sort -u
+    (cd "$consumer" && cargo tree --locked --target all -e normal,build --prefix none -f '{p}') \
+        >"$work/tree" || return 1
+    awk 'NF && $1 != "outside-program" { print $1 " " substr($2, 2) }' "$work/tree" | LC_ALL=C sort -u
+    for crate in $crates; do grep -q "^$crate v" "$work/tree" || return 1; done
 }
 
 about="This is about the crates $(printf '%s' "$crates" | tr '\n' ' ' | sed 's/ /, /g') in version $sdk and all \
@@ -199,7 +203,7 @@ platform needs. The versions are those that were tested. A program that uses the
 others, and then needs a list of its own."
 
 if wants notices || wants sbom; then
-    packages_in_use >"$work/in-use"
+    packages_in_use >"$work/in-use" || die "cargo tree failed"
     (cd "$consumer" && cargo about generate --config "$here/about.toml" --format json --locked \
         --offline --fail) >"$work/about.json" || die "the licences could not be found out"
     (cd "$consumer" && cargo metadata --locked --format-version 1) >"$work/graph.json"
@@ -311,11 +315,12 @@ sums=SHA256SUMS
     if [ "$mode" = rehearsal ]; then echo "# REHEARSAL, not for a release"; fi
     for crate in $crates; do
         file=packages/$crate-$(candidate "$crate").crate
-        echo "$(checksum "$out/$file")  $file"
+        sum=$(checksum "$out/$file") || exit 1
+        echo "$sum  $file"
     done
-} >"$out/sums"
+} >"$work/sums"
 if [ "$mode" = rehearsal ]; then sums=$sums.REHEARSAL; fi
-mv "$out/sums" "$out/$sums"
+cp "$work/sums" "$out/$sums"
 
 {
     echo "# ${marked}Evidence for $sdk"
@@ -340,14 +345,19 @@ mv "$out/sums" "$out/$sums"
     echo "- $(cargo --version)"
     echo "- $(rustc --version)"
     sed -n 's/^\([a-z].*\)/- \1/p' "$here/tools.txt" | cut -d ' ' -f 1-3
-} >"$out/report.md"
+} >"$work/report.md"
 
-for private in "$out" "$work" "$HOME"; do
-    if grep -lF -e "$private" "$out"/*.md "$out"/SHA* $(ls "$out"/*.json 2>/dev/null) >&2; then
-        echo "these files have a path of this computer" >&2
+for file in "$work/report.md" "$out"/*.md "$out"/*.json "$out"/SHA*; do
+    test -e "$file" || continue
+    status=0
+    grep -qF -e "$out" -e "$work" -e "$HOME" "$file" || status=$?
+    test "$status" -eq 1 || {
+        echo "$(basename "$file") has a path of this computer, or cannot be read" >&2
         exit 1
-    fi
+    }
 done
+# The report comes last: where it is, the contents of the packages were accepted.
+cp "$work/report.md" "$out/report.md"
 # A release is uploaded from its source.
 rm -rf "$unpacked" "$versions" "$out/results.tsv"
 if [ "$mode" = rehearsal ]; then rm -rf "$source"; fi
