@@ -541,6 +541,16 @@ fn numbers_are_rounded_in_exact_steps() {
 }
 
 #[test]
+fn zero_needs_no_digit_before_the_point() {
+    for expression in [
+        "ROUND(CAST(0 AS DECIMAL(2, 2)), 1)",
+        "TRUNC(CAST(0 AS DECIMAL(2, 2)), 1)",
+    ] {
+        check(expression, &[], "0");
+    }
+}
+
+#[test]
 fn a_literal_has_room_for_all_of_its_digits() {
     // Cast to less, these would fail for every row.
     let given = [(1, 0, Some("1"))];

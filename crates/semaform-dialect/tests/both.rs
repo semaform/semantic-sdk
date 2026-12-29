@@ -87,11 +87,20 @@ fn agree(a: &Shown, b: &Shown, room: &BigRational) -> bool {
     match (a, b) {
         (Shown::Number(a), Shown::Number(b)) => (a - b).abs() <= *room,
         (Shown::Double(a), Shown::Double(b)) => {
-            let size = a.abs().max(b.abs()).max(1.0);
-            a == b || (a - b).abs() <= 1e-9 * size || (a.is_nan() && b.is_nan())
+            let is_close = (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+            let is_finite = a.is_finite() && b.is_finite();
+            a == b || (a.is_nan() && b.is_nan()) || (is_finite && is_close)
         }
         _ => a == b,
     }
+}
+
+#[test]
+fn infinity_is_close_to_nothing() {
+    const FAR: f64 = f64::INFINITY;
+    let agree = |a, b| agree(&Shown::Double(a), &Shown::Double(b), &read("0"));
+    assert!(agree(FAR, FAR) && agree(f64::NAN, f64::NAN) && agree(1.0, 1.0 + 1e-12));
+    assert!(!agree(FAR, 1.0) && !agree(-FAR, FAR) && !agree(f64::NAN, FAR) && !agree(1.0, 1.1));
 }
 
 #[test]
@@ -158,9 +167,10 @@ fn both_give_the_same_for_generated_expressions() {
                     compared += 1;
                     agree(&of_snowflake(a), &of_databricks(b), &room)
                 }
+                (Evaluation::Fails(_), lake::Evaluation::Value(_)) => EAGER.contains(&expression),
                 _ => false,
             };
-            if !is_right && !EAGER.contains(&expression) {
+            if !is_right {
                 wrong.push(format!(
                     "{kind}: {expression}\n  {a:?}\n  {b:?}\n  {}\n  {}",
                     snow.sql, brick.sql

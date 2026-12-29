@@ -331,6 +331,35 @@ fn zero_needs_no_digit_before_the_point() {
 }
 
 #[test]
+fn the_hint_for_a_whole_number_keeps_the_cast() {
+    for (expression, precision, expected) in [
+        (
+            "CAST(a AS INTEGER)",
+            12,
+            Some("CAST(ROUND(a, 0) AS INTEGER)"),
+        ),
+        (
+            "TRY_CAST(a AS INTEGER)",
+            12,
+            Some("TRY_CAST(ROUND(a, 0) AS INTEGER)"),
+        ),
+        (
+            "CAST(a AS INTEGER)",
+            38,
+            Some("CAST(ROUND(a, 0) AS INTEGER)"),
+        ),
+        ("TRY_CAST(a AS INTEGER)", 38, None),
+    ] {
+        let columns = [("a", decimal(precision, 2))];
+        let shown = hint(expression, &columns);
+        assert_eq!(shown.as_deref(), expected, "{expression} {precision}");
+        if let Some(shown) = shown {
+            assert!(made(&shown, &columns).is_ok(), "{shown}");
+        }
+    }
+}
+
+#[test]
 fn zeros_have_a_type_together() {
     let zero = "CAST(0 AS DECIMAL(38, 38))";
     let typed = "CAST('0' AS DECIMAL(38, 38))";

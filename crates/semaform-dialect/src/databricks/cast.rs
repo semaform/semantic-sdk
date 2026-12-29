@@ -24,9 +24,15 @@ impl Walk<'_> {
             let at = At::Part(&it.operand);
             let message = format!("`{}` can have a fraction", self.short(at));
             let text = self.text(at);
-            let hint = round(value, 0, Rounding::HalfAway)
-                .is_ok()
-                .then(|| format!("say how to round, as in `CAST(ROUND({text}, 0) AS INTEGER)`"));
+            let name = if it.null_on_failure {
+                "TRY_CAST"
+            } else {
+                "CAST"
+            };
+            let rounded = round(value, 0, Rounding::HalfAway);
+            let is_possible = rounded.is_ok_and(|made| !(it.null_on_failure && made.can_overflow));
+            let hint = is_possible
+                .then(|| format!("say how to round, as in `{name}(ROUND({text}, 0) AS INTEGER)`"));
             return Err(self.refuse(at, Code::WrongType, message, hint));
         }
         self.convert_to(value, target, it.null_on_failure, &it.operand)
