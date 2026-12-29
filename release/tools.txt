@@ -1,0 +1,5 @@
+# The tools of `evidence.sh`: name, version, and more arguments for `cargo install`.
+cargo-about 0.9.3 --features cli
+cargo-cyclonedx 0.5.10
+cargo-deny 0.22.3
+cargo-semver-checks 0.52.0
