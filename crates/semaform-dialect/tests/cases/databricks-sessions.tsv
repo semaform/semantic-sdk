@@ -1,0 +1,7 @@
+# Settings of a session. Every result has to be the same in each of these sessions.
+# session	parameter	value
+west	TIMEZONE	America/Los_Angeles
+east	TIMEZONE	Asia/Kolkata
+line	TIMEZONE	Pacific/Kiritimati
+gap	TIMEZONE	America/Sao_Paulo
+ansi	ANSI_MODE	TRUE

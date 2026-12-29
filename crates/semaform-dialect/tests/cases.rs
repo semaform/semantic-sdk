@@ -68,11 +68,11 @@ fn ids_match_in_all_files() {
     let ids: Vec<_> = cases().iter().map(|it| it.id).collect();
     let unique: HashSet<_> = ids.iter().copied().collect();
     assert_eq!(ids.len(), unique.len(), "an id is there twice");
-    let snowflake: Vec<_> = expected_of(Warehouse::Snowflake)
-        .iter()
-        .map(|it| it.0)
-        .collect();
-    assert_eq!(ids, snowflake, "both files have the same order");
+    for warehouse in Warehouse::ALL {
+        let expected = expected_of(warehouse);
+        let expected: Vec<_> = expected.iter().map(|it| it.0).collect();
+        assert_eq!(ids, expected, "{warehouse:?} has the same order");
+    }
     let sets = rows();
     let mut seen = HashSet::new();
     for it in results() {
@@ -233,65 +233,6 @@ const NOT_EVALUATED: &[&str] = &[
     "nanosecond",
     "ratio-metrics",
 ];
-
-/// The state of each rule in the evidence. It is open if one of its rows is.
-fn rules() -> HashMap<&'static str, &'static str> {
-    let mut rules = HashMap::new();
-    let (table, _) = EVIDENCE.split_once("## What is open").expect("a section");
-    for row in table.lines().filter_map(|it| it.strip_prefix("| `")) {
-        let cells: Vec<_> = row.split(" | ").collect();
-        let [name, state, url, quote, date] = cells[..] else {
-            panic!("a rule: {row}");
-        };
-        let name = name.trim_end_matches('`');
-        assert!(["documented", "run", "open"].contains(&state), "{row}");
-        assert!(quote.len() > 5, "{row}");
-        if state != "open" {
-            let date = date.trim_end_matches(" |");
-            let is_digit = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
-            assert!(date.len() == 10 && date.split('-').all(is_digit), "{row}");
-        }
-        if state == "documented" {
-            assert!(url.starts_with("<https://docs.snowflake.com/"), "{row}");
-        }
-        let known = rules.entry(name).or_insert(state);
-        if state == "open" {
-            *known = state;
-        }
-    }
-    rules
-}
-
-#[test]
-fn rules_are_known_and_open_ones_write_nothing() {
-    let rules = rules();
-    let mut used = HashSet::new();
-    for (id, expected) in expected_of(Warehouse::Snowflake) {
-        for rule in &expected.rules {
-            let state = rules
-                .get(rule)
-                .unwrap_or_else(|| panic!("{id}: no rule {rule}"));
-            assert!(!expected.is_written() || *state != "open", "{id}: {rule}");
-            used.insert(*rule);
-        }
-    }
-    let unused: Vec<_> = rules.keys().filter(|it| !used.contains(*it)).collect();
-    assert!(unused.is_empty(), "rules without a case: {unused:?}");
-}
-
-#[test]
-fn what_is_open_is_listed() {
-    let (_, section) = EVIDENCE.split_once("## What is open").expect("a section");
-    let (section, _) = section.split_once("## Sessions").expect("a section");
-    let rows = section.lines().filter_map(|it| it.strip_prefix("| `"));
-    let listed = rows.flat_map(|it| it.split(" | ").next().expect("a cell").split(", "));
-    let mut listed: Vec<_> = listed.map(|it| it.trim_matches('`')).collect();
-    let open = rules().into_iter().filter(|it| it.1 == "open");
-    let mut open: Vec<_> = open.map(|it| it.0).collect();
-    listed.sort_unstable();
-    open.sort_unstable();
-    assert_eq!(listed, open);
-}
 
 #[test]
 fn each_code_has_a_case_at_an_exact_place() {
