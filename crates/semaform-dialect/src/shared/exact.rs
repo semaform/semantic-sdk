@@ -242,7 +242,7 @@ pub(crate) mod testing {
 
     /// By precision and scale.
     pub(crate) fn number(precision: u8, scale: u8) -> Digits {
-        Digits::of_type(precision, scale, 37).expect("a type")
+        Digits::of_type(precision, scale, 38).expect("a type")
     }
 
     pub(crate) fn ten_to(exponent: u8) -> BigInt {
@@ -255,8 +255,13 @@ pub(crate) mod testing {
 
     /// Digits, and a number with them.
     pub(crate) fn operand() -> impl Strategy<Value = (Digits, BigInt)> {
-        let digits =
-            (1..=38_u8).prop_flat_map(|precision| (Just(precision), 0..=precision.min(37)));
+        operand_to(37)
+    }
+
+    /// The same, with at most `max_scale` digits after the point.
+    pub(crate) fn operand_to(max_scale: u8) -> impl Strategy<Value = (Digits, BigInt)> {
+        let digits = (1..=38_u8)
+            .prop_flat_map(move |precision| (Just(precision), 0..=precision.min(max_scale)));
         (digits, any::<u128>(), any::<bool>(), 0..4_u8).prop_map(|(it, value, negative, edge)| {
             let limit = ten_to(it.0);
             let value = match edge {

@@ -30,7 +30,8 @@ impl Bound {
     }
 
     fn unit(scale: u8) -> Option<u128> {
-        power_of_ten(Self::SCALE.checked_sub(scale)?)
+        // A smaller one is rounded up.
+        power_of_ten(Self::SCALE.saturating_sub(scale))
     }
 
     pub(crate) fn plus(self, other: Self) -> Option<Self> {
@@ -130,6 +131,7 @@ mod tests {
         assert_eq!(show(product).as_deref(), Some("0.000000000001"));
         // Half of the last unit is rounded up.
         assert_eq!(Bound::of_half_unit(37), Bound::of_unit(37));
+        assert_eq!(Bound::of_unit(38), Bound::of_unit(37));
         assert_eq!(show(Bound::new(Bound::LIMIT)).as_deref(), Some("0.000001"));
         assert_eq!(Bound::new(Bound::LIMIT + 1), None);
         let zero = Size::Exactly(Number::whole(0));
