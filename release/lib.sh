@@ -28,6 +28,22 @@ allow_publishing() {
     mv "$1/Cargo.toml.new" "$1/Cargo.toml"
 }
 
+# Copies the files of the working tree FROM that Git knows or would add into the folder TO.
+copy_files() {
+    git -C "$1" -c core.quotePath=false ls-files -co --exclude-standard >"$2.files"
+    if grep '^"' "$2.files" >&2; then
+        rm "$2.files"
+        echo "names with line breaks, tabs or quotes cannot be copied" >&2
+        return 1
+    fi
+    sed -n 's|/[^/]*$||p' "$2.files" | sort -u | (cd "$2" && tr '\n' '\0' | xargs -0 mkdir -p)
+    # Not with tar, which changes letters with accents on macOS.
+    while IFS= read -r file; do
+        if [ -f "$1/$file" ]; then cp -p "$1/$file" "$2/$file"; fi
+    done <"$2.files"
+    rm "$2.files"
+}
+
 # The version of CRATE in the workspace FOLDER.
 version_of() {
     (cd "$1" && cargo metadata --no-deps --locked --format-version 1) |

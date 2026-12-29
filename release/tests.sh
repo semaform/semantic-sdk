@@ -23,9 +23,7 @@ fail() {
 # Copies the files of the working tree that Git knows or would add.
 copy_to() {
     mkdir -p "$1"
-    (cd "$root" && git ls-files -co --exclude-standard | while IFS= read -r file; do
-        if [ -f "$file" ]; then printf '%s\n' "$file"; fi
-    done | tar -cf - -T -) | tar -xf - -C "$1"
+    copy_files "$root" "$1"
 }
 
 # The packages of the workspace in the folder, as JSON.
@@ -231,6 +229,35 @@ test_unnamed_file() {
     expect contents failed "docs/provenance.md does not name semaform-model/tests/fixtures/new.tsv"
 }
 
+test_no_fixtures() {
+    repository
+    replace crates/semaform-expr/Cargo.toml '    "/tests/fixtures/ossie-f04ba81/**",
+' ''
+    check --allow-dirty --steps 1-4
+    expect contents failed "semaform-expr/tests/fixtures/ossie-f04ba81 is not in the package"
+}
+
+test_names_with_other_letters() {
+    repository
+    printf 'x: 1\n' >"$copy/crates/semaform-model/tests/cases/café 1.yaml"
+    check --allow-dirty --steps 1-4
+    expect contents passed
+    grep -q 'tests/cases/café 1.yaml' "$mine/out/contents/semaform-model.txt" || fail "it is lost"
+    commit_all
+    check --steps 1-4
+    grep -q 'tests/cases/café 1.yaml' "$mine/out/contents/semaform-model.txt" || fail "commit"
+}
+
+test_a_release_uses_its_own_lists() {
+    repository
+    allow_publishing "$copy"
+    commit_all
+    echo 'semaform-model/src/lib.rs | x | y' >>"$copy/release/allowed-text.txt"
+    echo word-that-is-nowhere >"$mine/words"
+    SEMAFORM_PRIVATE_WORDS=$mine/words check --release HEAD
+    expect copy failed "the scripts are not those of the commit"
+}
+
 test_unnamed_fixture() {
     repository
     echo 1 >"$copy/crates/semaform-model/tests/fixtures/ossie-f04ba81/examples/new.yaml"
@@ -265,6 +292,17 @@ test_private_key() {
 
 test_mail_address() {
     private_text "somebody@""example.org" "a mail address"
+}
+
+test_a_private_word_in_a_name() {
+    repository
+    mv "$copy/crates/semaform-model/tests/cases/aliases.yaml" \
+        "$copy/crates/semaform-model/tests/cases/secret-name.yaml"
+    echo 'secret-name inside' >>"$copy/crates/semaform-model/tests/cases/secret-name.yaml"
+    printf 'secret-name\n' >"$mine/words"
+    SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
+    expect "private words" failed "the name of a file in semaform-model"
+    if grep -qi 'secret-name' "$mine/output" "$mine/out/results.tsv"; then fail "the word is shown"; fi
 }
 
 test_private_words() {
@@ -321,13 +359,23 @@ test_a_configuration_above_is_refused() {
     grep -q "$mine/.cargo/config.toml" "$mine/output" || fail "$(cat "$mine/output")"
 }
 
+test_out_in_the_repository_is_refused() {
+    repository
+    if sh "$copy/release/check.sh" --steps 1-3 --out "$copy/artifacts" >"$mine/output" 2>&1; then
+        fail "it was accepted"
+    fi
+    grep -q 'is inside the repository' "$mine/output" || fail "$(cat "$mine/output")"
+}
+
 test_wrong_arguments() {
     repository
-    for wrong in "--none" "--steps 9" "--steps 1-x" "--release HEAD --allow-dirty" \
+    for wrong in "--none" "--steps 9" "--steps 1-x" "--steps 4-1" "--release HEAD --allow-dirty" \
         "--release HEAD --steps 1-4"; do
         check $wrong
         test "$status" -eq 2 || fail "$wrong gives $status"
     done
+    check --release ""
+    test "$status" -eq 2 || fail "an empty commit gives $status"
 }
 
 failed=0
