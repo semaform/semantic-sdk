@@ -51,11 +51,15 @@
 mod arithmetic;
 mod call;
 mod cast;
+mod dates;
 mod dialect;
+mod functions;
 mod literals;
+mod mathematics;
 mod number;
 mod quotient;
 mod rounding;
+mod text;
 mod types;
 mod value;
 mod write;

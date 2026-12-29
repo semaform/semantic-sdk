@@ -1,8 +1,6 @@
 //! Literals, chains, and one type for several operands.
 
-use semaform_expr::{
-    ArithmeticOp, Chain, Expr, Extract, Like, Literal, LiteralType, Sign, TypedLiteral,
-};
+use semaform_expr::{ArithmeticOp, Chain, Expr, Like, Literal, LiteralType, Sign, TypedLiteral};
 
 use super::Databricks;
 use super::arithmetic::{self, calculate};
@@ -181,14 +179,6 @@ impl Walk<'_> {
             text.push_str(&format!(" {} {operand}", symbol(step.op)));
         }
         Some(format!("multiply first, as in `{text}`"))
-    }
-
-    pub(super) fn extract(&mut self, _: &Extract, at: At<'_>) -> Made {
-        Err(self.no_equivalent(at, "this cannot be written yet"))
-    }
-
-    pub(super) fn position(&mut self, needle: &Expr, _: &Expr) -> Made {
-        Err(self.no_equivalent(needle.into(), "this cannot be written yet"))
     }
 
     pub(super) fn like(&mut self, it: &Like) -> Made {

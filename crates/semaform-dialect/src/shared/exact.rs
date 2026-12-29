@@ -106,8 +106,8 @@ pub(crate) struct Number {
 }
 
 impl Number {
-    /// `None` if there is no type for it, with at most `max_scale` digits after the point. Zeros at the end of the fraction are left
-    /// out, and an exponent is carried out.
+    /// `None` if there is no type for it, with at most `max_scale` digits after the point. Zeros
+    /// at the end of the fraction are left out, and an exponent is carried out.
     pub(crate) fn parse(text: &str, max_scale: u8) -> Option<Self> {
         let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
         let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
@@ -158,7 +158,7 @@ impl Number {
     }
 
     /// A small whole number.
-    pub(crate) fn whole(value: u8) -> Self {
+    pub(crate) fn whole(value: u32) -> Self {
         Self {
             digits: u128::from(value),
             scale: 0,
@@ -172,6 +172,10 @@ impl Number {
             ..self
         };
         number.checked_digits(self.scale).map(|_| number)
+    }
+
+    pub(crate) fn is_at_most_one(self) -> bool {
+        power_of_ten(self.scale).is_none_or(|one| self.digits <= one)
     }
 
     pub(crate) fn is_zero(self) -> bool {

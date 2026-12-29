@@ -622,3 +622,19 @@ fn every_exact_number_is_rounded_exactly_or_refused() {
         written.get()
     );
 }
+
+#[test]
+fn the_hint_for_coalesce_gives_the_same_result() {
+    let given = [(12, 2, Some("1")), (9, 0, None)];
+    let shown = |expression: &str| {
+        let refused = render(expression, &given).expect_err("too inexact");
+        let hint = refused.refusals[0].hint.clone().expect("a hint");
+        hint.split('`').nth(1).expect("an expression").to_owned()
+    };
+    let hint = shown("ROUND(COALESCE(a / b, 1.235), 2)");
+    assert_eq!(hint, "COALESCE(ROUND(a / b, 2), ROUND(1.235, 2))");
+    check(&hint, &given, "1.24");
+    let hint = shown("ROUND(COALESCE(a / b, 17), -1)");
+    assert_eq!(hint, "COALESCE(ROUND(a / b, -1), ROUND(17, -1))");
+    check(&hint, &given, "20");
+}

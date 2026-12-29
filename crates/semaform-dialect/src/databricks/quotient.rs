@@ -297,7 +297,7 @@ fn positive(numerator: Value, denominator: Value) -> (Value, Value, Option<Value
 }
 
 /// `a / b` where `b` divides `a`, and is not below zero.
-fn divide_evenly(a: Value, b: Value) -> Calculated {
+pub(super) fn divide_evenly(a: Value, b: Value) -> Calculated {
     let digits = a.value_type.digits().ok_or(Problem::Unknown)?;
     // Databricks keeps at least six digits after the point.
     let digits = Digits {

@@ -24,19 +24,7 @@ impl Walk<'_> {
         }
         match (function, &call.arguments) {
             (Function::Agg, Arguments::Ordinary(items)) => self.metric(items, at),
-            (Function::Round, Arguments::Ordinary(items)) => {
-                self.rounding(items, Rounding::HalfAway, at)
-            }
-            (Function::Trunc, Arguments::Ordinary(items)) => {
-                self.rounding(items, Rounding::Truncate, at)
-            }
-            (Function::Floor, Arguments::Ordinary(items)) => {
-                self.rounding(items, Rounding::Floor, at)
-            }
-            (Function::Ceil, Arguments::Ordinary(items)) => {
-                self.rounding(items, Rounding::Ceiling, at)
-            }
-            _ => Err(self.not_written(call, at)),
+            _ => self.scalar(function, call, at),
         }
     }
 
