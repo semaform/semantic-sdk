@@ -245,6 +245,12 @@ version = \"$patch\""
     replace crates/semaform-expr/Cargo.toml "version = \"$version\"" "version = \"$patch\""
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "the outside program does not ask for semaform-model ^$patch"
+    printf '\n[dev-dependencies]\nsemaform-model = "%s"\n' "$patch" >"$mine/dev"
+    awk -v file="$mine/dev" '/^\[workspace\]/ { while ((getline line <file) > 0) print line; print "" } { print }' \
+        "$copy/release/consumer/Cargo.toml" >"$mine/new"
+    mv "$mine/new" "$copy/release/consumer/Cargo.toml"
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program does not ask for semaform-model ^$patch"
 }
 
 test_path_only() {
@@ -381,11 +387,11 @@ test_private_words() {
 test_other_forms_of_the_word_list() {
     repository
     printf '// The secret-name\n' >>"$copy/crates/semaform-model/src/lib.rs"
-    printf 'secret-name\r\nanother\r\n' >"$mine/crlf"
-    printf '  secret-name \t\nanother\n' >"$mine/blanks"
+    printf 'secret-name\r\nnowhere-a\r\n' >"$mine/crlf"
+    printf '  secret-name \t\nnowhere-a\n' >"$mine/blanks"
     for list in crlf blanks; do
         SEMAFORM_PRIVATE_WORDS=$mine/$list check --allow-dirty --steps 1-4
-        expect "private words" failed
+        expect "private words" failed "a private word is in semaform-model/src/lib.rs:"
     done
     printf 'nowhere-a\r\n\r\nnowhere-b\r\n' >"$mine/words"
     SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
@@ -886,6 +892,7 @@ sums=SHA256SUMS
     fi
     grep -q 'sbom.cdx.json has a path of this computer' "$mine/output" || fail "$(tail -5 "$mine/output")"
     test ! -e "$mine/two words/report.md" || fail "there is a report"
+    test -z "$(ls "$mine/two words" | grep SHA)" || fail "there are checksums"
 }
 
 test_a_failed_list_of_packages() {
@@ -922,7 +929,12 @@ test_release_is_not_changed() {
     (cd "$folder/source" && cargo publish --dry-run --no-verify --locked -p semaform-model \
         --target-dir "$mine/dry")
     sum=$(checksum "$(find "$mine/dry" -name 'semaform-model-*.crate' | head -n 1)")
-    grep -q "^$sum  packages/semaform-model-" "$folder/SHA256SUMS" || fail "another checksum"
+    sums=$folder/SHA256SUMS
+    if grep -q '^| newest versions | failed ' "$folder/report.md"; then
+        test ! -e "$sums" || fail "a failed release has a plain SHA256SUMS"
+        sums=$sums.FAILED
+    fi
+    grep -q "^$sum  packages/semaform-model-" "$sums" || fail "another checksum"
 }
 
 test_new_licence() {
@@ -1191,7 +1203,12 @@ test_no_jq() {
     : >"$mine/SHA256SUMS"
     for script in "check.sh" "evidence.sh --licences" "published.sh 0.1.0 $mine/SHA256SUMS"; do
         # shellcheck disable=SC2086
-        if PATH=$mine/bin sh "$here/"$script >"$mine/output" 2>&1; then fail "$script passed"; fi
+        status=0
+        PATH=$mine/bin sh "$here/"$script >"$mine/output" 2>&1 || status=$?
+        case $script in
+            published*) test "$status" -eq 2 || fail "$script gives $status, which means something else" ;;
+            *) test "$status" -ne 0 || fail "$script passed" ;;
+        esac
         grep -q "jq is missing" "$mine/output" || fail "$script: $(cat "$mine/output")"
     done
 }

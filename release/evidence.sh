@@ -335,7 +335,6 @@ if [ -n "$flaws" ]; then
 elif [ "$mode" = rehearsal ]; then
     sums=$sums.REHEARSAL
 fi
-cp "$work/sums" "$out/$sums"
 
 {
     echo "# ${marked}Evidence for $sdk"
@@ -352,7 +351,7 @@ cp "$work/sums" "$out/$sums"
     echo
     echo "## Checksums"
     echo
-    grep -v '^#' "$out/$sums" | sed 's/^/    /'
+    grep -v '^#' "$work/sums" | sed 's/^/    /'
     echo
     echo "## Made with"
     echo
@@ -362,7 +361,7 @@ cp "$work/sums" "$out/$sums"
     sed -n 's/^\([a-z].*\)/- \1/p' "$here/tools.txt" | cut -d ' ' -f 1-3
 } >"$work/report.md"
 
-for file in "$work/report.md" "$out"/*.md "$out"/*.json "$out"/SHA*; do
+for file in "$work/report.md" "$work/sums" "$out"/*.md "$out"/*.json; do
     test -e "$file" || continue
     status=0
     grep -qF -e "$out" -e "$work" -e "$HOME" "$file" || status=$?
@@ -372,6 +371,7 @@ for file in "$work/report.md" "$out"/*.md "$out"/*.json "$out"/SHA*; do
     }
 done
 # The report comes last: where it is, the contents of the packages were accepted.
+cp "$work/sums" "$out/$sums"
 cp "$work/report.md" "$out/report.md"
 # A release is uploaded from its source.
 rm -rf "$unpacked" "$versions" "$out/results.tsv"

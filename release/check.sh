@@ -394,12 +394,13 @@ if wants 6; then
         die "cannot read the manifest of the outside program"
     for crate in $crates; do
         jq -e --arg name "$crate" 'any(.packages[0].dependencies[];
-            .name == $name and .path == null and (.source // "" | startswith("registry+")))' \
+            .name == $name and .kind == null and .path == null and (.source // "" | startswith("registry+")))' \
             "$work/consumer.json" >/dev/null ||
             die "the outside program does not use $crate from a registry"
         requirement="^$(candidate "$crate")"
         jq -e --arg name "$crate" --arg req "$requirement" \
-            'any(.packages[0].dependencies[]; .name == $name and .req == $req)' \
+            '[.packages[0].dependencies[] | select(.name == $name and .kind == null)]
+                | length > 0 and all(.[]; .req == $req)' \
             "$work/consumer.json" >/dev/null ||
             die "the outside program does not ask for $crate $requirement"
     done
