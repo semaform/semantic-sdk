@@ -10,24 +10,39 @@ mod common;
 use std::fmt::Write;
 
 use common::cases::{Setting, cases};
-use common::generate::expressions;
+use common::generate::each;
+use semaform_expr::Owner;
+
+/// Kinds, expressions and what was made of them.
+fn recorded(seed: u64, count: usize) -> Vec<[String; 3]> {
+    let mut lines = Vec::new();
+    each(seed, count, |kind, expression, setting| {
+        lines.push([kind.to_owned(), expression.to_owned(), record(&setting)]);
+    });
+    lines
+}
 
 const SEED: u64 = 20_261_229;
 const COUNT: usize = 10_000;
 
-/// Everything that `render` returns, in one line.
-fn record(kind: &str, expression: &str) -> String {
-    let setting = Setting::new(kind, expression).unwrap_or_else(|it| panic!("{expression}\n{it}"));
+/// Everything that `render` returns, in one line. Ids are different in each process, so a
+/// part is shown by its place.
+fn record(setting: &Setting) -> String {
+    let resolved = setting.shop.model.resolved();
+    let name = |owner| match owner {
+        Owner::Field(id) => &resolved.field(id).expect("a field").name().value,
+        Owner::Metric(id) => &resolved.metric(id).expect("a metric").name().value,
+    };
     match setting.render() {
         Ok(it) => format!("written\t{:?}\t{:?}\t{:?}", it.sql, it.result, it.error),
         Err(refused) => {
             let mut line = format!("refused\tomitted={}", refused.omitted);
             for it in &refused.refusals {
-                let (code, owner, part) = (it.code, it.owner, it.part);
+                let (code, owner, part) = (it.code, name(it.owner), it.part.is_some());
                 let (place, message, hint) = (it.place, &it.message, &it.hint);
                 write!(
                     line,
-                    "\t{code}|{owner:?}|{part:?}|{place:?}|{message:?}|{hint:?}"
+                    "\t{code}|{owner}|{part}|{place:?}|{message:?}|{hint:?}"
                 )
                 .expect("text");
             }
@@ -37,15 +52,15 @@ fn record(kind: &str, expression: &str) -> String {
 }
 
 #[test]
-fn the_generator_gives_the_same_every_time() {
-    assert_eq!(expressions(1, 200), expressions(1, 200));
-    assert_ne!(expressions(1, 200), expressions(2, 200));
+fn the_same_seed_gives_the_same() {
+    assert_eq!(recorded(1, 200), recorded(1, 200));
+    assert_ne!(recorded(1, 200), recorded(2, 200));
 }
 
 #[test]
 fn the_generator_reaches_what_is_hard() {
-    let made = expressions(SEED, 1_000);
-    let lines: Vec<_> = made.iter().map(|it| record(it.0, &it.1)).collect();
+    let lines = recorded(SEED, 1_000);
+    let lines: Vec<_> = lines.iter().map(|[_, _, it]| it).collect();
     let written = lines.iter().filter(|it| it.starts_with("written"));
     let written = written.count();
     let quarter = lines.len() / 4;
@@ -53,19 +68,24 @@ fn the_generator_reaches_what_is_hard() {
     for code in ["DIA001", "DIA002", "DIA006", "DIA007", "DIA009"] {
         assert!(lines.iter().any(|it| it.contains(code)), "{code}");
     }
-    let is_cut = |it: &String| it.starts_with("refused") && !it.contains("\tomitted=0");
-    assert!(lines.iter().any(is_cut));
+    let is_cut = |it: &&String| it.starts_with("refused") && !it.contains("\tomitted=0");
+    assert!(lines.iter().any(|it| is_cut(it)));
 }
 
 #[test]
 #[ignore = "writes a file, for a comparison by hand"]
 fn write_recording() {
     let path = std::env::var("SEMAFORM_RECORDING").expect("a path in SEMAFORM_RECORDING");
-    let cases = cases();
-    let cases = cases.iter().map(|it| (it.kind, it.expression.to_owned()));
+    let cases = cases().into_iter().map(|it| {
+        let setting = Setting::new(it.kind, it.expression).unwrap_or_else(|it| panic!("{it}"));
+        [
+            it.kind.to_owned(),
+            it.expression.to_owned(),
+            record(&setting),
+        ]
+    });
     let mut text = String::new();
-    for (kind, expression) in cases.chain(expressions(SEED, COUNT)) {
-        let line = record(kind, &expression);
+    for [kind, expression, line] in cases.chain(recorded(SEED, COUNT)) {
         writeln!(text, "{kind}\t{expression:?}\t{line}").expect("text");
     }
     std::fs::write(path, text).expect("a file");
