@@ -1,8 +1,9 @@
 //! A part of an expression as SQL, and what is known about it.
 
-use super::number::{Digits, Error, Number, Size, TooWide};
 use super::quotient::Quotient;
 use super::types::Type;
+use crate::shared::error::Error;
+use crate::shared::exact::{Digits, Number, Size, TooWide};
 
 /// A part of an expression as SQL, and what is known about it.
 #[derive(Clone, Debug)]

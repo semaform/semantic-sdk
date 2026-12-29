@@ -4,11 +4,13 @@ use semaform_expr::{Arguments, ArithmeticOp, Call, Direction, Expr, ExprKind, Fu
 
 use super::arithmetic::{Problem, Side, calculate, signed};
 use super::cast::typed_null;
-use super::number::{Digits, Error, MAX_DIGITS, Number};
+use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::Value;
 use super::walk::{At, Made, Walk};
+use crate::shared::error::Error;
+use crate::shared::exact::{Digits, MAX_DIGITS, Number};
 
 /// How the deviation is taken.
 #[derive(Clone, Copy)]
@@ -308,7 +310,7 @@ impl Walk<'_> {
     /// A literal from 0 to 1, as it is written.
     fn fraction(&mut self, item: &Expr) -> Made<Number> {
         let number = match item.kind() {
-            ExprKind::Literal(Literal::Number(text)) => Number::parse(text),
+            ExprKind::Literal(Literal::Number(text)) => Number::parse(text, MAX_SCALE),
             _ => None,
         };
         number.ok_or_else(|| {

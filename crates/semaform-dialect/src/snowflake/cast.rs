@@ -4,12 +4,14 @@ use semaform_expr::{Cast, CastTarget, Expr};
 
 use super::arithmetic::Problem;
 use super::convert;
-use super::number::{Digits, Error, MAX_DIGITS};
+use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::{Value, cast};
 use super::walk::{At, Made, Stop, Walk, date_or_time};
 use crate::refusal::Code;
+use crate::shared::error::Error;
+use crate::shared::exact::{Digits, MAX_DIGITS};
 
 /// Writes a whole number without spaces or an exponent.
 const WHOLE: &str = "TM9";
@@ -49,7 +51,9 @@ impl Walk<'_> {
             ("TIME", []) => Type::Time,
             ("DECIMAL" | "NUMERIC", [precision, scale]) => {
                 let digits = precision.parse().ok().zip(scale.parse().ok());
-                match digits.and_then(|(precision, scale)| Digits::of_type(precision, scale)) {
+                match digits
+                    .and_then(|(precision, scale)| Digits::of_type(precision, scale, MAX_SCALE))
+                {
                     Some(digits) => Type::number(digits),
                     None => {
                         let message = "a number can have at most 38 digits, and 37 after the \
