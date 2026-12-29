@@ -89,8 +89,12 @@ fn misfit(
         (_, "none") => "exact",
         _ => "within",
     };
-    // Another warehouse can be exact where this one is not.
-    if warehouse == Warehouse::Snowflake && outcome.comparison != comparison {
+    // The file has the comparison for Snowflake. Databricks can be exact where that rounds, and
+    // the other way around.
+    let is_alike =
+        |it: &str| warehouse == Warehouse::Databricks && ["exact", "within"].contains(&it);
+    let differs = outcome.comparison != comparison;
+    if differs && !(is_alike(outcome.comparison) && is_alike(comparison)) {
         return Some("another comparison");
     }
     let value = outcome.value.as_deref()?;

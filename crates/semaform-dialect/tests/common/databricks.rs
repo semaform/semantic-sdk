@@ -8,4 +8,4 @@ pub mod calendar;
 mod evaluate;
 mod read;
 
-pub use evaluate::{Cell, Columns, Digits38, Evaluation, Mode, evaluate, read_cell};
+pub use evaluate::{Cell, Columns, Digits38, ESTIMATE, Evaluation, Mode, evaluate, read_cell};
