@@ -418,3 +418,82 @@ fn a_literal_with_a_wide_type_has_only_its_digits() {
         "1",
     );
 }
+
+/// Every number with at most 15 digits before the point has to work, if the SQL is written.
+#[test]
+fn large_quotients_have_room_or_are_refused() {
+    type Way = fn(&BigRational, i32) -> BigRational;
+    let ways: [(&str, Way); 4] = [
+        ("ROUND", round),
+        ("TRUNC", truncate),
+        ("FLOOR", floor),
+        ("CEIL", ceiling),
+    ];
+    let large = "999999999999999";
+    let (mut written, mut wrong) = (Vec::new(), Vec::new());
+    for a in [(18, 2), (38, 2), (15, 0), (38, 0)] {
+        for (divisor, b) in [
+            ("b", (18, 2)),
+            ("b", (38, 2)),
+            ("b", (38, 0)),
+            ("7", (1, 0)),
+            ("0.07", (3, 2)),
+        ] {
+            for (name, way) in ways {
+                let is_whole = matches!(name, "FLOOR" | "CEIL");
+                for digits in if is_whole { 0..=0 } else { -3..=16 } {
+                    let expression = match is_whole {
+                        true => format!("{name}(a / {divisor})"),
+                        false => format!("{name}(a / {divisor}, {digits})"),
+                    };
+                    let Ok(made) = render(&expression, &[(a.0, a.1, None), (b.0, b.1, None)])
+                    else {
+                        continue;
+                    };
+                    written.push((a, divisor, b, name, digits));
+                    let mut divisors = vec![divisor];
+                    if divisor == "b" {
+                        divisors = vec!["7", "1", large];
+                        divisors.extend((b.1 > 0).then_some("0.01"));
+                    }
+                    for (divisor, minus) in divisors.iter().flat_map(|it| [(it, false), (it, true)])
+                    {
+                        let fraction = if a.1 > 0 { ".99" } else { "" };
+                        let mut x = read(&format!("{large}{fraction}"));
+                        if minus {
+                            x = -x;
+                        }
+                        let y = read(divisor);
+                        let cells = Columns::from([
+                            ("A".to_owned(), cell(a.0, a.1, Some(x.clone()))),
+                            ("B".to_owned(), cell(b.0, b.1, Some(y.clone()))),
+                        ]);
+                        let expected = way(&(x / y), digits);
+                        match evaluate(&made.sql, &cells, Products::Rounded) {
+                            Evaluation::Value(Cell::Number {
+                                value: Some(it), ..
+                            }) if it == expected => {}
+                            other => wrong
+                                .push(format!("{expression} {a:?} {b:?} by {divisor}: {other:?}")),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(8)]
+    );
+    // What is useful is still written.
+    for a in [(18, 2), (38, 2)] {
+        for digits in 0..=8 {
+            assert!(
+                written.contains(&(a, "b", (38, 2), "ROUND", digits)),
+                "{a:?} {digits}"
+            );
+        }
+    }
+}

@@ -369,3 +369,5 @@ average-large-filter	dataset_metric	AVG(1e26) FILTER (WHERE flag)
 median-large-filter	dataset_metric	MEDIAN(5e25) FILTER (WHERE flag)
 median-literal	dataset_metric	MEDIAN(1e25)
 nullif-scales	field	CAST(NULLIF(1, 0.5) AS INTEGER)
+null-cast-plus-count	model_metric	CAST(NULL AS INTEGER) + COUNT(orders.id)
+null-cast-twice	field	CAST(CAST(NULL AS DECIMAL(5, 0)) AS INTEGER) * quantity

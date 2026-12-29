@@ -525,7 +525,10 @@ impl<'a> Walk<'a> {
         let cast = |(value, at): &Operand<'_>| {
             let digits = value.value_type.digits()?;
             let scale = digits.after.min(SCALE);
-            let is_wide = digits.precision() > PRECISION && value.error == Error::None;
+            // A literal would lose digits that it has in every row.
+            let is_wide = digits.precision() > PRECISION
+                && value.error == Error::None
+                && value.number_literal().is_none();
             is_wide.then(|| {
                 let text = self.text(*at);
                 let cast = Value::new(

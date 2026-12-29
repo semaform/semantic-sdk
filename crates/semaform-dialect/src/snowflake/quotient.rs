@@ -189,17 +189,39 @@ fn round_quotient(
         Err(_) => (0, digits.unsigned_abs()),
     };
     let is_half = how == Rounding::HalfAway;
+    // The digits before the point that have to work: at least 15, if there are so many. A
+    // literal always has all of its digits.
+    let needed = |it: &Value, digits: Digits| match it.number_literal() {
+        Some(_) => digits.before,
+        None => digits.before.min(ROOM),
+    };
+    let more = u8::from(how != Rounding::Truncate);
+    let of_quotient = needed(numerator, n).saturating_add(d.after);
+    let of_whole = of_quotient
+        .saturating_add(up)
+        .saturating_sub(down)
+        .saturating_add(more);
+    // What the last multiplication leaves, whose other operand is a literal.
+    let for_whole = match down {
+        0 => MAX_DIGITS.saturating_sub(up),
+        _ => MAX_DIGITS.saturating_sub(down).saturating_sub(1),
+    };
     let up = scale.saturating_add(up);
-    if let Some((number, _)) = numerator.number_literal() {
-        // Below, it is divided with six digits after the point. A literal always has all of
-        // its digits, so without room for them this would fail for every row.
-        let length = number.digits().before.saturating_add(up);
-        if length.saturating_add(u8::from(is_half)) > MAX_DIGITS.saturating_sub(6) {
-            return Err(Problem::TooWide);
-        }
+    let down = scale.saturating_add(down);
+    let of_a = needed(numerator, n)
+        .saturating_add(up)
+        .saturating_add(u8::from(is_half));
+    let of_b = needed(denominator, d).saturating_add(down);
+    // `a` is divided with six digits after the point, and a sum needs one digit more.
+    if of_a > MAX_DIGITS.saturating_sub(6)
+        || of_b > MAX_DIGITS.saturating_sub(1)
+        || of_whole > for_whole
+        || of_quotient.saturating_add(more) > result.before
+    {
+        return Err(Problem::TooWide);
     }
     let a = scaled(numerator, up, if is_half { 2 } else { 1 })?;
-    let b = scaled(denominator, scale.saturating_add(down), 1)?;
+    let b = scaled(denominator, down, 1)?;
 
     let (a, b) = if is_half {
         // Half a unit more, away from zero, for `a / (2 * b)`.
