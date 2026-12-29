@@ -58,7 +58,14 @@ copy_files() {
 
 # The SHA-256 checksum of a file.
 checksum() {
-    if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+    if command -v sha256sum >/dev/null; then
+        sum=$(sha256sum <"$1") || return 1
+    else
+        sum=$(shasum -a 256 <"$1") || return 1
+    fi
+    sum=${sum%% *}
+    test "${#sum}" -eq 64 || return 1
+    echo "$sum"
 }
 
 # The version of CRATE in the workspace FOLDER.

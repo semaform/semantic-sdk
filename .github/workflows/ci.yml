@@ -98,9 +98,15 @@ jobs:
           grep -v '^#' release/tools.txt | while read -r tool version arguments; do
             cargo install --locked "$tool" --version "$version" $arguments
           done
-      - run: sh release/evidence.sh --out "$RUNNER_TEMP/evidence"
+      - id: evidence
+        run: |
+          status=0
+          sh release/evidence.sh --out "$RUNNER_TEMP/evidence" || status=$?
+          # It is there only if the contents of the packages were accepted.
+          if [ -f "$RUNNER_TEMP/evidence/report.md" ]; then echo report=yes >>"$GITHUB_OUTPUT"; fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.evidence.outputs.report == 'yes'
         with:
           name: evidence
           path: |
@@ -109,4 +115,4 @@ jobs:
             ${{ runner.temp }}/evidence/*.md
             ${{ runner.temp }}/evidence/*.json
             ${{ runner.temp }}/evidence/SHA*
-          if-no-files-found: ignore
+          if-no-files-found: error

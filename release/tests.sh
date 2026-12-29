@@ -207,6 +207,16 @@ test_missing_dependency() {
     expect list failed "semaform-none is not in the workspace"
 }
 
+test_mixed_versions() {
+    repository
+    replace crates/semaform-adbc/Cargo.toml '
+version.workspace = true' '
+version = "0.1.1"'
+    (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
+    check --allow-dirty --steps 1-3
+    expect list failed "semaform-adbc has the version 0.1.1, and semaform-model 0.1.0"
+}
+
 test_path_only() {
     repository
     replace crates/semaform-expr/Cargo.toml ', version = "0.1.0" }' ' }'
@@ -647,6 +657,8 @@ version = "0.1.0"' 'name = "semaform-model"
 version = "0.0.9"'
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "Run: sh release/check.sh --update-consumer-lock --allow-dirty"
+    check --allow-dirty --steps 1-3,7
+    expect "lowest Rust" failed "Run: sh release/check.sh --update-consumer-lock --allow-dirty"
     sh "$copy/release/check.sh" --update-consumer-lock --allow-dirty >"$mine/output" 2>&1 ||
         fail "$(cat "$mine/output")"
     cmp "$copy/release/consumer/Cargo.lock" "$root/release/consumer/Cargo.lock"
@@ -700,6 +712,7 @@ candidate_commit() {
 
 test_evidence() {
     repository
+    database a-crate-that-we-do-not-use
     evidence --steps 1-4
     test "$status" -eq 0 || fail "$(tail -40 "$mine/output")"
     folder=$mine/evidence
@@ -711,7 +724,8 @@ test_evidence() {
     jq -e '.metadata.component | .name == "semaform-sdk" and (.description | contains("REHEARSAL"))' \
         "$folder/sbom.cdx.json" >/dev/null || fail "the SBOM is not marked"
     reports compatibility "NOT RUN" "no earlier release"
-    reports "newest versions" passed
+    # What this gives depends on the day.
+    grep -q '^| newest versions | ' "$folder/report.md"
     reports tests "NOT RUN" "not asked for"
 
     # Nothing of this computer, and not the outside program.
@@ -780,14 +794,67 @@ test_release_refuses_other_settings() {
     done
 }
 
+test_the_newest_versions_do_not_fit() {
+    repository
+    echo 'fn main() { none }' >"$copy/release/consumer/src/main.rs"
+    commit_all
+    evidence --only "newest versions"
+    reports "newest versions" failed "does not build or run with them"
+    test "$status" -eq 0 || fail "it stops a rehearsal"
+    replace release/lib.sh 'overrides "$1" $crates' ':'
+    commit_all
+    evidence --only "newest versions"
+    test "$status" -ne 0 || fail "other packages do not stop it"
+}
+
+test_the_report_is_of_the_checked_commit() {
+    repository
+    replace release/evidence.sh 'out=$(cd "$out" && pwd -P)
+' 'out=$(cd "$out" && pwd -P)
+git -C "$root" -c user.name=a -c user.email=a@invalid commit -q --allow-empty -m next
+'
+    commit_all
+    checked=$(git -C "$copy" rev-parse HEAD)
+    evidence --only compatibility
+    test "$checked" != "$(git -C "$copy" rev-parse HEAD)" || fail "the test does nothing"
+    grep -qF "Commit \`$checked\`" "$mine/evidence/report.md" || fail "$(cat "$mine/evidence/report.md")"
+}
+
+test_no_report_with_a_path() {
+    repository
+    replace release/evidence.sh 'sums=SHA256SUMS
+' 'echo "$HOME" >"$out/sbom.cdx.json"
+sums=SHA256SUMS
+'
+    commit_all
+    if sh "$copy/release/evidence.sh" --only compatibility --out "$mine/two words" >"$mine/output" 2>&1; then
+        fail "it was accepted"
+    fi
+    grep -q 'sbom.cdx.json has a path of this computer' "$mine/output" || fail "$(tail -5 "$mine/output")"
+    test ! -e "$mine/two words/report.md" || fail "there is a report"
+}
+
+test_a_failed_list_of_packages() {
+    repository
+    replace release/evidence.sh 'cargo tree --locked' 'cargo tree --none'
+    commit_all
+    evidence --only sbom
+    test "$status" -ne 0 || fail "it passed"
+    if checksum "$mine/missing"; then fail "a missing file has a checksum"; fi
+}
+
 test_release_is_not_changed() {
     repository
+    # The tests never ask the real database, so this copy takes another one.
+    replace release/evidence.sh 'for name in SEMAFORM_ADVISORIES ' 'for name in '
+    database a-crate-that-we-do-not-use
     candidate_commit
     commit=$(git -C "$copy" rev-parse HEAD)
     unset SEMAFORM_BUILD
     SEMAFORM_PRIVATE_WORDS=$mine/words evidence --release HEAD
-    test "$status" -eq 0 || fail "$(tail -40 "$mine/output")"
     folder=$mine/evidence
+    # The newest versions of others depend on the day.
+    if grep '| failed |' "$folder/report.md" | grep -v '^| newest versions '; then fail "see above"; fi
     if grep -rl REHEARSAL "$folder" --include='*.md' --include='*.json' --include='SHA*' --exclude-dir=source; then
         fail "it is marked as a rehearsal"
     fi
@@ -902,6 +969,139 @@ test_known_problems() {
     evidence --only "known problems"
     test "$status" -ne 0 || fail "it passed without a database"
     reports "known problems" failed "could not be checked"
+}
+
+# Serves the folder `$mine/index` in place of the index of crates.io.
+index() {
+    mkdir -p "$mine/index/se/ma"
+    python3 -I -u - "$mine/index" >"$mine/port" 2>/dev/null <<'PY' &
+import functools, http.server, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/broken/"):
+            self.send_error(500)
+        else:
+            super().do_GET()
+handler = functools.partial(Handler, directory=sys.argv[1])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+print(server.server_port)
+server.serve_forever()
+PY
+    server=$!
+    trap 'kill "$server" 2>/dev/null || true' EXIT
+    until [ -s "$mine/port" ]; do
+        kill -0 "$server"
+        sleep 0.1
+    done
+    export SEMAFORM_INDEX="http://127.0.0.1:$(cat "$mine/port")"
+    for crate in model expr adbc; do
+        echo "$(sum_of $crate)  packages/semaform-$crate-0.1.0.crate"
+    done >"$mine/SHA256SUMS"
+}
+
+# A made-up checksum for `model`, `expr` or `adbc`.
+sum_of() {
+    printf '%s' "$1" >"$mine/for-sum"
+    checksum "$mine/for-sum"
+}
+
+# public CRATE VERSION CHECKSUM YANKED: adds a version to the index.
+public() {
+    printf '{"name":"semaform-%s","vers":"%s","deps":[],"cksum":"%s","features":{},"yanked":%s}\n' \
+        "$@" >>"$mine/index/se/ma/semaform-$1"
+}
+
+# states EXIT MODEL EXPR ADBC [TEXT]
+states() {
+    status=0
+    sh "$here/published.sh" 0.1.0 "$mine/SHA256SUMS" >"$mine/output" 2>"$mine/error" || status=$?
+    test "$(cut -f 1 "$mine/output" | tr '\n' ' ')" = "semaform-model semaform-expr semaform-adbc " ||
+        fail "$(cat "$mine/output" "$mine/error")"
+    found="$status $(cut -f 2 "$mine/output" | paste -sd ' ' -)"
+    test "$found" = "$1 $2 $3 $4" || fail "it says $found. $(cat "$mine/error")"
+    grep -qF -- "${5:-}" "$mine/error" || test -z "${5:-}" || fail "$(cat "$mine/error")"
+}
+
+test_nothing_public() {
+    index
+    states 3 absent absent absent
+}
+
+test_all_public() {
+    index
+    for crate in model expr adbc; do
+        public $crate 0.0.9 "$(sum_of other)" false
+        public $crate 0.1.0 "$(sum_of $crate)" false
+    done
+    states 0 same same same
+}
+
+test_stopped_after_the_first() {
+    index
+    public model 0.1.0 "$(sum_of model)" false
+    states 3 same absent absent
+}
+
+test_another_checksum() {
+    index
+    public model 0.1.0 "$(sum_of other)" false
+    states 1 different absent absent "Stop. Upload nothing more."
+}
+
+test_withdrawn() {
+    index
+    public model 0.1.0 "$(sum_of model)" true
+    states 4 withdrawn absent absent "Stop. The owner has to decide."
+}
+
+test_withdrawn_and_different() {
+    index
+    public model 0.1.0 "$(sum_of other)" true
+    states 1 different absent absent "Stop. Upload nothing more."
+}
+
+test_other_version_only() {
+    index
+    public model 0.0.9 "$(sum_of model)" false
+    states 3 absent absent absent
+}
+
+test_no_index() {
+    index
+    address=$SEMAFORM_INDEX
+    SEMAFORM_INDEX=$address/broken
+    states 2 unknown unknown unknown "Ask again"
+    kill "$server"
+    wait "$server" || true
+    SEMAFORM_INDEX=$address
+    states 2 unknown unknown unknown "Ask again"
+}
+
+test_broken_answer() {
+    index
+    echo '<html>Sign in</html>' >"$mine/index/se/ma/semaform-model"
+    echo '{"name":"another","vers":"0.1.0","cksum":"0","yanked":false}' >"$mine/index/se/ma/semaform-expr"
+    : >"$mine/index/se/ma/semaform-adbc"
+    states 2 unknown unknown unknown "the answer cannot be read"
+}
+
+test_wrong_sums() {
+    index
+    refused() {
+        status=0
+        sh "$here/published.sh" "$@" >"$mine/output" 2>"$mine/error" || status=$?
+        test "$status" -eq 2 && test ! -s "$mine/output" || fail "it gives $status for $*"
+    }
+    cp "$mine/SHA256SUMS" "$mine/SHA256SUMS.REHEARSAL"
+    refused 0.1.0 "$mine/SHA256SUMS.REHEARSAL"
+    refused 0.1.1 "$mine/SHA256SUMS"
+    refused 0.1 "$mine/SHA256SUMS"
+    refused 0.1.0
+    mkdir "$mine/a" "$mine/b"
+    { echo '# REHEARSAL'; cat "$mine/SHA256SUMS"; } >"$mine/a/SHA256SUMS"
+    refused 0.1.0 "$mine/a/SHA256SUMS"
+    grep -v adbc "$mine/SHA256SUMS" >"$mine/b/SHA256SUMS"
+    refused 0.1.0 "$mine/b/SHA256SUMS"
 }
 
 failed=0
