@@ -49,6 +49,15 @@ file. They are used only by tests.
 
 It reads the `dbc.lock` files of the tool `dbc`, and has none of its code.
 
+## semaform-dialect
+
+This crate is not released yet, so `release/check.sh` does not look at it.
+
+| Files | Origin | Version | Licence | Decision |
+|---|---|---|---|---|
+| `docs/snowflake.md` | Written by hand. It quotes single sentences from Snowflake's documentation, with the address of each page | Read on 29 December 2026 | Ours, apart from the quotes, which are Snowflake's | Look at the quotes again before a release |
+| `tests/cases/*.tsv`, `tests/cases/rows/*.tsv`, `tests/cases/model.yaml` | Written for our tests. The expected SQL and results are worked out by hand from the rules in `docs/snowflake.md` and from Ossie's `core-spec/expression_language.md` | Ossie at `f04ba81` | Ours. Names of functions from Ossie, Apache-2.0 | Include |
+
 ## Dependencies
 
 Packages do not contain their dependencies. A program that uses them does, and has to follow their
