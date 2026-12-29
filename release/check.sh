@@ -6,7 +6,8 @@
 #   sh release/check.sh --release COMMIT --out FOLDER
 #
 # --allow-dirty   checks the files as they are, and not the last commit
-# --steps LIST    only these steps, such as 1-4,6. For the tests of this script
+# --steps LIST    only these steps, such as 1-4,6. For the tests of this script. Steps 1 to 3 always
+#                 run, because the others need them
 # --out FOLDER    keeps the source, the packages and the results there. It has to be empty
 # --release       packages exactly this commit, which has to allow publishing
 #
@@ -32,7 +33,7 @@ usage() {
     exit 2
 }
 
-dirty= chosen=1-7 out= commit=
+dirty= chosen=1-7 out= commit= mode=rehearsal
 while [ $# -gt 0 ]; do
     case $1 in
         --allow-dirty) dirty=yes ;;
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
             case $1 in
                 --steps) chosen=$2 ;;
                 --out) out=$2 ;;
-                --release) commit=$2 ;;
+                --release) commit=$2 mode=release ;;
             esac
             shift
             ;;
@@ -51,11 +52,13 @@ while [ $# -gt 0 ]; do
 done
 wanted=$(printf '%s\n' "$chosen" | tr ',' '\n' | awk -F - '
     !/^[1-7](-[1-7])?$/ { exit 1 }
+    $NF < $1 { exit 1 }
     { for (i = $1; i <= $NF; i++) printf " %d", i }') || usage "--steps $chosen is not a list of steps"
 wants() {
     case "$wanted " in *" $1 "*) ;; *) return 1 ;; esac
 }
-if [ -n "$commit" ]; then
+if [ "$mode" = release ]; then
+    test -n "$commit" || usage "--release needs a commit"
     test -z "$dirty" && test "$chosen" = 1-7 && test -n "$out" ||
         usage "--release needs --out, and does not go with --allow-dirty or --steps"
 fi
@@ -64,6 +67,13 @@ work_folder
 if [ -n "$out" ]; then
     mkdir -p "$out"
     out=$(cd "$out" && pwd -P)
+    case $out/ in
+        "$root"/*)
+            rmdir "$out" 2>/dev/null || true
+            step= results=/dev/null
+            die "$out is inside the repository"
+            ;;
+    esac
     if [ -n "$(ls -A "$out")" ]; then
         step= results=/dev/null
         die "$out is not empty"
@@ -85,10 +95,11 @@ plain_names() {
 }
 
 begin copy
-if [ -n "$commit" ]; then
+if [ "$mode" = release ]; then
     commit=$(git -C "$root" rev-parse --verify "$commit^{commit}") || die "there is no such commit"
     git clone -q --no-hardlinks --no-checkout "$root" "$source"
     git -C "$source" checkout -q --detach "$commit"
+    diff -r "$here" "$source/release" >&2 || die "the scripts are not those of the commit"
 else
     changes=$(git -C "$root" status --porcelain)
     if [ -n "$changes" ] && [ -z "$dirty" ]; then
@@ -96,9 +107,7 @@ else
     fi
     mkdir "$source"
     if [ -n "$dirty" ]; then
-        git -C "$root" ls-files -co --exclude-standard | while IFS= read -r file; do
-            if [ -f "$root/$file" ]; then printf '%s\n' "$file"; fi
-        done | (cd "$root" && tar -cf - -T -) | tar -xf - -C "$source"
+        copy_files "$root" "$source"
     else
         git -C "$root" archive HEAD | tar -xf - -C "$source"
     fi
@@ -151,7 +160,10 @@ for crate in $crates; do
         >"$out/contents/$crate.txt"
     jq_dependencies='.packages[0].dependencies[]
         | select(.path or (.source // "" | startswith("registry+") | not)) | .name'
-    odd=$(cd "$unpacked/$name" && cargo metadata --no-deps --format-version 1 | jq -r "$jq_dependencies")
+    (cd "$unpacked/$name" && cargo metadata --no-deps --format-version 1) >"$work/package.json"
+    jq -e --arg name "$crate" '.packages[0].name == $name' "$work/package.json" >/dev/null ||
+        die "$name is the package of another crate"
+    odd=$(jq -r "$jq_dependencies" "$work/package.json")
     test -z "$odd" || die "$name does not take these from a registry:" $odd
 done
 pass
@@ -200,6 +212,11 @@ contents_of() {
         done <"$work/patterns"
         test -n "$named" || problem "docs/provenance.md does not name $crate/$file"
     done <"$out/contents/$crate.txt"
+    for folder in "$source/crates/$crate"/tests/fixtures/*/; do
+        test -d "$folder" || continue
+        folder=tests/fixtures/$(basename "$folder")
+        test -d "$package/$folder" || problem "$crate/$folder is not in the package"
+    done
     for folder in "$package"/tests/fixtures/*/; do
         test -d "$folder" || continue
         folder=${folder%/}
@@ -232,7 +249,7 @@ if wants 4; then
 
     begin "private words"
     if [ -z "${SEMAFORM_PRIVATE_WORDS:-}" ]; then
-        test -z "$commit" || die "a release needs SEMAFORM_PRIVATE_WORDS"
+        test "$mode" = rehearsal || die "a release needs SEMAFORM_PRIVATE_WORDS"
         not_run "SEMAFORM_PRIVATE_WORDS names no file"
     else
         test -r "$SEMAFORM_PRIVATE_WORDS" || die "cannot read the file with the private words"
@@ -240,9 +257,10 @@ if wants 4; then
             die "the file with the private words is empty"
         # Neither the words nor the lines are shown, since the output can be public.
         found=$(cd "$unpacked" && {
-            grep -rniF -f "$work/words" . | cut -d : -f 1,2
-            find . | grep -iF -f "$work/words" | sed 's/$/: the name/'
-        } | plain_names || true)
+            grep -rniF -f "$work/words" . | cut -d : -f 1,2 | plain_names | grep -viF -f "$work/words"
+            find . -type f | grep -iF -f "$work/words" | plain_names |
+                sed 's|^\([^/]*\)/.*|the name of a file in \1|'
+        } || true)
         test -z "$found" || die "a private word is in
 $found"
         pass
