@@ -1,0 +1,93 @@
+# What each case gives, from the rules of the portable language alone. The rows are those of
+# `rows/`, and a metric has `-` for the row. The last column says how to compare: `exact`,
+# `within` the bound of the case, `floating`, or `estimate`.
+# id	set	row	value	comparison
+name-column	one	1	10	exact
+name-column	nulls	1	\N	exact
+name-float	one	1	1.5	floating
+name-quoted	one	1	1.235	exact
+name-reserved	one	1	7	exact
+name-other	one	1	{"a": 1}	exact
+string-escapes	one	1	it's \\ a	exact
+string-empty	one	1		exact
+string-comment	one	1	--/*$$	exact
+number-fraction	one	1	1.5	exact
+number-exponent	one	1	1500	exact
+number-negative	one	1	-5	exact
+true	one	1	true	exact
+null	one	1	\N	exact
+minus	one	1	-2.5	exact
+minus	nulls	1	\N	exact
+plus	one	1	2.5	exact
+equal-same-type	one	1	false	exact
+equal-same-type	duplicates	1	true	exact
+equal-same-type	nulls	1	\N	exact
+not-equal-literal	one	1	true	exact
+not-equal-literal	duplicates	5	false	exact
+greater-fraction	one	1	true	exact
+greater-fraction	duplicates	1	false	exact
+greater-fraction	edges	2	error	exact
+equal-scales	one	1	false	exact
+equal-wide	one	1	false	exact
+equal-null	one	1	\N	exact
+equal-boolean	one	1	false	exact
+equal-boolean	duplicates	1	true	exact
+not-or	one	1	false	exact
+not-or	duplicates	3	true	exact
+not-or	duplicates	5	\N	exact
+not-or	nulls	1	false	exact
+and-or	one	1	false	exact
+and-or	nulls	1	\N	exact
+is-not-null	one	1	true	exact
+is-not-null	nulls	1	false	exact
+is-null-other	one	1	false	exact
+is-null-other	nulls	1	true	exact
+between	one	1	true	exact
+between	edges	1	false	exact
+between	nulls	1	\N	exact
+not-between-dates	one	1	false	exact
+not-between-dates	calendar	6	true	exact
+in-text	one	1	true	exact
+in-text	duplicates	1	false	exact
+in-text	nulls	1	\N	exact
+not-in-numbers	one	1	true	exact
+not-in-numbers	duplicates	1	false	exact
+not-in-numbers	nulls	1	\N	exact
+like	one	1	false	exact
+like	duplicates	1	true	exact
+like	text	5	true	exact
+not-ilike	one	1	true	exact
+not-ilike	text	4	false	exact
+date-text	one	1	true	exact
+date-text	nulls	1	\N	exact
+date-distinct	one	1	false	exact
+date-distinct	nulls	1	true	exact
+not-distinct	nulls	1	true	exact
+not-distinct	one	1	false	exact
+timestamp-date-text	one	1	true	exact
+timestamp-date	one	1	false	exact
+timestamp-date	calendar	2	true	exact
+time-text	one	1	true	exact
+time-text	calendar	3	false	exact
+offset-timestamps	one	1	true	exact
+float-number	one	1	false	exact
+case-number	one	1	10	exact
+case-number	duplicates	3	0	exact
+case-number	nulls	1	0	exact
+case-null	one	1	\N	exact
+case-null	duplicates	3	2.5	exact
+case-simple	one	1	1	exact
+case-simple	duplicates	1	\N	exact
+case-simple	nulls	1	\N	exact
+case-simple-number	one	1	b	exact
+case-simple-number	nulls	1	b	exact
+case-used	one	1	true	exact
+literal-date	one	1	2024-01-15	exact
+literal-time	one	1	10:30:00	exact
+literal-timestamp	one	1	2024-01-15 10:30:00.123	exact
+metric-name	one	-	10	exact
+metric-name	duplicates	-	9.5	exact
+metric-name	none	-	\N	exact
+metric-name	nulls	-	\N	exact
+metric-name-used	one	-	true	exact
+metric-name-used	none	-	\N	exact

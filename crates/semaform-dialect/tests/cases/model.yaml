@@ -1,0 +1,43 @@
+# A small shop. The tests put one more field or metric in place of a `case` line.
+version: "0.3.0.dev0"
+name: shop
+datasets:
+  - name: orders
+    source: shop.orders
+    primary_key: [id]
+    fields:
+      - {name: id, expression: {sql: id}}
+      - {name: customer_id, expression: {sql: customer_id}}
+      - {name: quantity, expression: {sql: quantity}}
+      - {name: amount, expression: {sql: amount}}
+      - {name: price, expression: {sql: price}}
+      - {name: rate, expression: {sql: rate}}
+      - {name: total, expression: {sql: total}}
+      - {name: score, expression: {sql: score}}
+      - {name: status, expression: {sql: status}}
+      - {name: note, expression: {sql: note}}
+      - {name: flag, expression: {sql: flag}}
+      - {name: ordered, expression: {sql: ordered}}
+      - {name: at, expression: {sql: at}}
+      - {name: shipped, expression: {sql: shipped}}
+      - {name: seen, expression: {sql: seen}}
+      - {name: synced, expression: {sql: synced}}
+      - {name: raw, expression: {sql: raw}}
+      - {name: '"we""ird"', expression: {sql: '"we""ird"'}}
+      - {name: order, expression: {sql: '"order"'}}
+      # case: field
+    metrics:
+      - {name: revenue, expression: {sql: SUM(amount)}}
+      - {name: order_count, expression: {sql: COUNT(*)}}
+      # case: dataset_metric
+  - name: customers
+    source: shop.customers
+    primary_key: [id]
+    fields:
+      - {name: id, expression: {sql: id}}
+      - {name: city, expression: {sql: city}}
+relationships:
+  - {name: orders_customers, from: orders, to: customers, from_columns: [customer_id], to_columns: [id]}
+metrics:
+  - {name: orders_revenue, expression: {sql: AGG(orders.revenue)}}
+  # case: model_metric

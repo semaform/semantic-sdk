@@ -1,0 +1,69 @@
+# What Snowflake gets for each case, and the rules of `docs/snowflake.md` that it rests on.
+# For a refusal, the second column is its code and the text at fault, and the fourth is what
+# its hint has to show, if it has one.
+# id	sql	type	error	rules
+name-column	"AMOUNT"	decimal(12,2)	none	names
+name-float	"SCORE"	float	floating	names
+name-quoted	"we""ird"	decimal(5,3)	none	names
+name-reserved	"order"	decimal(5,0)	none	names
+name-other	"RAW"	other	none	names
+string-escapes	'it''s \\ a'	text	none	strings
+string-empty	''	text	none	strings
+string-comment	'--/*$$'	text	none	strings
+number-fraction	CAST('1.5' AS NUMBER(2, 1))	decimal(2,1)	none	numbers
+number-exponent	CAST('1500' AS NUMBER(4, 0))	decimal(4,0)	none	numbers
+number-negative	CAST('-5' AS NUMBER(1, 0))	decimal(1,0)	none	numbers
+number-too-long	DIA007 at 123456789012345678901234567890123456789	-	-	numbers
+true	TRUE	boolean	none	booleans
+null	NULL	null	none	nulls
+minus	-"PRICE"	decimal(12,2)	none	signs
+plus	+"PRICE"	decimal(12,2)	none	signs
+equal-same-type	"AMOUNT" = "PRICE"	boolean	none	comparisons
+not-equal-literal	"AMOUNT" <> CAST('5' AS NUMBER(12, 2))	boolean	none	comparisons numbers
+greater-fraction	CAST("QUANTITY" AS NUMBER(38, 1)) > CAST('2.5' AS NUMBER(38, 1))	boolean	none	comparisons numbers number-casts
+equal-scales	CAST("PRICE" AS NUMBER(19, 9)) = CAST("RATE" AS NUMBER(19, 9))	boolean	none	comparisons number-casts
+equal-wide	CAST("AMOUNT" AS NUMBER(38, 2)) = CAST("QUANTITY" AS NUMBER(38, 2))	boolean	none	comparisons number-casts
+equal-null	"AMOUNT" = NULL	boolean	none	comparisons nulls
+equal-boolean	("AMOUNT" = CAST('1' AS NUMBER(12, 2))) = "FLAG"	boolean	none	comparisons numbers
+not-or	NOT ("FLAG" OR ("STATUS" IS NULL))	boolean	none	logic is-null
+and-or	("FLAG" AND (NOT "FLAG")) OR ("STATUS" = 'x')	boolean	none	logic comparisons strings
+is-not-null	"AMOUNT" IS NOT NULL	boolean	none	is-null
+is-null-other	"RAW" IS NULL	boolean	none	is-null
+between	CAST("PRICE" AS NUMBER(13, 3)) BETWEEN CAST('1' AS NUMBER(13, 3)) AND CAST('2.505' AS NUMBER(13, 3))	boolean	none	between numbers number-casts
+not-between-dates	"ORDERED" NOT BETWEEN TO_DATE('2024-01-01', 'YYYY-MM-DD') AND TO_DATE('2024-12-31', 'YYYY-MM-DD')	boolean	none	between date-literals
+in-text	"STATUS" IN ('open', 'paid')	boolean	none	in strings
+not-in-numbers	"QUANTITY" NOT IN (CAST('1' AS NUMBER(38, 0)), CAST('2' AS NUMBER(38, 0)))	boolean	none	in numbers
+like	"STATUS" LIKE 'a%'	boolean	none	like strings
+not-ilike	"STATUS" NOT ILIKE "NOTE"	boolean	none	ilike
+date-text	"ORDERED" >= TO_DATE('2024-01-01', 'YYYY-MM-DD')	boolean	none	comparisons date-literals
+date-bad-text	DIA007 at '2024-1-5'	-	-	date-literals
+date-distinct	"ORDERED" IS DISTINCT FROM TO_DATE('2024-01-15', 'YYYY-MM-DD')	boolean	none	is-distinct date-literals
+not-distinct	"STATUS" IS NOT DISTINCT FROM "NOTE"	boolean	none	is-distinct
+timestamp-date-text	"SHIPPED" > TO_TIMESTAMP_NTZ('2024-01-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS')	boolean	none	comparisons date-literals
+timestamp-date	CAST("ORDERED" AS TIMESTAMP_NTZ) = "SHIPPED"	boolean	none	comparisons date-casts
+time-text	"AT" < TO_TIME('12:00:00', 'HH24:MI:SS')	boolean	none	comparisons date-literals
+offset-timestamps	"SEEN" = "SEEN"	boolean	none	offset-comparisons
+offset-and-plain	DIA002 at shipped	-	-	mixed-types
+local-timestamps	DIA001 at synced	-	-	local-timestamps
+other-compared	DIA002 at raw	-	-	mixed-types
+other-and-number	DIA002 at raw	-	-	mixed-types
+float-number	"SCORE" > CAST("AMOUNT" AS DOUBLE)	boolean	none	comparisons double-casts
+float-wide-number	DIA002 at quantity	-	CAST(quantity AS DOUBLE)	double-casts
+case-number	CASE WHEN "FLAG" THEN "AMOUNT" ELSE CAST('0' AS NUMBER(12, 2)) END	decimal(12,2)	none	case numbers
+case-null	CASE WHEN "FLAG" THEN NULL ELSE "AMOUNT" END	decimal(12,2)	none	case nulls
+case-simple	CASE "STATUS" WHEN 'open' THEN CAST('1' AS NUMBER(1, 0)) WHEN 'paid' THEN CAST('2' AS NUMBER(1, 0)) END	decimal(1,0)	none	case numbers strings
+case-simple-number	CASE "QUANTITY" WHEN CAST('1' AS NUMBER(38, 0)) THEN 'a' ELSE 'b' END	text	none	case numbers strings
+case-text-condition	DIA002 at status	-	-	case
+case-offsets	DIA001 at seen	-	-	offset-timestamps
+case-used	CAST(CASE WHEN "FLAG" THEN "AMOUNT" ELSE "PRICE" END AS NUMBER(12, 2)) > CAST('1' AS NUMBER(12, 2))	boolean	none	case comparisons numbers number-casts
+literal-date	TO_DATE('2024-01-15', 'YYYY-MM-DD')	date	none	date-literals
+literal-time	TO_TIME('10:30:00', 'HH24:MI:SS')	time	none	date-literals
+literal-timestamp	TO_TIMESTAMP_NTZ('2024-01-15 10:30:00.123', 'YYYY-MM-DD HH24:MI:SS.FF9')	timestamp	none	date-literals
+literal-no-date	DIA007 at DATE '2024-02-30'	-	-	date-literals
+literal-short-date	DIA007 at DATE '2024-1-5'	-	-	date-literals
+current-date	DIA001 at CURRENT_DATE	-	-	current-time
+current-time	DIA001 at CURRENT_TIME	-	-	current-time
+current-timestamp	DIA001 at CURRENT_TIMESTAMP	-	-	current-time
+metric-name	"REVENUE"	decimal(38,2)	none	names
+metric-name-used	CAST("REVENUE" AS NUMBER(38, 2)) > CAST('5' AS NUMBER(38, 2))	boolean	none	names comparisons numbers number-casts
+measure	DIA001 at AGG(source.total_sales)	-	-	measures

@@ -1,0 +1,68 @@
+# Expressions of the portable language, for every warehouse. Each stands in the model as an
+# extra `field` or `dataset_metric` of `orders`, or as an extra `model_metric`.
+# id	owner	expression
+name-column	field	amount
+name-float	field	score
+name-quoted	field	"we""ird"
+name-reserved	field	"order"
+name-other	field	raw
+string-escapes	field	'it''s \ a'
+string-empty	field	''
+string-comment	field	'--/*$$'
+number-fraction	field	1.5
+number-exponent	field	1.5e3
+number-negative	field	-5
+number-too-long	field	123456789012345678901234567890123456789
+true	field	TRUE
+null	field	NULL
+minus	field	-price
+plus	field	+price
+equal-same-type	field	amount = price
+not-equal-literal	field	amount != 5
+greater-fraction	field	quantity > 2.5
+equal-scales	field	price = rate
+equal-wide	field	amount = quantity
+equal-null	field	amount = NULL
+equal-boolean	field	(amount = 1) = flag
+not-or	field	NOT (flag OR status IS NULL)
+and-or	field	flag AND NOT flag OR status = 'x'
+is-not-null	field	amount IS NOT NULL
+is-null-other	field	raw IS NULL
+between	field	price BETWEEN 1 AND 2.505
+not-between-dates	field	ordered NOT BETWEEN '2024-01-01' AND '2024-12-31'
+in-text	field	status IN ('open', 'paid')
+not-in-numbers	field	quantity NOT IN (1, 2)
+like	field	status LIKE 'a%'
+not-ilike	field	status NOT ILIKE note
+date-text	field	ordered >= '2024-01-01'
+date-bad-text	field	ordered = '2024-1-5'
+date-distinct	field	ordered IS DISTINCT FROM '2024-01-15'
+not-distinct	field	status IS NOT DISTINCT FROM note
+timestamp-date-text	field	shipped > '2024-01-01'
+timestamp-date	field	ordered = shipped
+time-text	field	at < '12:00:00'
+offset-timestamps	field	seen = seen
+offset-and-plain	field	seen > shipped
+local-timestamps	field	synced = synced
+other-compared	field	raw = raw
+other-and-number	field	raw = 5
+float-number	field	score > amount
+float-wide-number	field	score > quantity
+case-number	field	CASE WHEN flag THEN amount ELSE 0 END
+case-null	field	CASE WHEN flag THEN NULL ELSE amount END
+case-simple	field	CASE status WHEN 'open' THEN 1 WHEN 'paid' THEN 2 END
+case-simple-number	field	CASE quantity WHEN 1 THEN 'a' ELSE 'b' END
+case-text-condition	field	CASE WHEN status THEN 1 END
+case-offsets	field	CASE WHEN flag THEN seen END
+case-used	field	CASE WHEN flag THEN amount ELSE price END > 1
+literal-date	field	DATE '2024-01-15'
+literal-time	field	TIME '10:30:00'
+literal-timestamp	field	TIMESTAMP '2024-01-15 10:30:00.123'
+literal-no-date	field	DATE '2024-02-30'
+literal-short-date	field	DATE '2024-1-5'
+current-date	field	CURRENT_DATE
+current-time	field	CURRENT_TIME
+current-timestamp	field	CURRENT_TIMESTAMP
+metric-name	model_metric	AGG(orders.revenue)
+metric-name-used	model_metric	AGG(orders.revenue) > 5
+measure	dataset_metric	AGG(source.total_sales)

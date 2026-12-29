@@ -1,0 +1,24 @@
+# The columns of the sources, as a warehouse stores their names, and their types in words that
+# are not of one warehouse.
+# dataset	column	type
+orders	ID	decimal(38,0)
+orders	CUSTOMER_ID	decimal(38,0)
+orders	QUANTITY	decimal(38,0)
+orders	AMOUNT	decimal(12,2)
+orders	PRICE	decimal(12,2)
+orders	RATE	decimal(18,9)
+orders	TOTAL	decimal(38,2)
+orders	SCORE	float
+orders	STATUS	text
+orders	NOTE	text
+orders	FLAG	boolean
+orders	ORDERED	date
+orders	AT	time
+orders	SHIPPED	timestamp
+orders	SEEN	timestamp offset
+orders	SYNCED	timestamp local
+orders	RAW	other
+orders	we"ird	decimal(5,3)
+orders	order	decimal(5,0)
+customers	ID	decimal(38,0)
+customers	CITY	text
