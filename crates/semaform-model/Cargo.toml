@@ -3,8 +3,28 @@ name = "semaform-model"
 description = "Loads and checks Apache Ossie semantic models"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["ossie", "semantic-layer", "metrics", "yaml"]
+categories = ["parser-implementations", "data-structures"]
+# What the package may contain. A new kind of file has to be added here, and to
+# docs/provenance.md if it is not Rust source.
+include = [
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE",
+    "/src/**/*.rs",
+    "/src/decode/*.json",
+    "/tests/*.rs",
+    "/tests/cases/*.json",
+    "/tests/cases/*.yaml",
+    "/tests/fixtures/yaml11_scalars.tsv",
+    "/tests/fixtures/ossie-f04ba81/**",
+    "/tests/tools/record_upstream.py",
+]
 
 [dependencies]
 icu_casemap = "=2.4.0"

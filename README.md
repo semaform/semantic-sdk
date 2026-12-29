@@ -12,13 +12,18 @@ document. It also finds how two datasets join, or explains why there is not exac
 Run `cargo doc -p semaform-expr --open` for its documentation.
 
 `semaform-adbc` finds [ADBC](https://arrow.apache.org/adbc/) database drivers, compares them with
-the checksums that a project has pinned, and opens connections without showing credentials in
-errors. It does not run queries yet. [Database drivers](docs/drivers.md) explains how to install
+the checksums that a project has pinned, and opens connections, runs statements, reads
+results as Arrow batches and looks up tables. Its errors show no credentials as far as they can be
+recognized. [Database drivers](docs/drivers.md) explains how to install
 and pin a driver and how to write connections.
 
 The other crates are scaffolding only.
 
 Run `cargo test --workspace --locked` to check the workspace.
+
+## Security
+
+Please report security problems as [SECURITY.md](SECURITY.md) says.
 
 ## License
 

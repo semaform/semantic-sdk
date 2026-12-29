@@ -1,0 +1,4 @@
+# The crates that may be published, each after those that it depends on.
+semaform-model
+semaform-expr
+semaform-adbc
