@@ -1,8 +1,8 @@
 # semaform-model
 
 Loads and checks [Apache Ossie](https://github.com/apache/ossie) semantic models in YAML or JSON.
-It gives either a complete, typed model or a report of the errors, each with its place in the
-document. It needs no network, database or query engine.
+It gives either a complete, typed model or a report of the errors, with their places in the document
+wherever they have one. It needs no network, database or query engine.
 
 ```rust
 use semaform_model::{Format, load_str};
@@ -31,8 +31,8 @@ assert!(message.starts_with("shop.yaml:10:19: error[OSS043]"));
 Only version `0.3.0.dev0` of the format is read. Documents of other versions are rejected, not
 converted.
 
-Expressions and sources are kept as text and are not checked, so a model that loads is not proven
-to be deployable. `semaform-expr` checks the expressions.
+SQL is kept as text and is not checked, and nobody asks a warehouse whether a source exists. So a
+model that loads is not proven to be deployable. `semaform-expr` checks the expressions.
 
 ## Versions
 

@@ -1,0 +1,260 @@
+#!/bin/sh
+# Packages the approved crates and checks that they can be used without this repository. It
+# publishes nothing.
+#
+#   sh release/check.sh [--allow-dirty] [--steps LIST] [--out FOLDER]
+#   sh release/check.sh --release COMMIT --out FOLDER
+#
+# --allow-dirty   checks the files as they are, and not the last commit
+# --steps LIST    only these steps, such as 1-4,6. For the tests of this script
+# --out FOLDER    keeps the source, the packages and the results there. It has to be empty
+# --release       packages exactly this commit, which has to allow publishing
+#
+# SEMAFORM_PRIVATE_WORDS can name a file with one word on each line that no package may have.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/.." && pwd -P)
+. "$here/lib.sh"
+
+steps='copy
+list
+package
+contents
+private words
+tests
+outside program
+lowest Rust'
+
+usage() {
+    echo "$1" >&2
+    sed -n '5,6s/^# *//p' "$here/check.sh" >&2
+    exit 2
+}
+
+dirty= chosen=1-7 out= commit=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --allow-dirty) dirty=yes ;;
+        --steps | --out | --release)
+            test $# -ge 2 || usage "$1 needs a value"
+            case $1 in
+                --steps) chosen=$2 ;;
+                --out) out=$2 ;;
+                --release) commit=$2 ;;
+            esac
+            shift
+            ;;
+        *) usage "unknown argument $1" ;;
+    esac
+    shift
+done
+wanted=$(printf '%s\n' "$chosen" | tr ',' '\n' | awk -F - '
+    !/^[1-7](-[1-7])?$/ { exit 1 }
+    { for (i = $1; i <= $NF; i++) printf " %d", i }') || usage "--steps $chosen is not a list of steps"
+wants() {
+    case "$wanted " in *" $1 "*) ;; *) return 1 ;; esac
+}
+if [ -n "$commit" ]; then
+    test -z "$dirty" && test "$chosen" = 1-7 && test -n "$out" ||
+        usage "--release needs --out, and does not go with --allow-dirty or --steps"
+fi
+
+work_folder
+if [ -n "$out" ]; then
+    mkdir -p "$out"
+    out=$(cd "$out" && pwd -P)
+    if [ -n "$(ls -A "$out")" ]; then
+        step= results=/dev/null
+        die "$out is not empty"
+    fi
+else
+    out=$work/out
+    mkdir "$out"
+fi
+results=$out/results.tsv
+no_configuration_above "$out"
+clean_env
+: >"$results"
+source=$out/source packages=$out/packages unpacked=$out/unpacked
+crates=$(approved)
+
+# Without the version in the folder's name.
+plain_names() {
+    sed -E 's|^(\./)?([a-z-]+)-[0-9][^/]*/|\2/|'
+}
+
+begin copy
+if [ -n "$commit" ]; then
+    commit=$(git -C "$root" rev-parse --verify "$commit^{commit}") || die "there is no such commit"
+    git clone -q --no-hardlinks --no-checkout "$root" "$source"
+    git -C "$source" checkout -q --detach "$commit"
+else
+    changes=$(git -C "$root" status --porcelain)
+    if [ -n "$changes" ] && [ -z "$dirty" ]; then
+        die "there are changes without a commit. Commit them, or use --allow-dirty"
+    fi
+    mkdir "$source"
+    if [ -n "$dirty" ]; then
+        git -C "$root" ls-files -co --exclude-standard | while IFS= read -r file; do
+            if [ -f "$root/$file" ]; then printf '%s\n' "$file"; fi
+        done | (cd "$root" && tar -cf - -T -) | tar -xf - -C "$source"
+    else
+        git -C "$root" archive HEAD | tar -xf - -C "$source"
+    fi
+    allow_publishing "$source"
+    # A package has the ID of its commit. This one comes out the same for the same original.
+    original=$(git -C "$root" rev-parse HEAD)
+    when="$(git -C "$root" show -s --format=%ct HEAD) +0000"
+    git -C "$source" init -q -b rehearsal
+    git -C "$source" add -A -f
+    GIT_AUTHOR_NAME=rehearsal GIT_AUTHOR_EMAIL=rehearsal@invalid GIT_AUTHOR_DATE=$when \
+        GIT_COMMITTER_NAME=rehearsal GIT_COMMITTER_EMAIL=rehearsal@invalid \
+        GIT_COMMITTER_DATE=$when git -C "$source" -c core.hooksPath=/dev/null commit -q \
+        -m "Rehearsal of $original${changes:+ with changes}"
+fi
+pass "${commit:-rehearsal of $original${changes:+ with changes}}"
+
+begin list
+(cd "$source" && cargo metadata --no-deps --locked --format-version 1) >"$work/workspace.json"
+before=
+for crate in $crates; do
+    jq -e --arg name "$crate" '.packages[] | select(.name == $name)' \
+        "$work/workspace.json" >"$work/crate.json" || die "$crate is not in the workspace"
+    jq -e '.publish == ["crates-io"]' "$work/crate.json" >/dev/null ||
+        die "$crate does not allow publishing"
+    for needed in $(jq -r '.dependencies[] | select(.path) | .name' "$work/crate.json"); do
+        case " $before " in
+            *" $needed "*) ;;
+            *) die "$crate needs $needed, which has to come before it in release/crates.txt" ;;
+        esac
+    done
+    before="$before $crate"
+done
+printf '%s\n' "$crates" >"$work/approved"
+others=$(jq -r '.packages[] | select(.publish != []) | .name' "$work/workspace.json" |
+    grep -vxF -f "$work/approved" || true)
+test -z "$others" || die "not approved, but publishing is allowed:" $others
+pass
+
+begin package
+set --
+for crate in $crates; do set -- "$@" -p "$crate"; done
+(cd "$source" && cargo package --locked --no-verify --target-dir "$work/package" "$@") 1>&2 ||
+    die "cargo package failed, see above"
+mkdir "$packages" "$unpacked" "$out/contents"
+for crate in $crates; do
+    name=$crate-$(version_of "$source" "$crate")
+    cp "$work/package/package/$name.crate" "$packages/"
+    tar -xzf "$packages/$name.crate" -C "$unpacked"
+    (cd "$unpacked/$name" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) \
+        >"$out/contents/$crate.txt"
+    jq_dependencies='.packages[0].dependencies[]
+        | select(.path or (.source // "" | startswith("registry+") | not)) | .name'
+    odd=$(cd "$unpacked/$name" && cargo metadata --no-deps --format-version 1 | jq -r "$jq_dependencies")
+    test -z "$odd" || die "$name does not take these from a registry:" $odd
+done
+pass
+
+# Adds a problem. All of them are shown before the check stops.
+problem() {
+    printf '%s\n' "$*" >>"$work/problems"
+}
+
+# look_for WHAT EXPRESSION: finds text in the packages, other than in licences and notices.
+look_for() {
+    (cd "$unpacked" && grep -rnoE --exclude=LICENSE --exclude=NOTICE -e "$2" .) | plain_names |
+        while IFS=: read -r file line text; do
+            test "$text" != security@semaform.dev || continue
+            if awk -F ' [|] ' -v file="$file" -v text="$text" '
+                $1 == file && $2 == text && $3 != "" { found = 1 } END { exit !found }
+            ' "$here/allowed-text.txt"; then continue; fi
+            problem "$file:$line: $1"
+        done
+}
+
+contents_of() {
+    crate=$1
+    package=$unpacked/$crate-$(version_of "$source" "$crate")
+    for file in LICENSE README.md; do
+        test -f "$package/$file" || problem "$crate has no $file"
+    done
+    if [ -f "$package/LICENSE" ]; then
+        cmp -s "$package/LICENSE" "$source/LICENSE" ||
+            problem "$crate/LICENSE is not the one of the repository"
+    fi
+    awk -v title="## $crate" '
+        /^## / { on = ($0 == title) }
+        on && /^\| `/ { split($0, cells, " [|] "); print cells[1] }
+    ' "$source/docs/provenance.md" | grep -o '`[^`]*`' | tr -d '`' >"$work/patterns" || true
+    while IFS= read -r file; do
+        case $file in
+            *.rs | Cargo.toml | Cargo.toml.orig | Cargo.lock | .cargo_vcs_info.json | README.md | LICENSE)
+                continue
+                ;;
+        esac
+        named=
+        while IFS= read -r pattern; do
+            # shellcheck disable=SC2254
+            case $file in $pattern) named=yes ;; esac
+        done <"$work/patterns"
+        test -n "$named" || problem "docs/provenance.md does not name $crate/$file"
+    done <"$out/contents/$crate.txt"
+    for folder in "$package"/tests/fixtures/*/; do
+        test -d "$folder" || continue
+        folder=${folder%/}
+        label=$crate/tests/fixtures/$(basename "$folder")
+        for file in LICENSE NOTICE PROVENANCE.md; do
+            test -f "$folder/$file" || problem "$label has no $file"
+        done
+        test -f "$folder/PROVENANCE.md" || continue
+        sed -n 's/^| `\([^`]*\)` |.*/\1/p' "$folder/PROVENANCE.md" | LC_ALL=C sort >"$work/named"
+        (cd "$folder" && find . -type f ! -path ./PROVENANCE.md | sed 's|^\./||' |
+            LC_ALL=C sort) >"$work/there"
+        LC_ALL=C comm -13 "$work/named" "$work/there" | while IFS= read -r file; do
+            problem "$label/PROVENANCE.md does not name $file"
+        done
+        LC_ALL=C comm -23 "$work/named" "$work/there" | while IFS= read -r file; do
+            problem "$label/PROVENANCE.md names $file, which is not there"
+        done
+    done
+}
+
+if wants 4; then
+    begin contents
+    : >"$work/problems"
+    for each in $crates; do contents_of "$each"; done
+    look_for "a home folder" '(/Users|/home)/[A-Za-z0-9_.-]+|[A-Z]:\\+Users\\+[A-Za-z0-9_.-]+'
+    look_for "a private key" '-----BEGIN [A-Z ]*PRIVATE KEY'
+    look_for "a mail address" '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+    if [ -s "$work/problems" ]; then die "$(cat "$work/problems")"; fi
+    pass
+
+    begin "private words"
+    if [ -z "${SEMAFORM_PRIVATE_WORDS:-}" ]; then
+        test -z "$commit" || die "a release needs SEMAFORM_PRIVATE_WORDS"
+        not_run "SEMAFORM_PRIVATE_WORDS names no file"
+    else
+        test -r "$SEMAFORM_PRIVATE_WORDS" || die "cannot read the file with the private words"
+        grep -v '^[[:space:]]*$' "$SEMAFORM_PRIVATE_WORDS" >"$work/words" ||
+            die "the file with the private words is empty"
+        # Neither the words nor the lines are shown, since the output can be public.
+        found=$(cd "$unpacked" && {
+            grep -rniF -f "$work/words" . | cut -d : -f 1,2
+            find . | grep -iF -f "$work/words" | sed 's/$/: the name/'
+        } | plain_names || true)
+        test -z "$found" || die "a private word is in
+$found"
+        pass
+    fi
+else
+    for each in contents "private words"; do
+        step=$each
+        not_run "not asked for"
+    done
+fi
+
+for each in 5:tests "6:outside program" "7:lowest Rust"; do
+    step=${each#*:}
+    if wants "${each%%:*}"; then not_run "not built yet"; else not_run "not asked for"; fi
+done
