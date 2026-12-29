@@ -222,6 +222,8 @@ impl<'a> Walk<'a> {
             ExprKind::Case(it) => self.case(it),
             ExprKind::Call(it) => self.call(it, part),
             ExprKind::Cast(it) => self.cast(it, part),
+            ExprKind::Extract(it) => self.extract(it, at),
+            ExprKind::Position(it) => self.position(&it.needle, &it.haystack),
             _ => {
                 let text = self.short(at);
                 Err(self.no_equivalent(at, format!("`{text}` cannot be written for Snowflake")))
@@ -586,8 +588,11 @@ impl<'a> Walk<'a> {
     /// Refuses a number that is not exact, where a small error could change everything.
     pub(super) fn exact(&mut self, value: &Value, at: At<'_>) -> Made<()> {
         let text = self.short(at);
+        let mut hint = None;
         let message = match value.error {
             Error::Floating if value.is_float_by_function => {
+                let full = self.text(at);
+                hint = Some(format!("accept that with `CAST({full} AS DOUBLE)`"));
                 format!("`{text}` is calculated in floating point, and an exact number is needed")
             }
             Error::None | Error::Floating => return Ok(()),
@@ -598,7 +603,7 @@ impl<'a> Walk<'a> {
                 format!("`{text}` is an estimate, and an exact number is needed here")
             }
         };
-        Err(self.refuse(at, Code::TooInexact, message, None))
+        Err(self.refuse(at, Code::TooInexact, message, hint))
     }
 
     /// Operands that are compared, with one type.
@@ -860,7 +865,20 @@ impl<'a> Walk<'a> {
 
     /// A number in floating point, if that keeps all of its digits.
     pub(super) fn double(&mut self, value: Value, at: At<'_>) -> Made {
-        arithmetic::double(value).ok_or_else(|| self.too_precise(at))
+        arithmetic::double(value, Side::Left).map_err(|problem| match problem {
+            Problem::Inexact(_) => self.inexact_double(at),
+            _ => self.too_precise(at),
+        })
+    }
+
+    /// A rounded number that would become a floating-point number.
+    pub(super) fn inexact_double(&mut self, at: At<'_>) -> Stop {
+        let text = self.short(at);
+        let message =
+            format!("`{text}` was rounded, and a small number can lose all of its digits by that");
+        let hint = "calculate it in floating point from the start: cast what is divided or \
+                    multiplied to `DOUBLE`";
+        self.refuse(at, Code::TooInexact, message, Some(hint.to_owned()))
     }
 
     fn too_precise(&mut self, at: At<'_>) -> Stop {

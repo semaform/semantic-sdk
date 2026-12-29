@@ -62,9 +62,9 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
     }
     let (left, right) = match (is_null(&left), is_null(&right)) {
         (true, true) => return Ok(left),
-        (true, false) => (null_like(&right), right),
+        (true, false) => (null_like(&left, &right), right),
         (false, true) => {
-            let null = null_like(&left);
+            let null = null_like(&right, &left);
             (left, null)
         }
         (false, false) => (left, right),
@@ -101,24 +101,28 @@ pub(super) fn signed(value: Value, is_minus: bool) -> Value {
 }
 
 /// Null with the type of another number.
-fn null_like(other: &Value) -> Value {
+fn null_like(null: &Value, other: &Value) -> Value {
     match other.value_type.digits() {
-        Some(digits) => Value::new(cast("NULL", digits), other.value_type),
-        None => Value::new("CAST(NULL AS DOUBLE)", Type::Float),
+        Some(digits) => null.typed_null(cast(&null.sql, digits), other.value_type),
+        None => null.typed_null(format!("CAST({} AS DOUBLE)", null.sql), Type::Float),
     }
 }
 
-/// As a floating-point number. `None` if that does not keep all digits.
-pub(super) fn double(value: Value) -> Option<Value> {
+/// As a floating-point number, if that keeps all digits. A number that was rounded has the
+/// wrong ones: a small quotient can even be 0.
+pub(super) fn double(value: Value, side: Side) -> Calculated {
+    if let Error::AtMost(_) = value.error {
+        return Err(Problem::Inexact(side));
+    }
     match value.value_type.digits() {
-        Some(digits) if digits.precision() > DOUBLE_DIGITS => None,
-        _ => Some(value.into_double()),
+        Some(digits) if digits.precision() > DOUBLE_DIGITS => Err(Problem::TooPrecise(side)),
+        _ => Ok(value.into_double()),
     }
 }
 
 fn in_floating_point(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
-    let left = double(left).ok_or(Problem::TooPrecise(Side::Left))?;
-    let right = double(right).ok_or(Problem::TooPrecise(Side::Right))?;
+    let left = double(left, Side::Left)?;
+    let right = double(right, Side::Right)?;
     let sql = written(op, &left, &right)?;
     Ok(Value {
         is_operator: true,
@@ -169,7 +173,7 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
     };
     Ok(match even {
         Some(after) if is_exact => match Digits::new(plan.result.before, after) {
-            Some(digits) => value.with_digits(digits),
+            Some(digits) => value.with_enough_digits(digits),
             None => value,
         },
         _ => value,
@@ -193,7 +197,7 @@ pub(super) fn divide_evenly(left: Value, right: Value) -> Calculated {
     };
     let plan = number::whole_quotient(l, r)?;
     let whole = Digits::new(plan.result.before, 0).ok_or(Problem::TooWide)?;
-    Ok(with_plan(ArithmeticOp::Divide, left, right, plan)?.with_digits(whole))
+    Ok(with_plan(ArithmeticOp::Divide, left, right, plan)?.with_enough_digits(whole))
 }
 
 fn error(
@@ -214,15 +218,8 @@ fn error(
         Error::Floating | Error::Estimate => Err(Problem::Unknown),
     };
     let (l, r) = (bound(left)?, bound(right)?);
-    let size = |it: &Value| {
-        // The size of null does not matter.
-        let null = Size::Exactly(Number::whole(1));
-        if it.sql.starts_with("CAST(NULL ") {
-            null
-        } else {
-            it.size().unwrap_or(null)
-        }
-    };
+    // The size of null does not matter.
+    let size = |it: &Value| it.size().unwrap_or(Size::Exactly(Number::whole(1)));
     let after = plan.result.after;
     let parts: [Option<Option<Bound>>; 2] = match op {
         ArithmeticOp::Multiply => {

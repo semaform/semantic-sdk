@@ -220,3 +220,77 @@ fn a_cast_that_is_tried_cannot_fail() {
     result.unwrap_or_else(|it| panic!("{it}"));
     assert!(written.get() > 1_000, "only {} were written", written.get());
 }
+
+/// The code of the first refusal, or the SQL.
+fn made(expression: &str) -> Result<String, Code> {
+    let columns = [
+        (
+            "a",
+            Type::Number {
+                precision: 12,
+                scale: 2,
+            },
+        ),
+        ("s", Type::Float),
+    ];
+    let made = Setting::small(expression, &columns).render();
+    made.map(|it| it.sql).map_err(|it| it.refusals[0].code)
+}
+
+#[test]
+fn a_number_that_was_rounded_is_not_cast() {
+    // Rounded to twelve digits, a small quotient can be off by all of its digits.
+    for expression in [
+        "CAST(1 / 3000000000000 AS DOUBLE) > 0",
+        "CAST(a / 3 AS DOUBLE)",
+        "0.5 / 3 * s",
+        "SQRT(0.5 / 3)",
+        "COALESCE(1 / 3, s)",
+        "CAST(COALESCE(1 / 3, 0) / 1.25 AS DECIMAL(14, 12))",
+        "CAST(COALESCE(1 / 3, 0) AS DECIMAL(20, 15))",
+    ] {
+        assert_eq!(made(expression), Err(Code::TooInexact), "{expression}");
+    }
+    assert!(made("CAST(a AS DOUBLE) / 3").is_ok());
+    assert!(made("CAST(a / 4 AS DOUBLE)").is_ok());
+    assert!(made("CAST(1 / 3 AS DECIMAL(20, 15))").is_ok());
+}
+
+#[test]
+fn a_null_expression_keeps_its_sql_in_a_cast() {
+    let null = "CASE WHEN a IS NULL THEN NULL END";
+    let sql = "CASE WHEN \"A\" IS NULL THEN NULL END";
+    for (expression, expected) in [
+        (
+            format!("CAST({null} AS DECIMAL(5, 2))"),
+            format!("CAST({sql} AS NUMBER(5, 2))"),
+        ),
+        (
+            format!("CAST({null} AS DATE)"),
+            format!("CAST({sql} AS DATE)"),
+        ),
+        (
+            format!("'x' || {null}"),
+            format!("'x' || CAST({sql} AS VARCHAR)"),
+        ),
+        (
+            format!("a + {null}"),
+            format!("\"A\" + CAST({sql} AS NUMBER(12, 2))"),
+        ),
+    ] {
+        assert_eq!(made(&expression), Ok(expected));
+    }
+}
+
+#[test]
+fn an_even_division_can_be_tried() {
+    assert!(made("TRY_CAST(a / 100 AS DECIMAL(20, 4))").is_ok());
+    assert!(made("TRY_CAST(ROUND(a / 3, 2) AS DECIMAL(20, 4))").is_ok());
+}
+
+#[test]
+fn only_an_integer_needs_an_explicit_rounding() {
+    assert!(made("CAST(a AS DECIMAL(38, 0))").is_ok());
+    assert!(made("CAST(a AS NUMERIC(37, 0))").is_ok());
+    assert_eq!(made("CAST(a AS BIGINT)"), Err(Code::WrongType));
+}

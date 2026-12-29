@@ -176,3 +176,110 @@ concat-price	DIA002 at price	-	-	number-text
 concat-timestamp	DIA002 at shipped	-	-	date-text
 concat-function	(("STATUS" || "NOTE") || 'x') = 'openx'	boolean	none	concat comparisons strings
 concat-null	"STATUS" || CAST(NULL AS VARCHAR)	text	none	concat nulls
+year	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(year, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+quarter	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(quarter, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+month	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(month, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+day	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(day, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+dayofyear	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(dayofyear, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+hour	CASE WHEN CAST("ORDERED" AS TIMESTAMP_NTZ) IS NOT NULL THEN DATE_PART(hour, CAST("ORDERED" AS TIMESTAMP_NTZ)) END	decimal(15,0)	none	date-part null-guard date-casts
+hour-time	CASE WHEN "AT" IS NOT NULL THEN DATE_PART(hour, "AT") END	decimal(15,0)	none	date-part null-guard
+minute	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_PART(minute, "SHIPPED") END	decimal(15,0)	none	date-part null-guard
+second	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_PART(second, "SHIPPED") END	decimal(15,0)	none	date-part null-guard
+date-part	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_PART(month, "SHIPPED") END	decimal(15,0)	none	date-part null-guard
+extract	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_PART(year, "ORDERED") END	decimal(15,0)	none	date-part null-guard
+extract-dayofweek	CASE WHEN "ORDERED" IS NOT NULL THEN DAYOFWEEKISO("ORDERED") END	decimal(15,0)	none	day-of-week null-guard
+extract-week	DIA001 at EXTRACT(WEEK FROM ordered)	-	-	week-number
+extract-millisecond	DIA001 at EXTRACT(MILLISECOND FROM shipped)	-	-	date-part
+extract-offset	DIA002 at seen	-	-	offset-timestamps
+trunc-month	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_TRUNC('month', "ORDERED") END	date	none	date-trunc null-guard
+trunc-hour	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_TRUNC('hour', "SHIPPED") END	timestamp	none	date-trunc null-guard
+trunc-hour-date	"ORDERED"	date	none	names
+trunc-week	CASE WHEN "ORDERED" IS NOT NULL THEN DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO("ORDERED") AS NUMBER(15, 0)), DATE_TRUNC('day', "ORDERED")) END	date	none	day-of-week date-add date-trunc null-guard add numbers number-casts
+dateadd	CASE WHEN "ORDERED" IS NOT NULL THEN DATEADD(month, CAST('1' AS NUMBER(1, 0)), "ORDERED") END	date	none	date-add null-guard numbers
+dateadd-column	CASE WHEN "QUANTITY" IS NOT NULL AND "SHIPPED" IS NOT NULL THEN DATEADD(day, "QUANTITY", "SHIPPED") END	timestamp	none	date-add null-guard
+dateadd-hour	CASE WHEN CAST("ORDERED" AS TIMESTAMP_NTZ) IS NOT NULL THEN DATEADD(hour, CAST('1' AS NUMBER(1, 0)), CAST("ORDERED" AS TIMESTAMP_NTZ)) END	timestamp	none	date-add null-guard numbers date-casts
+dateadd-fraction	DIA002 at price	-	-	date-add
+datediff	DATEDIFF(day, CAST("ORDERED" AS TIMESTAMP_NTZ), "SHIPPED")	decimal(15,0)	none	date-diff date-casts
+datediff-hour	DATEDIFF(hour, CAST("ORDERED" AS TIMESTAMP_NTZ), CAST("ORDERED" AS TIMESTAMP_NTZ))	decimal(15,0)	none	date-diff date-casts
+datediff-week	CASE WHEN CAST("ORDERED" AS TIMESTAMP_NTZ) IS NOT NULL AND "SHIPPED" IS NOT NULL THEN CAST(CAST(DATEDIFF(day, DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO(CAST("ORDERED" AS TIMESTAMP_NTZ)) AS NUMBER(15, 0)), DATE_TRUNC('day', CAST("ORDERED" AS TIMESTAMP_NTZ))), DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO("SHIPPED") AS NUMBER(15, 0)), DATE_TRUNC('day', "SHIPPED"))) AS NUMBER(15, 0)) / CAST('7' AS NUMBER(1, 0)) AS NUMBER(15, 0)) END	decimal(15,0)	none	date-diff day-of-week date-add date-trunc null-guard add divide numbers number-casts date-casts
+datediff-week-used	CAST("QUANTITY" AS NUMBER(37, 0)) - CAST(CASE WHEN "ORDERED" IS NOT NULL THEN CAST(CAST(DATEDIFF(day, DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO("ORDERED") AS NUMBER(15, 0)), DATE_TRUNC('day', "ORDERED")), DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO("ORDERED") AS NUMBER(15, 0)), DATE_TRUNC('day', "ORDERED"))) AS NUMBER(15, 0)) / CAST('7' AS NUMBER(1, 0)) AS NUMBER(15, 0)) END AS NUMBER(15, 0))	decimal(38,0)	none	date-diff day-of-week date-add date-trunc null-guard add divide numbers number-casts
+length	CASE WHEN "STATUS" IS NOT NULL THEN LENGTH("STATUS") END	decimal(15,0)	none	length null-guard
+lower	CASE WHEN "STATUS" IS NOT NULL THEN LOWER("STATUS") END	text	none	lower-upper null-guard
+upper	CASE WHEN "STATUS" IS NOT NULL THEN UPPER("STATUS") END	text	none	lower-upper null-guard
+trim	TRIM("STATUS", ' \t\n\x0b\f\r')	text	none	trim strings
+ltrim	LTRIM("STATUS", ' \t\n\x0b\f\r')	text	none	trim strings
+rtrim	RTRIM("STATUS", ' \t\n\x0b\f\r')	text	none	trim strings
+trim-number	DIA002 at quantity	-	-	mixed-types
+left	LEFT("STATUS", CAST('2' AS NUMBER(1, 0)))	text	none	left-right numbers
+right	RIGHT("STATUS", CAST('2' AS NUMBER(1, 0)))	text	none	left-right numbers
+left-inexact	DIA009 at quantity / 3 * 3	-	-	divide
+substring	SUBSTR("STATUS", CAST('2' AS NUMBER(1, 0)), CAST('2' AS NUMBER(1, 0)))	text	none	substr numbers
+substring-zero	DIA001 at 0	-	-	substr
+substring-column	DIA001 at quantity	-	-	substr
+replace	REPLACE("STATUS", 'o', "NOTE")	text	none	replace strings
+replace-column	DIA001 at note	-	-	empty-search
+replace-empty	DIA001 at ''	-	-	empty-search
+split-part	SPLIT_PART("STATUS", '-', CAST('2' AS NUMBER(1, 0)))	text	none	split-part strings numbers
+split-part-empty	DIA001 at ''	-	-	split-part
+split-part-zero	DIA001 at 0	-	-	split-part
+position	POSITION('e', "STATUS")	decimal(15,0)	none	position strings
+position-in	POSITION('e', "STATUS")	decimal(15,0)	none	position strings
+charindex	POSITION('e', "STATUS")	decimal(15,0)	none	position strings
+contains	CONTAINS("STATUS", 'e')	boolean	none	contains strings
+startswith	STARTSWITH("STATUS", 'e')	boolean	none	contains strings
+endswith	ENDSWITH("STATUS", 'e')	boolean	none	contains strings
+contains-empty	DIA001 at ''	-	-	empty-search
+regexp-like	DIA001 at REGEXP_LIKE(status, 'o.*')	-	-	regexp
+regexp-extract	DIA001 at REGEXP_EXTRACT(status, 'o.*')	-	-	regexp
+regexp-replace	DIA001 at REGEXP_REPLACE(status, 'o.*', 'x')	-	-	regexp
+regexp-count	DIA001 at REGEXP_COUNT(status, 'o.*')	-	-	regexp
+abs	CASE WHEN "PRICE" IS NOT NULL THEN ABS("PRICE") END	decimal(12,2)	none	abs null-guard
+abs-quotient	CASE WHEN (CAST("PRICE" AS NUMBER(22, 12)) / CAST('3' AS NUMBER(1, 0))) IS NOT NULL THEN ABS(CAST("PRICE" AS NUMBER(22, 12)) / CAST('3' AS NUMBER(1, 0))) END	decimal(22,12)	0.0000000000005	abs null-guard divide number-casts numbers
+sign	CASE WHEN "PRICE" IS NOT NULL THEN SIGN("PRICE") END	decimal(1,0)	none	sign null-guard
+sign-quotient	DIA009 at price / 3	-	-	divide
+mod-function	MOD("QUANTITY", CAST('2' AS NUMBER(1, 0)))	decimal(38,0)	none	remainder numbers
+sqrt	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN SQRT(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+exp	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN EXP(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+ln	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN LN(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+sin	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN SIN(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+cos	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN COS(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+tan	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN TAN(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+asin	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN ASIN(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+acos	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN ACOS(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+atan	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN ATAN(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+radians	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN RADIANS(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+degrees	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN DEGREES(CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts
+power	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN POWER(CAST("PRICE" AS DOUBLE), CAST(CAST('2' AS NUMBER(1, 0)) AS DOUBLE)) END	float	floating	math null-guard double-casts numbers
+log	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN LOG(CAST(CAST('2' AS NUMBER(1, 0)) AS DOUBLE), CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts numbers
+log10	CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN LOG(CAST(CAST('10' AS NUMBER(2, 0)) AS DOUBLE), CAST("PRICE" AS DOUBLE)) END	float	floating	math null-guard double-casts numbers
+log10-floor	DIA009 at LOG10(price)	-	CAST(LOG10(price) AS DOUBLE)	math
+log10-floor-double	FLOOR(CAST(CASE WHEN CAST("PRICE" AS DOUBLE) IS NOT NULL THEN LOG(CAST(CAST('10' AS NUMBER(2, 0)) AS DOUBLE), CAST("PRICE" AS DOUBLE)) END AS DOUBLE), 0)	float	floating	math null-guard double-casts numbers floor
+atan2	ATAN2(CAST("PRICE" AS DOUBLE), CAST(CAST('1' AS NUMBER(1, 0)) AS DOUBLE))	float	floating	atan2 double-casts numbers
+sqrt-wide	DIA002 at total	-	CAST(total AS DOUBLE)	double-casts
+pi	PI()	float	floating	pi
+greatest	GREATEST("PRICE", CAST('0' AS NUMBER(12, 2)))	decimal(12,2)	none	greatest-least numbers
+least	LEAST("PRICE", "AMOUNT", CAST('1' AS NUMBER(12, 2)))	decimal(12,2)	none	greatest-least numbers
+if	IFF("FLAG", CAST('1' AS NUMBER(1, 0)), CAST('0' AS NUMBER(1, 0)))	decimal(1,0)	none	iff numbers
+iff	IFF("PRICE" > CAST('1' AS NUMBER(12, 2)), 'a', NULL)	text	none	iff comparisons numbers strings nulls
+nullif	NULLIF("QUANTITY", CAST('0' AS NUMBER(38, 0)))	decimal(38,0)	none	nullif numbers
+nullif-inexact	DIA009 at price / 3	-	-	nullif
+divide-nullif	CAST("AMOUNT" AS NUMBER(22, 12)) / CAST(NULLIF("QUANTITY", CAST('0' AS NUMBER(38, 0))) AS NUMBER(38, 0))	decimal(22,12)	0.0000000000005	divide nullif numbers number-casts
+ifnull	COALESCE("PRICE", CAST('0' AS NUMBER(12, 2)))	decimal(12,2)	none	coalesce numbers
+nvl	COALESCE("STATUS", 'none')	text	none	coalesce strings
+nvl2	CASE WHEN "NOTE" IS NOT NULL THEN CAST('1' AS NUMBER(1, 0)) ELSE CAST('0' AS NUMBER(1, 0)) END	decimal(1,0)	none	case is-null numbers
+zeroifnull	COALESCE("PRICE", CAST('0' AS NUMBER(12, 2)))	decimal(12,2)	none	coalesce numbers
+nullifzero	NULLIF("PRICE", CAST('0' AS NUMBER(12, 2)))	decimal(12,2)	none	nullif numbers
+null-argument	NULL	null	none	nulls
+null-text-argument	CAST(NULL AS VARCHAR)	text	none	nulls
+row-number	DIA001 at ROW_NUMBER() OVER (ORDER BY id)	-	-	windows
+rank	DIA001 at RANK() OVER (ORDER BY id)	-	-	windows
+dense-rank	DIA001 at DENSE_RANK() OVER (ORDER BY id)	-	-	windows
+ntile	DIA001 at NTILE(4) OVER (ORDER BY id)	-	-	windows
+percent-rank	DIA001 at PERCENT_RANK() OVER (ORDER BY id)	-	-	windows
+cume-dist	DIA001 at CUME_DIST() OVER (ORDER BY id)	-	-	windows
+lag	DIA001 at LAG(price) OVER (ORDER BY id)	-	-	windows
+lead	DIA001 at LEAD(price) OVER (ORDER BY id)	-	-	windows
+first-value	DIA001 at FIRST_VALUE(price) OVER (ORDER BY id)	-	-	windows
+last-value	DIA001 at LAST_VALUE(price) OVER (ORDER BY id)	-	-	windows
+nth-value	DIA001 at NTH_VALUE(price, 2) OVER (ORDER BY id)	-	-	windows
+sum-over	DIA001 at SUM(amount) OVER ()	-	-	windows

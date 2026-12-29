@@ -142,11 +142,7 @@ fn scaled(value: &Value, exponent: u8, factor: u8) -> Calculated {
     )?;
     let before = product.value_type.digits().map_or(0, |it| it.before);
     let whole = Digits::new(before.max(1), 0).ok_or(Problem::TooWide)?;
-    let can_overflow = product.can_overflow;
-    Ok(Value {
-        can_overflow,
-        ..product.with_digits(whole)
-    })
+    Ok(product.with_enough_digits(whole))
 }
 
 /// `SIGN`, `-1`, `0` or `1`.
@@ -173,13 +169,16 @@ fn round_quotient(
         numerator,
         denominator,
     } = quotient;
-    let (Some(n), Some(d)) = (
-        numerator.value_type.digits(),
-        denominator.value_type.digits(),
-    ) else {
+    let (Some(n), Some(d)) = (numerator.room(), denominator.room()) else {
         // Null, divided by something.
         return Err(Problem::Unknown);
     };
+    // A literal needs only its own digits, whatever type the author gave it.
+    let own = |it: &Value, digits| match it.number_literal() {
+        Some(_) => it.clone().with_digits(digits),
+        None => it.clone(),
+    };
+    let (numerator, denominator) = (&own(numerator, n), &own(denominator, d));
     let (result, has_room) = digits_of_rounded(given, digits, how)?;
 
     // Whole numbers with the quotient `a / b`, whose whole part is the result in units of

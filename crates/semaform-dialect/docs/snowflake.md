@@ -62,3 +62,28 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `try-cast` | documented | <https://docs.snowflake.com/en/sql-reference/functions/try_cast> | "Only works for string expressions." So it is written as `CAST`, and only where that cannot fail | 2026-12-29 |
 | `concat` | documented | <https://docs.snowflake.com/en/sql-reference/functions/concat> | "If any input value is NULL, the function returns NULL." `||` is its other form | 2026-12-29 |
 | `date-formats` | open | - | Whether the words of a format mean the same. The portable language calls them experimental | - |
+| `date-part` | documented | <https://docs.snowflake.com/en/sql-reference/functions/date_part> | "Returns a value of NUMBER data type." No part for milliseconds is listed. What it gives for null is not documented | 2026-12-29 |
+| `day-of-week` | documented | <https://docs.snowflake.com/en/sql-reference/functions/year> | "The DAYOFWEEKISO function returns `6` because the first day of the week using ISO semantics is Monday." The day was a Saturday | 2026-12-29 |
+| `date-trunc` | documented | <https://docs.snowflake.com/en/sql-reference/functions/date_trunc> | "The returned value is the same type as the input value." Weeks depend on a session parameter, so they are calculated from the day | 2026-12-29 |
+| `date-add` | documented | <https://docs.snowflake.com/en/sql-reference/functions/dateadd> | For a date, days and larger give "a DATE value", and smaller parts "a TIMESTAMP_NTZ value" | 2026-12-29 |
+| `date-diff` | documented | <https://docs.snowflake.com/en/sql-reference/functions/datediff> | "Smaller units are not used, so values are not rounded." "Returns NULL if any argument is NULL." Weeks depend on a session parameter, so they are calculated from the day | 2026-12-29 |
+| `length` | documented | <https://docs.snowflake.com/en/sql-reference/functions/length> | "the number of characters, and UTF-8 characters are counted as a single character" | 2026-12-29 |
+| `lower-upper` | documented | <https://docs.snowflake.com/en/sql-reference/functions/lower> | It returns "VARCHAR". What it gives for null is only shown in an example | 2026-12-29 |
+| `trim` | documented | <https://docs.snowflake.com/en/sql-reference/functions/trim> | "If no characters are specified, only blank spaces are removed." "If either argument is NULL, returns NULL." So the six whitespace characters of ASCII are given | 2026-12-29 |
+| `left-right` | documented | <https://docs.snowflake.com/en/sql-reference/functions/left> | "LEFT(STR, N) is equivalent to SUBSTR(STR, 1, N)." "If any of the inputs are NULL, NULL is returned." | 2026-12-29 |
+| `substr` | documented | <https://docs.snowflake.com/en/sql-reference/functions/substr> | "If any of the inputs are NULL, NULL is returned." "If 0 is specified, it is treated as 1." So the start is a literal from 1 | 2026-12-29 |
+| `replace` | documented | <https://docs.snowflake.com/en/sql-reference/functions/replace> | "If any of the arguments is a NULL, the result is also a NULL." | 2026-12-29 |
+| `split-part` | documented | <https://docs.snowflake.com/en/sql-reference/functions/split_part> | "If any argument is NULL, the function returns NULL." "If the `_partNumber_` is 0, it is treated as 1." So the number is a literal from 1 | 2026-12-29 |
+| `position` | documented | <https://docs.snowflake.com/en/sql-reference/functions/position> | "If any argument is NULL, the function returns NULL." "If the string or binary value is not found, the function returns `0`." | 2026-12-29 |
+| `contains` | documented | <https://docs.snowflake.com/en/sql-reference/functions/contains> | "Returns NULL if either input expression is NULL." The pages of `STARTSWITH` and `ENDSWITH` say the same. What an empty text gives is not documented, and a column can have one | 2026-12-29 |
+| `math` | documented | <https://docs.snowflake.com/en/sql-reference/functions/log> | "If `_expr_` is less than or equal to 0, an error is returned." The first argument is the base. The pages of these functions give a `FLOAT`, and do not say what they give for null | 2026-12-29 |
+| `atan2` | documented | <https://docs.snowflake.com/en/sql-reference/functions/atan2> | "If either argument is NULL, the returned value is NULL." | 2026-12-29 |
+| `pi` | documented | <https://docs.snowflake.com/en/sql-reference/functions/pi> | "Returns the value of pi as a floating-point value." | 2026-12-29 |
+| `greatest-least` | documented | <https://docs.snowflake.com/en/sql-reference/functions/greatest> | "The first argument determines the return type." "If any argument is NULL, returns NULL." The page of `LEAST` says the same | 2026-12-29 |
+| `iff` | documented | <https://docs.snowflake.com/en/sql-reference/functions/iff> | It returns the last one "if the condition is not true (that is, if it is false or NULL)." | 2026-12-29 |
+| `nullif` | documented | <https://docs.snowflake.com/en/sql-reference/functions/nullif> | "Returns NULL if `_expr1_` is equal to `_expr2_`, otherwise returns `_expr1_`." | 2026-12-29 |
+| `null-guard` | documented | <https://docs.snowflake.com/en/sql-reference/functions/case> | "If no ELSE clause is present, and no matches are found, then the result is NULL." Used where a page does not say what null gives | 2026-12-29 |
+| `week-number` | open | - | Which week the first days of a year belong to. The portable language does not say | - |
+| `empty-search` | open | - | What an empty text to search for gives in `REPLACE` and `CONTAINS` | - |
+| `regexp` | open | - | Whether both have the same pattern language. The portable language names none | - |
+| `windows` | open | - | Windows are not written yet | - |

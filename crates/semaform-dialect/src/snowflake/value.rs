@@ -28,7 +28,12 @@ pub(crate) struct Value {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Literal {
-    Number { number: Number, is_negative: bool },
+    /// With a type.
+    Null,
+    Number {
+        number: Number,
+        is_negative: bool,
+    },
     Text(String),
 }
 
@@ -90,6 +95,14 @@ impl Value {
         Self::new("NULL", Type::Null)
     }
 
+    /// This null with a type, as this SQL gives it.
+    pub(crate) fn typed_null(&self, sql: String, value_type: Type) -> Self {
+        Self {
+            literal: Some(Literal::Null),
+            ..Self::of(sql, value_type, &[self])
+        }
+    }
+
     /// The SQL, with parentheses if it is an operator.
     pub(crate) fn operand(&self) -> String {
         if self.is_operator {
@@ -118,9 +131,10 @@ impl Value {
 
     /// How large it can be, if it is an exact number.
     pub(crate) fn size(&self) -> Option<Size> {
-        match self.number_literal() {
-            Some((number, _)) => Some(Size::Exactly(number)),
-            None => self.value_type.digits().map(Size::Digits),
+        match self.literal {
+            Some(Literal::Number { number, .. }) => Some(Size::Exactly(number)),
+            Some(Literal::Null) => None,
+            _ => self.value_type.digits().map(Size::Digits),
         }
     }
 
@@ -184,6 +198,15 @@ impl Value {
             is_type_certain: true,
             can_overflow: self.can_overflow || !fits,
             ..self
+        }
+    }
+
+    /// As an exact number with these digits, for a value that is known to need no more.
+    pub(crate) fn with_enough_digits(self, digits: Digits) -> Self {
+        let can_overflow = self.can_overflow;
+        Self {
+            can_overflow,
+            ..self.with_digits(digits)
         }
     }
 

@@ -409,3 +409,12 @@ fn every_whole_literal_is_read_as_digits() {
         );
     }
 }
+
+#[test]
+fn a_literal_with_a_wide_type_has_only_its_digits() {
+    check(
+        "CAST((1 + 2) / CAST(3 AS DECIMAL(38, 32)) AS DECIMAL(5, 0))",
+        &[],
+        "1",
+    );
+}
