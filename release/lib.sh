@@ -117,6 +117,9 @@ die() {
 finish() {
     finished=$?
     trap - EXIT
+    # On a full disk the lines below fail too, and the folder still has to go.
+    set +e
+    free=$(df -Pk "$work" | awk 'END { print int($4 / 1024) }')
     if [ -n "$step" ]; then result failed "a command failed, see above"; fi
     if [ -s "$results" ]; then
         printf '%s\n' "$steps" | while IFS= read -r each; do
@@ -127,6 +130,8 @@ finish() {
         awk -F '\t' '{ printf "%-34s %-8s %s\n", $1, $2, $3 }' "$results"
     fi
     rm -rf "$work"
+    # A full disk is easy to miss, because it is no longer full now.
+    if [ "$finished" -ne 0 ]; then echo "$free MB were free" >&2; fi
     exit "$finished"
 }
 

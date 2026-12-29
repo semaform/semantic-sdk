@@ -143,7 +143,10 @@ expect() {
         *) fail "expected '$1' to be '$2', but it is '$line'. $(tail -20 "$mine/output")" ;;
     esac
     case $2 in
-        failed) test "$status" -ne 0 || fail "it ended without a failure" ;;
+        failed)
+            test "$status" -ne 0 || fail "it ended without a failure"
+            grep -qE '^[0-9]+ MB were free$' "$mine/output" || fail "it does not say how much space there was"
+            ;;
     esac
     grep -qF -- "${3:-}" "$mine/output" || fail "'$3' is not in: $(tail -20 "$mine/output")"
 }
@@ -914,7 +917,7 @@ test_release_is_not_changed() {
     unset SEMAFORM_BUILD
     SEMAFORM_PRIVATE_WORDS=$mine/words evidence --release HEAD
     folder=$mine/evidence
-    test -e "$folder/report.md" || fail "there is no report. $(tail -40 "$mine/output"; df -h "$mine")"
+    test -e "$folder/report.md" || fail "there is no report. $(tail -40 "$mine/output")"
     # The newest versions of others depend on the day.
     if grep '| failed |' "$folder/report.md" | grep -v '^| newest versions '; then fail "see above"; fi
     if grep -rl REHEARSAL "$folder" --include='*.md' --include='*.json' --include='SHA*' --exclude-dir=source; then
