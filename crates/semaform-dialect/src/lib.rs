@@ -1,6 +1,7 @@
 //! Writes checked Ossie expressions as the SQL of a warehouse.
 
 mod name;
+mod part;
 mod refusal;
 pub mod snowflake;
 

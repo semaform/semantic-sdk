@@ -5,10 +5,6 @@ use std::fmt;
 use semaform_expr::{ExprId, Owner};
 use semaform_model::Span;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for `render`, which is not here yet")
-)]
 const MAX_REFUSALS: usize = 20;
 
 macro_rules! codes {
@@ -119,17 +115,9 @@ impl fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 /// Collects refusals.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for `render`, which is not here yet")
-)]
 #[derive(Debug, Default)]
 pub(crate) struct Refusals(Vec<Refusal>);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for `render`, which is not here yet")
-)]
 impl Refusals {
     /// Adds one, unless the same part has it already.
     pub(crate) fn push(&mut self, refusal: Refusal) {
@@ -141,13 +129,13 @@ impl Refusals {
         }
     }
 
-    /// `None` if nothing was refused.
-    pub(crate) fn into_refused(self) -> Option<Refused> {
+    /// Something has to be refused.
+    pub(crate) fn into_refused(self) -> Refused {
         let mut refusals = self.0;
         refusals.sort_by_key(|it| it.place.map(|place| place.start.offset));
         let omitted = refusals.len().saturating_sub(MAX_REFUSALS);
         refusals.truncate(MAX_REFUSALS);
-        (!refusals.is_empty()).then_some(Refused { refusals, omitted })
+        Refused { refusals, omitted }
     }
 }
 
@@ -205,7 +193,7 @@ mod tests {
         all.iter().rev().cloned().for_each(|it| list.push(it));
         // The same again changes nothing, but another code does.
         list.push(all[0].clone());
-        let refused = list.into_refused().expect("refusals");
+        let refused = list.into_refused();
         assert_eq!(refused.refusals, all[..20]);
         assert_eq!(refused.omitted, 5);
         let mut list = Refusals::default();
@@ -214,8 +202,7 @@ mod tests {
             code: Code::BadLiteral,
             ..all[0].clone()
         });
-        assert_eq!(list.into_refused().map(|it| it.refusals.len()), Some(2));
-        assert_eq!(Refusals::default().into_refused(), None);
+        assert_eq!(list.into_refused().refusals.len(), 2);
     }
 
     #[test]

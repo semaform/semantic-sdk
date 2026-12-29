@@ -1,0 +1,5 @@
+# Rows of `customers`, as in `orders.tsv`.
+# set	row	id	city
+none	-
+one	1	1	Berlin
+one	2	2	\N

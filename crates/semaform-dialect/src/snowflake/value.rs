@@ -1,0 +1,184 @@
+//! A part of an expression as SQL, and what is known about it.
+
+use super::number::{Digits, Error, Number, Size};
+use super::types::Type;
+
+/// A part of an expression as SQL, and what is known about it.
+#[derive(Clone, Debug)]
+pub(crate) struct Value {
+    pub(crate) sql: String,
+    /// Whether the SQL is an operator, which needs parentheses inside another one.
+    pub(crate) is_operator: bool,
+    pub(crate) value_type: Type,
+    /// Whether it is documented that the SQL has just this type. If not, its values fit the
+    /// type, but it has to be cast where its type matters.
+    pub(crate) is_type_certain: bool,
+    pub(crate) error: Error,
+    /// Whether a function made it a floating-point number, and not the author.
+    pub(crate) is_float_by_function: bool,
+    pub(crate) is_never_null: bool,
+    /// Whether it contains a cast to less room that the author did not write, which can
+    /// fail.
+    pub(crate) can_overflow: bool,
+    pub(crate) literal: Option<Literal>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Literal {
+    Number { number: Number, is_negative: bool },
+    Text(String),
+}
+
+impl Value {
+    /// SQL that needs no parentheses, exact and possibly null.
+    pub(crate) fn new(sql: impl Into<String>, value_type: Type) -> Self {
+        Self {
+            sql: sql.into(),
+            is_operator: false,
+            value_type,
+            is_type_certain: true,
+            error: Error::None,
+            is_float_by_function: false,
+            is_never_null: false,
+            can_overflow: false,
+            literal: None,
+        }
+    }
+
+    /// Made from these operands: as inexact as the worst, and never null if they are not.
+    pub(crate) fn of(sql: impl Into<String>, value_type: Type, operands: &[&Self]) -> Self {
+        Self {
+            error: operands
+                .iter()
+                .map(|it| it.error)
+                .max()
+                .unwrap_or(Error::None),
+            is_float_by_function: operands.iter().any(|it| it.is_float_by_function),
+            is_never_null: operands.iter().all(|it| it.is_never_null),
+            can_overflow: operands.iter().any(|it| it.can_overflow),
+            ..Self::new(sql, value_type)
+        }
+    }
+
+    /// A condition. It is exact, whatever it compares.
+    pub(crate) fn condition(sql: impl Into<String>, operands: &[&Self]) -> Self {
+        Self {
+            is_operator: true,
+            error: Error::None,
+            is_float_by_function: false,
+            ..Self::of(sql, Type::Boolean, operands)
+        }
+    }
+
+    pub(crate) fn number(number: Number, is_negative: bool) -> Self {
+        Self {
+            sql: written(number, is_negative, number.digits()),
+            is_never_null: true,
+            literal: Some(Literal::Number {
+                number,
+                is_negative,
+            }),
+            ..Self::new("", Type::number(number.digits()))
+        }
+    }
+
+    pub(crate) fn null() -> Self {
+        Self::new("NULL", Type::Null)
+    }
+
+    /// The SQL, with parentheses if it is an operator.
+    pub(crate) fn operand(&self) -> String {
+        if self.is_operator {
+            format!("({})", self.sql)
+        } else {
+            self.sql.clone()
+        }
+    }
+
+    pub(crate) fn number_literal(&self) -> Option<(Number, bool)> {
+        match self.literal {
+            Some(Literal::Number {
+                number,
+                is_negative,
+            }) => Some((number, is_negative)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn text_literal(&self) -> Option<&str> {
+        match &self.literal {
+            Some(Literal::Text(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// How large it can be, if it is an exact number.
+    pub(crate) fn size(&self) -> Option<Size> {
+        match self.number_literal() {
+            Some((number, _)) => Some(Size::Exactly(number)),
+            None => self.value_type.digits().map(Size::Digits),
+        }
+    }
+
+    /// As an exact number with these digits, which have room for all of its scale.
+    pub(crate) fn with_digits(self, digits: Digits) -> Self {
+        let Some(given) = self.value_type.digits() else {
+            return self;
+        };
+        if given == digits && self.is_type_certain {
+            return self;
+        }
+        let fits = given.fits(digits);
+        let sql = match self.number_literal() {
+            Some((number, is_negative)) if fits => written(number, is_negative, digits),
+            _ => cast(&self.sql, digits),
+        };
+        Self {
+            sql,
+            is_operator: false,
+            value_type: Type::number(digits),
+            is_type_certain: true,
+            can_overflow: self.can_overflow || !fits,
+            ..self
+        }
+    }
+
+    /// With the type that it has here, whatever Snowflake gives it.
+    pub(crate) fn with_certain_type(self) -> Self {
+        match self.value_type.digits() {
+            Some(digits) => self.with_digits(digits),
+            None => self,
+        }
+    }
+
+    /// As a floating-point number.
+    pub(crate) fn into_double(self) -> Self {
+        if self.value_type == Type::Float {
+            return self;
+        }
+        Self {
+            sql: format!("CAST({} AS DOUBLE)", self.sql),
+            is_operator: false,
+            value_type: Type::Float,
+            is_type_certain: true,
+            error: self.error.max(Error::Floating),
+            literal: None,
+            ..self
+        }
+    }
+}
+
+/// `CAST` to a number with these digits.
+pub(crate) fn cast(sql: &str, digits: Digits) -> String {
+    format!(
+        "CAST({sql} AS NUMBER({}, {}))",
+        digits.precision(),
+        digits.after
+    )
+}
+
+/// A literal. It is not documented which type Snowflake gives to a number without quotes.
+fn written(number: Number, is_negative: bool, digits: Digits) -> String {
+    let sign = if is_negative { "-" } else { "" };
+    cast(&format!("'{sign}{number}'"), digits)
+}

@@ -180,6 +180,31 @@ fn power_of_ten(exponent: u8) -> Option<u128> {
     10_u128.checked_pow(u32::from(exponent))
 }
 
+/// `value * by / over`, rounded up, for an `over` that is not zero and has at most 38
+/// digits. `None` if the result is too large. The product can be larger than any integer
+/// here, so this goes through the bits of `by`.
+fn scaled(value: u128, by: u128, over: u128) -> Option<u128> {
+    let (each, each_rest) = (value.checked_div(over)?, value.checked_rem(over)?);
+    let (mut result, mut rest) = (0_u128, 0_u128);
+    for bit in (0..u128::BITS - by.leading_zeros()).rev() {
+        let mut add = |more: u128, more_rest: u128| {
+            result = result.checked_add(more)?;
+            rest = rest.checked_add(more_rest)?;
+            if rest >= over {
+                rest -= over;
+                result = result.checked_add(1)?;
+            }
+            Some((result, rest))
+        };
+        let (half, half_rest) = add(0, 0)?;
+        add(half, half_rest)?;
+        if by >> bit & 1 == 1 {
+            add(each, each_rest)?;
+        }
+    }
+    result.checked_add(u128::from(rest > 0))
+}
+
 /// Writes `digits` with a point before the last `scale` of them.
 fn write_decimal(f: &mut fmt::Formatter<'_>, digits: u128, scale: u8) -> fmt::Result {
     let scale = usize::from(scale);
@@ -258,22 +283,8 @@ impl Number {
         }
     }
 
-    /// `None` if it cannot be written.
-    pub(crate) fn times(self, other: Self) -> Option<Self> {
-        let number = Self {
-            digits: self.digits.checked_mul(other.digits)?,
-            scale: self.scale.checked_add(other.scale)?,
-        };
-        number.checked_digits().map(|_| number)
-    }
-
     pub(crate) fn is_zero(self) -> bool {
         self.digits == 0
-    }
-
-    /// The value, if it is a whole number.
-    pub(crate) fn as_whole(self) -> Option<u128> {
-        (self.scale == 0).then_some(self.digits)
     }
 
     fn checked_digits(self) -> Option<Digits> {
@@ -361,10 +372,7 @@ impl Bound {
     pub(crate) fn times(self, size: Size) -> Option<Self> {
         Self::new(match size {
             Size::Digits(it) => self.0.checked_mul(power_of_ten(it.before)?)?,
-            Size::Exactly(it) => self
-                .0
-                .checked_mul(it.digits)?
-                .div_ceil(power_of_ten(it.scale)?),
+            Size::Exactly(it) => scaled(self.0, it.digits, power_of_ten(it.scale)?)?,
         })
     }
 
@@ -375,10 +383,7 @@ impl Bound {
             Size::Digits(it) => self.0.checked_mul(power_of_ten(it.after)?)?,
             // The query ends here.
             Size::Exactly(it) if it.is_zero() => self.0,
-            Size::Exactly(it) => self
-                .0
-                .checked_mul(power_of_ten(it.scale)?)?
-                .div_ceil(it.digits),
+            Size::Exactly(it) => scaled(self.0, power_of_ten(it.scale)?, it.digits)?,
         })
     }
 
@@ -661,6 +666,10 @@ mod tests {
         let zero = Size::Exactly(Number::whole(0));
         assert_eq!(quotient.times(zero).map(Error::at_most), Some(Error::None));
         assert_eq!(quotient.over(zero), Some(quotient));
+        // The product of both would be too large before it is divided.
+        let long = Size::Exactly(Number::parse("0.500000000000001").expect("a number"));
+        assert!(quotient.times(long).is_some_and(|it| it < quotient));
+        assert!(quotient.over(long).is_some_and(|it| it > quotient));
         assert!(Error::None < Error::AtMost(quotient));
         assert!(Error::AtMost(quotient) < Error::Floating);
         assert!(Error::Floating < Error::Estimate);
@@ -765,6 +774,15 @@ mod tests {
         }
 
         #[test]
+        fn scaling_is_exact(value in any::<u128>(), by in any::<u128>(), over in 1..10_u128.pow(38), small in 0..128_u32) {
+            for (value, by) in [(value >> small, by >> (127 - small)), (value, by)] {
+                let product = BigInt::from(value) * BigInt::from(by);
+                let expected = (product + BigInt::from(over - 1)) / BigInt::from(over);
+                prop_assert_eq!(scaled(value, by, over), u128::try_from(expected).ok());
+            }
+        }
+
+        #[test]
         fn even_divisions_are_exact((l, a) in operand(), digits in 1..100_000_u128, scale in 0..5_u8) {
             let divisor = Number { digits, scale };
             prop_assume!(divisor.checked_digits().is_some());
@@ -777,9 +795,7 @@ mod tests {
         #[test]
         fn numbers_are_read_as_written(digits in any::<u64>(), scale in 0..=18_u8, exponent in -15..15_i8) {
             let text = format!("{}e{exponent}", Number { digits: digits.into(), scale });
-            let Some(read) = Number::parse(&text) else {
-                return Ok(());
-            };
+            let read = Number::parse(&text).expect("it has at most 38 digits");
             let value = exact(&BigInt::from(digits), scale);
             let power = BigRational::from(ten_to(exponent.unsigned_abs()));
             let value = if exponent < 0 { value / power } else { value * power };

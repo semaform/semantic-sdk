@@ -1,13 +1,67 @@
 //! SQL for Snowflake Semantic Views.
 
-#[allow(dead_code, reason = "for `render`, which is not here yet")]
+mod call;
+mod convert;
+#[allow(dead_code, reason = "for arithmetic, which is not here yet")]
 mod number;
+mod types;
+#[allow(dead_code, reason = "for arithmetic, which is not here yet")]
+mod value;
+mod walk;
 
-use semaform_expr::Ident;
+use semaform_expr::{CheckedModel, DatasetId, DatasetMetricId, FieldId, Ident, Owner};
 
 use crate::name::{Name, NameError};
-
+pub use crate::refusal::Refused;
 pub use number::{Bound, Error};
+pub use types::{CatalogError, Type};
+
+/// SQL for one field or metric.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Rendered {
+    pub sql: String,
+    /// The type of its values.
+    pub result: Type,
+    /// How far a number can be from the exact result.
+    pub error: Error,
+}
+
+/// What only the caller knows: the names in the view, and the columns of the warehouse.
+/// `None` means that there is none, and refuses the expression.
+pub trait Source {
+    /// A column of a dataset's source, by its name in the expression.
+    fn column(&self, dataset: DatasetId, column: &Ident) -> Option<Column>;
+    fn field(&self, field: FieldId) -> Option<Name>;
+    fn metric(&self, metric: DatasetMetricId) -> Option<Name>;
+}
+
+/// A column's name, and its type in the catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Column {
+    pub name: Name,
+    pub column_type: Type,
+}
+
+/// Writes the expression of a field or metric for a Semantic View.
+///
+/// # Errors
+///
+/// Returns every reason found why it cannot be written with the same meaning.
+pub fn render(
+    model: &CheckedModel,
+    owner: Owner,
+    source: &dyn Source,
+) -> Result<Rendered, Refused> {
+    match walk::owner(model, owner, source) {
+        Ok(value) => Ok(Rendered {
+            sql: value.sql,
+            result: value.value_type,
+            error: value.error,
+        }),
+        Err(refusals) => Err(refusals.into_refused()),
+    }
+}
 
 const MAX_NAME_CHARACTERS: usize = 255;
 
