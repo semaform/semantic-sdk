@@ -3,8 +3,28 @@ name = "semaform-adbc"
 description = "Loads pinned ADBC drivers and opens connections without exposing credentials"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["adbc", "arrow", "database", "driver"]
+categories = ["database", "api-bindings"]
+# What the package may contain. A new kind of file has to be added here, and to
+# docs/provenance.md if it is not Rust source.
+include = [
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE",
+    "/src/**/*.rs",
+    "/examples/**/*.rs",
+    "/tests/**/*.rs",
+    # It reads the repository's documents.
+    "!/tests/docs.rs",
+    "/tests/fixtures/*.c",
+    "/tests/sentinels.proptest-regressions",
+    "/proptest-regressions/redact.txt",
+]
 
 [dependencies]
 adbc_core = "=0.25.0"

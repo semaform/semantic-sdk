@@ -3,8 +3,31 @@ name = "semaform-expr"
 description = "Parses portable Apache Ossie expressions and checks their names, types and aggregates"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
+readme = "README.md"
+keywords = ["ossie", "semantic-layer", "metrics", "sql", "expressions"]
+categories = ["parser-implementations", "compilers"]
+# What the package may contain. A new kind of file has to be added here, and to
+# docs/provenance.md if it is not Rust source.
+include = [
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE",
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+    "/tests/*.tsv",
+    "/tests/names/*.yaml",
+    "/tests/names/upstream.json",
+    "/tests/fixtures/functions.txt",
+    "/tests/fixtures/ossie-f04ba81/**",
+    "/tests/tools/*.java",
+    "/tests/tools/*.py",
+    "/tests/tools/*.sh",
+    "/tests/tools/*.txt",
+]
 
 [dependencies]
 icu_properties = "=2.4.0"
