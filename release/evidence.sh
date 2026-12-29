@@ -264,10 +264,12 @@ marked \"excluded\" are needed only for building." '
     pass "$(wc -l <"$work/in-use" | tr -d ' ') packages"
 fi
 
-# The newest version whose record says that the crate is public.
+# The newest version whose record says that the crate is public, and its state.
 last_public() {
     for record in "$source"/docs/releases/[0-9]*.md; do
-        if [ -f "$record" ] && grep -qE "^\| *$1 *\| *public *\|" "$record"; then basename "$record" .md; fi
+        test -f "$record" || continue
+        state=$(sed -nE "s/^\| *$1 *\| *(public|different) *\|.*/\1/p" "$record")
+        if [ -n "$state" ]; then echo "$(basename "$record" .md) $state"; fi
     done | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1
 }
 
@@ -276,8 +278,13 @@ if wants compatibility; then
     : >"$work/compared"
     for crate in $crates; do
         baseline=$(last_public "$crate")
+        state=${baseline#* }
+        baseline=${baseline% *}
         if [ -z "$baseline" ]; then
             printf '%s\tNOT RUN\tnot public yet\n' "$crate"
+        elif [ "$state" = different ]; then
+            printf '%s\tNOT RUN\twhat is public as %s is not what its tag has, so compare them by hand\n' \
+                "$crate" "$baseline"
         elif ! git -C "$root" rev-parse -q --verify "refs/tags/v$baseline" >/dev/null; then
             printf '%s\tfailed\tthere is no tag v%s. Run: git fetch --tags\n' "$crate" "$baseline"
         else
@@ -295,7 +302,12 @@ if wants compatibility; then
         fi
     done >"$work/compared"
     if ! grep -qv '	NOT RUN	' "$work/compared"; then
-        not_run "no earlier release"
+        if grep -qv '	not public yet$' "$work/compared"; then
+            not_run "see the next lines"
+            sed 's/^/compatibility /' "$work/compared" >>"$results"
+        else
+            not_run "no earlier release"
+        fi
     else
         if grep -q '	failed	' "$work/compared"; then
             flaw "$(sed -n 's/^\([^	]*\)	failed	/\1: /p' "$work/compared" | paste -sd ';' - | sed 's/;/; /g')"

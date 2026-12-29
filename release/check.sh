@@ -122,6 +122,8 @@ if [ "$mode" = release ]; then
     # What differs is not shown, since it could be private.
     diff -r "$here" "$source/release" >/dev/null 2>&1 || die "the scripts are not those of the commit"
 else
+    # Only once, since another commit can come while this runs.
+    original=$(git -C "$root" rev-parse HEAD)
     changes=$(git -C "$root" status --porcelain)
     if [ -n "$changes" ] && [ -z "$dirty" ]; then
         die "there are changes without a commit. Commit them, or use --allow-dirty"
@@ -130,12 +132,11 @@ else
     if [ -n "$dirty" ]; then
         copy_files "$root" "$source"
     else
-        git -C "$root" archive HEAD | tar -xf - -C "$source"
+        git -C "$root" archive "$original" | tar -xf - -C "$source"
     fi
     allow_publishing "$source"
     # A package has the ID of its commit. This one comes out the same for the same original.
-    original=$(git -C "$root" rev-parse HEAD)
-    when="$(git -C "$root" show -s --format=%ct HEAD) +0000"
+    when="$(git -C "$root" show -s --format=%ct "$original") +0000"
     git -C "$source" init -q -b rehearsal
     git -C "$source" add -A -f
     GIT_AUTHOR_NAME=rehearsal GIT_AUTHOR_EMAIL=rehearsal@invalid GIT_AUTHOR_DATE=$when \

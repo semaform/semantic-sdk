@@ -32,6 +32,7 @@ printf '%s\n' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || refuse "'$vers
 test "$(basename "$sums")" = SHA256SUMS || refuse "$sums is not a file SHA256SUMS of a release"
 test -r "$sums" || refuse "cannot read $sums"
 if grep -q REHEARSAL "$sums"; then refuse "$sums is from a rehearsal"; fi
+test -z "${SEMAFORM_CRATES:-}" || refuse "this does not take SEMAFORM_CRATES"
 crates=$(approved) || exit 2
 index=${SEMAFORM_INDEX:-https://index.crates.io}
 
@@ -45,6 +46,9 @@ for crate in $crates; do
     approved_sum "$crate" >/dev/null || refuse "$sums does not have one checksum for $crate $version"
     test "${#crate}" -ge 4 || refuse "the name $crate is too short for this script"
 done
+
+test "$(grep -c . "$sums")" -eq "$(printf '%s\n' "$crates" | wc -l)" ||
+    refuse "$sums has more than the crates of release/crates.txt"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/semaform.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -68,8 +72,10 @@ state_of() {
     esac
     # Each line of the answer is a version. An answer of another form says nothing.
     jq -rse --arg name "$1" --arg version "$version" --arg sum "$(approved_sum "$1")" '
-        if length == 0 or any(.[]; (type != "object") or .name != $name or (.vers | type) != "string"
-            or (.cksum | type) != "string" or (.yanked | type) != "boolean") then error("form") else . end
+        if length == 0 or any(.[]; (type != "object") or .name != $name
+            or (.vers | type != "string" or (test("^[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]+)?$") | not))
+            or (.cksum | type != "string" or (test("^[0-9a-f]{64}$") | not))
+            or (.yanked | type) != "boolean") then error("form") else . end
         | map(select(.vers | sub("[+].*$"; "") == $version))
         | if length == 0 then "absent"
           elif any(.[]; .cksum != $sum) then "different"

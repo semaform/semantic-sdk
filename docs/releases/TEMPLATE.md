@@ -23,7 +23,7 @@ before, and is certain only afterwards. This is accepted.
 
 State: `not published`, `incomplete` or `complete`
 
-The state of a crate is `public`, `withdrawn` or `absent`. The last column says `approved` if it is the
+The state of a crate is `public`, `different` (public, but not what was approved), `withdrawn` or `absent`. The last column says `approved` if it is the
 checksum above.
 
 | Crate | State | Since | Checksum on crates.io |
