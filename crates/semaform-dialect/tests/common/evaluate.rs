@@ -82,6 +82,8 @@ pub enum Products {
 pub enum Failure {
     OutOfRange,
     ZeroDivisor,
+    /// A logarithm of 0 or less.
+    NoLogarithm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -500,10 +502,16 @@ impl Evaluator<'_> {
                     "RADIANS" => f64::to_radians,
                     _ => f64::to_degrees,
                 };
+                if matches!(name, "LN") && it.is_some_and(|it| it <= 0.0) {
+                    return Err(Stop::Fails(Failure::NoLogarithm));
+                }
                 Ok(Cell::Double(it.map(function)))
             }
             // The base comes first.
             ("LOG", [Cell::Double(a), Cell::Double(b)]) => {
+                if a.zip(*b).is_some_and(|(a, b)| a <= 0.0 || b <= 0.0) {
+                    return Err(Stop::Fails(Failure::NoLogarithm));
+                }
                 Ok(Cell::Double(a.zip(*b).map(|(a, b)| b.ln() / a.ln())))
             }
             ("ATAN2", [Cell::Double(a), Cell::Double(b)]) => {
@@ -641,6 +649,18 @@ impl Evaluator<'_> {
         if name == "COUNT" {
             return count(cells.len());
         }
+        // Without a match, `CASE` gives null, but it has the type of its only branch.
+        let typed = match item.kind() {
+            ExprKind::Case(case) => &case.branches[0].result,
+            _ => item,
+        };
+        // Only for its type, so nothing is calculated with a value of a row.
+        let nulls: Columns = self
+            .columns
+            .iter()
+            .map(|(name, it)| (name.clone(), it.clone().into_null()))
+            .collect();
+        let shape = || of(&nulls).value(typed);
         if matches!(name, "MIN" | "MAX" | "PERCENTILE_DISC") {
             let mut sorted: Vec<Cell> = Vec::new();
             for cell in cells {
@@ -652,7 +672,7 @@ impl Evaluator<'_> {
             }
             let place = match (name, &call.arguments) {
                 (_, _) if sorted.is_empty() => {
-                    return of(self.columns).value(item).map(|it| Some(it.into_null()));
+                    return shape().map(|it| Some(it.into_null()));
                 }
                 ("MIN", _) => 0,
                 ("MAX", _) => sorted.len() - 1,
@@ -667,12 +687,7 @@ impl Evaluator<'_> {
             };
             return Ok(Some(sorted.swap_remove(place)));
         }
-        // Without a match, `CASE` gives null, but it has the type of its only branch.
-        let typed = match item.kind() {
-            ExprKind::Case(case) => &case.branches[0].result,
-            _ => item,
-        };
-        let shape = of(self.columns).value(typed)?;
+        let shape = shape()?;
         match shape {
             Cell::Number { digits, .. } if name == "SUM" => {
                 let values = cells.iter().map(|it| match it {

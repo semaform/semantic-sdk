@@ -470,3 +470,11 @@ count-distinct-null	none	-	0	exact
 count-distinct-null	nulls	-	0	exact
 count-distinct-null	excluded	-	0	exact
 min-id	nulls	-	1	exact
+null-cast-times-wide	one	1	\N	exact
+null-cast-times-wide	edges	2	\N	exact
+null-times-sum	one	1	\N	exact
+null-times-sum	edges	2	\N	exact
+median-literal	none	-	\N	exact
+median-literal	nulls	-	10000000000000000000000000	exact
+median-literal	duplicates	-	10000000000000000000000000	exact
+nullif-scales	one	1	1	exact

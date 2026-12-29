@@ -66,11 +66,18 @@ impl Walk<'_> {
         }
     }
 
-    /// The only argument, which is a number.
-    fn numbers<'c>(&mut self, call: &'c Call, at: At<'_>) -> Made<(Value, &'c Expr)> {
-        let (value, item) = self.argument(call, at)?;
+    /// The only argument, which is a number, and also the literal that it is.
+    fn numbers<'c>(
+        &mut self,
+        call: &'c Call,
+        at: At<'_>,
+    ) -> Made<(Value, &'c Expr, Option<Number>)> {
+        let ([item], false) = self.arguments(call, at)? else {
+            return Err(self.not_written(call, at));
+        };
+        let (value, literal) = self.of_rows_kept(call, item)?;
         self.need_number(&value, item)?;
-        Ok((value, item))
+        Ok((value, item, literal))
     }
 
     fn need_number(&mut self, value: &Value, item: &Expr) -> Made<()> {
@@ -83,13 +90,18 @@ impl Walk<'_> {
     /// A value for each row that the filter lets through, and null for the others. Snowflake
     /// documents no `FILTER`, and these aggregates ignore nulls.
     fn filtered(&mut self, call: &Call, item: &Expr) -> Made {
-        let value = self.value(item);
-        if let Ok(value) = &value
-            && value.value_type == Type::Null
-        {
-            return Err(self.wrong_type(item.into(), Type::Null, "a value with a type"));
-        }
-        self.filter(call, value)
+        self.of_rows_kept(call, item).map(|it| it.0)
+    }
+
+    /// The same, and also the number that is given for each row, if it is a literal.
+    fn of_rows_kept(&mut self, call: &Call, item: &Expr) -> Made<(Value, Option<Number>)> {
+        let value = self.value(item).and_then(|it| match it.value_type {
+            Type::Null => Err(self.wrong_type(item.into(), Type::Null, "a value with a type")),
+            _ => Ok(it),
+        });
+        let literal = value.as_ref().ok().and_then(Value::number_literal);
+        let value = self.filter(call, value)?;
+        Ok((value, literal.map(|it| it.0)))
     }
 
     fn filter(&mut self, call: &Call, value: Made) -> Made {
@@ -186,7 +198,7 @@ impl Walk<'_> {
 
     /// Snowflake does not document the digits of `AVG`, so this divides.
     fn average(&mut self, call: &Call, at: At<'_>) -> Made {
-        let (value, item) = self.numbers(call, at)?;
+        let (value, item, literal) = self.numbers(call, at)?;
         self.summable(&value, item)?;
         if value.value_type == Type::Float {
             return Ok(of_rows(format!("AVG({})", value.sql), Type::Float, &value));
@@ -206,14 +218,13 @@ impl Walk<'_> {
                 &[&count],
             )
         };
-        let size = value.number_literal().map(|it| it.0.digits().before);
         let made = self.calculated(ArithmeticOp::Divide, sum_of(&value, false), count, item, at)?;
-        self.with_room(made, size, at)
+        self.with_room(made, literal, at)
     }
 
     /// The sum of both middle values, divided by 2. They are the same for an odd count.
     fn median(&mut self, call: &Call, at: At<'_>) -> Made {
-        let (value, item) = self.numbers(call, at)?;
+        let (value, item, literal) = self.numbers(call, at)?;
         if value.value_type == Type::Float {
             return Ok(of_rows(
                 format!("MEDIAN({})", value.sql),
@@ -222,19 +233,22 @@ impl Walk<'_> {
             ));
         }
         let value = self.ordered(value, item)?;
-        // The sum of two can have one more digit.
-        let size = value.number_literal();
-        let size = size.map(|it| it.0.digits().before.saturating_add(1));
+        // The sum of the two middle values.
+        let twice = literal.map(Number::doubled);
+        if let Some(None) = twice {
+            return Err(self.too_wide(at, None));
+        }
         let lower = percentile_of("0.5", &value);
         let upper = percentile_of("0.5", &signed(value, true));
         let sum = self.calculated(ArithmeticOp::Subtract, lower, upper, item, at)?;
         let two = Value::number(Number::whole(2), false);
         let made = self.calculated(ArithmeticOp::Divide, sum, two, item, at)?;
-        self.with_room(made, size, at)
+        self.with_room(made, twice.flatten(), at)
     }
 
     /// Refuses the aggregate of a literal with so many digits that it would always fail.
-    fn with_room(&mut self, made: Value, size: Option<u8>, at: At<'_>) -> Made {
+    fn with_room(&mut self, made: Value, number: Option<Number>, at: At<'_>) -> Made {
+        let size = number.map(|it| it.digits().before);
         let room = made.value_type.digits().map(|it| it.before);
         match (size, room) {
             (Some(size), Some(room)) if size > room => Err(self.too_wide(at, None)),
@@ -255,7 +269,7 @@ impl Walk<'_> {
     }
 
     fn deviation(&mut self, which: Deviation, call: &Call, at: At<'_>) -> Made {
-        let (value, item) = self.numbers(call, at)?;
+        let (value, item, _) = self.numbers(call, at)?;
         let value = self.double(value, item.into())?;
         let name = match which {
             Deviation::Sample => "STDDEV_SAMP",

@@ -49,7 +49,9 @@ fn metrics_have_results_for_the_rows_that_matter() {
                 missing.push(format!("{} {set}", case.id));
             }
         }
-        if case.expression.contains("FILTER") && !sets.contains("excluded") {
+        // Without its strings, which could have the word too.
+        let code: String = case.expression.split('\'').step_by(2).collect();
+        if code.to_uppercase().contains("FILTER") && !sets.contains("excluded") {
             missing.push(format!("{} excluded", case.id));
         }
     }

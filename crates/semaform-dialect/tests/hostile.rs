@@ -250,6 +250,31 @@ fn long_expressions_end_soon() {
 }
 
 #[test]
+fn names_share_the_work_that_is_allowed() {
+    // Each of these fields has over half a megabyte of SQL, and the metric only their names.
+    let text = format!("{}s{}", "LOWER(".repeat(14), ")".repeat(14));
+    let model = |fields: usize| {
+        let mut document = "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: t\n    \
+                            source: s.t\n    fields:\n"
+            .to_owned();
+        for field in 0..fields {
+            document.push_str(&format!(
+                "      - {{name: f{field}, expression: {{sql: \"{text}\"}}}}\n"
+            ));
+        }
+        let names: Vec<_> = (0..fields).map(|it| format!("f{it}")).collect();
+        document.push_str(&format!(
+            "    metrics:\n      - {{name: {ADDED}, expression: {{sql: \"COUNT(COALESCE({}))\"}}}}\n",
+            names.join(", ")
+        ));
+        Setting::with(&document, &[("s", Type::Text)]).render()
+    };
+    model(3).unwrap_or_else(|it| panic!("{it}"));
+    let refused = model(200).expect_err("too much");
+    assert_eq!(refused.refusals[0].code, Code::TooLong);
+}
+
+#[test]
 fn useful_chains_are_still_written() {
     let sum = format!("price{}", " + price".repeat(200));
     let text = format!("status{}", " || note".repeat(200));

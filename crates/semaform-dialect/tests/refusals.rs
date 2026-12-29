@@ -106,3 +106,13 @@ fn an_inexact_number_is_not_summed() {
     let setting = Setting::new("dataset_metric", "SUM(ROUND(amount / 3, 2))").expect("valid");
     assert!(setting.render().is_ok());
 }
+
+#[test]
+fn a_filter_is_checked_although_its_argument_is_refused() {
+    let setting = Setting::new("dataset_metric", "SUM(NULL) FILTER (WHERE raw)").expect("valid");
+    let refused = setting.render().expect_err("no type");
+    assert_eq!(
+        setting.refusals(&refused),
+        ["DIA002 at NULL", "DIA002 at raw"]
+    );
+}
