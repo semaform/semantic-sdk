@@ -347,3 +347,17 @@ approx-count-compared	model_metric	APPROX_COUNT_DISTINCT(orders.status) > 5
 approx-percentile	model_metric	APPROX_PERCENTILE(orders.price, 0.5)
 approx-percentile-one	model_metric	APPROX_PERCENTILE(orders.price, 1)
 approx-percentile-filter	model_metric	APPROX_PERCENTILE(orders.price, 0.5) FILTER (WHERE orders.flag)
+nullif-float	field	NULLIF(price, score)
+null-chain-drops-aggregate	dataset_metric	NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END + 1
+contains-null	field	CONTAINS(status, NULL)
+count-distinct-inside	dataset_metric	COUNT(DISTINCT LOWER(raw))
+estimate-divided	model_metric	CAST(APPROX_COUNT_DISTINCT(orders.status) AS DECIMAL(10, 0)) / (1 / 3000000000000)
+sum-distinct-function	model_metric	SUM(DISTINCT POWER(2, 50) + orders.price)
+estimate-like	model_metric	CASE WHEN CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR) LIKE '5' THEN 1 ELSE 0 END
+estimate-contains	model_metric	CASE WHEN CONTAINS(CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR), '5') THEN 1 ELSE 0 END
+median-large-literal	dataset_metric	MEDIAN(5e25)
+average-large-literal	dataset_metric	AVG(1e26)
+count-null	dataset_metric	COUNT(NULL)
+count-distinct-null	dataset_metric	COUNT(DISTINCT NULL) FILTER (WHERE flag)
+min-id	model_metric	MIN(orders.id)
+approx-count-filter	model_metric	APPROX_COUNT_DISTINCT(orders.status) FILTER (WHERE orders.flag)

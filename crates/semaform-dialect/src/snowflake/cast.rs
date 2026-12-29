@@ -218,7 +218,9 @@ impl Walk<'_> {
             return Err(Stop);
         };
         for (right, at) in operands {
-            left = (self.concat(left, (right, at))?, at);
+            let made = self.concat(left, (right, at))?;
+            self.within_limit(&made, at)?;
+            left = (made, at);
         }
         Ok(left.0)
     }
@@ -230,7 +232,7 @@ pub(super) fn null(target: Type) -> Value {
 }
 
 /// SQL that gives null without a type, with one.
-fn typed_null(value: &Value, target: Type) -> Value {
+pub(super) fn typed_null(value: &Value, target: Type) -> Value {
     let name = match target {
         Type::Float => "DOUBLE",
         Type::Boolean => "BOOLEAN",

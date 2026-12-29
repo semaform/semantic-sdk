@@ -288,7 +288,7 @@ sign-float	CAST(CASE WHEN "SCORE" IS NOT NULL THEN SIGN("SCORE") END AS NUMBER(1
 sign-float-coalesce	DIA009 at COALESCE(1 / 3000000000000, SIGN(score))	-	-	divide
 nullif-date	CASE WHEN CAST("ORDERED" AS TIMESTAMP_NTZ) = "SHIPPED" THEN NULL ELSE "ORDERED" END	date	none	nullif case date-casts nulls
 nullif-text	CASE WHEN TO_DATE('2024-01-15', 'YYYY-MM-DD') = "ORDERED" THEN NULL ELSE '2024-01-15' END	text	none	nullif case date-literals strings nulls
-null-times-wide	CAST(CAST(NULL AS NUMBER(38, 0)) AS NUMBER(19, 0)) * CAST("QUANTITY" AS NUMBER(19, 0))	decimal(38,0)	none	multiply nulls number-casts
+null-times-wide	CAST(NULL AS NUMBER(38, 0))	decimal(38,0)	none	nulls number-casts
 left-negative	DIA001 at CAST(-1 AS INTEGER)	-	-	left-right
 regexp-other	DIA001 at REGEXP_LIKE(LOWER(raw), 'x') and DIA002 at raw	-	-	regexp
 null-drops-aggregate	DIA001 at GREATEST(SUM(amount), NULL)	-	-	nulls
@@ -347,4 +347,18 @@ approx-count-rounded	APPROX_COUNT_DISTINCT("STATUS")	decimal(15,0)	estimate	appr
 approx-count-compared	DIA009 at APPROX_COUNT_DISTINCT(orders.status)	-	COUNT(DISTINCT orders.status)	approx-count
 approx-percentile	APPROX_PERCENTILE(CAST("PRICE" AS DOUBLE), 0.5)	float	estimate	approx-percentile double-casts
 approx-percentile-one	DIA001 at 1	-	-	approx-percentile
-approx-percentile-filter	DIA001 at APPROX_PERCENTILE(orders.price, 0.5) FILTER (WHERE orders.flag)	-	-	approx-percentile-nulls
+approx-percentile-filter	DIA001 at APPROX_PERCENTILE(orders.price, 0.5) FILTER (WHERE orders.flag)	-	-	approx-nulls
+nullif-float	CASE WHEN CAST("PRICE" AS DOUBLE) = "SCORE" THEN NULL ELSE "PRICE" END	decimal(12,2)	none	nullif case double-casts nulls
+null-chain-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END + 1	-	-	nulls
+contains-null	CAST(NULL AS BOOLEAN)	boolean	none	contains nulls
+count-distinct-inside	DIA002 at raw	-	-	count
+estimate-divided	DIA009 at 1 / 3000000000000	-	-	approx-count
+sum-distinct-function	DIA009 at POWER(2, 50) + orders.price	-	-	sum
+estimate-like	DIA009 at CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR)	-	-	approx-count
+estimate-contains	DIA009 at CONTAINS(CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR), '5')	-	-	approx-count
+median-large-literal	DIA002 at MEDIAN(5e25)	-	-	percentile
+average-large-literal	DIA002 at AVG(1e26)	-	-	sum
+count-null	COUNT(CAST(NULL AS VARCHAR))	decimal(15,0)	none	count nulls
+count-distinct-null	COUNT(DISTINCT CASE WHEN "FLAG" THEN CAST(NULL AS VARCHAR) END)	decimal(15,0)	none	count nulls case
+min-id	MIN("ID")	decimal(38,0)	none	min-max
+approx-count-filter	DIA001 at APPROX_COUNT_DISTINCT(orders.status) FILTER (WHERE orders.flag)	-	-	approx-nulls

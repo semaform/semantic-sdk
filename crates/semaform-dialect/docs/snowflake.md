@@ -98,5 +98,22 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `approx-percentile` | documented | <https://docs.snowflake.com/en/sql-reference/functions/approx_percentile> | "A constant real value greater than or equal to 0.0 and less than 1.0." "The output is returned as a DOUBLE value." | 2026-12-29 |
 | `percentile-order` | open | - | Whether `PERCENTILE_DISC` takes `DESC`. The page does not show it | - |
 | `percentile-cont` | open | - | The type of the result | - |
-| `approx-percentile-nulls` | open | - | What `APPROX_PERCENTILE` does with nulls, which `FILTER` would become | - |
+| `approx-nulls` | open | - | What `APPROX_COUNT_DISTINCT` of one expression and `APPROX_PERCENTILE` do with nulls, which `FILTER` would make of other rows. The page of the first says it only for `*` | - |
 | `sum` | documented | <https://docs.snowflake.com/en/sql-reference/functions/sum> | "Returns the sum of non-NULL records for expr." "Numeric values are summed into an equivalent or larger data type." The type is not documented further, so it is cast where it matters | 2026-12-29 |
+
+## Sessions
+
+A view is queried by sessions with any of these parameters, and its results must not depend on
+them. `tests/cases/snowflake-sessions.tsv` has the values to try in an account. The names, and
+that a session can set them, are from <https://docs.snowflake.com/en/sql-reference/parameters>,
+read on 2026-12-29 in a summary of the page. Compare them with `SHOW PARAMETERS` before a run.
+
+| Parameter | What would depend on it | What is written instead |
+|---|---|---|
+| `TIMEZONE` | The current day and time | Nothing: they are refused |
+| `WEEK_START` | `DATE_TRUNC` and `DATEDIFF` of weeks, `DAYOFWEEK` | `DAYOFWEEKISO` and days |
+| `WEEK_OF_YEAR_POLICY` | The number of a week | Nothing: it is refused |
+| `DATE_INPUT_FORMAT`, `TIME_INPUT_FORMAT`, `TIMESTAMP_INPUT_FORMAT` | How text is read | A format in each conversion of a literal. Other text is refused |
+| `DATE_OUTPUT_FORMAT`, `TIME_OUTPUT_FORMAT`, `TIMESTAMP_OUTPUT_FORMAT`, `TIMESTAMP_NTZ_OUTPUT_FORMAT` | How a value becomes text | `TO_CHAR` with a format for dates. The others are refused |
+| `TIMESTAMP_TYPE_MAPPING` | What `TIMESTAMP` stands for | `TIMESTAMP_NTZ` |
+| `DEFAULT_NULL_ORDERING` | Where nulls are sorted | Nothing depends on it: percentiles ignore nulls |
