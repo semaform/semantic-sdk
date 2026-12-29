@@ -82,6 +82,11 @@ fn arguments_are_what_databricks_takes() {
         );
     }
     assert!(made("LEFT(note, 2147483647)").is_ok());
+    assert!(made("DATEADD(day, -2147483648, d)").is_ok());
+    // A small count always fits, and so the cast is none that can fail.
+    assert!(made("TRY_CAST(DATEADD(week, small, d) AS TIMESTAMP)").is_ok());
+    let large = made("TRY_CAST(DATEADD(week, units, d) AS TIMESTAMP)");
+    assert_eq!(large, Err(Code::WrongType));
 }
 
 #[test]
@@ -360,6 +365,13 @@ fn number(found: Evaluation, sql: &str) -> Result<num_rational::BigRational, Tes
 
 #[test]
 fn dates_are_cut_to_their_start() {
+    let cuts: Vec<_> = UNITS[..5]
+        .iter()
+        .map(|unit| {
+            let of = |column: &str| made(&format!("DATE_TRUNC('{unit}', {column})"));
+            (unit, of("d").expect("written"), of("t").expect("written"))
+        })
+        .collect();
     for day in (days(1999, 1, 1)..days(2025, 12, 31)).step_by(3) {
         let given = columns(&[
             ("d", Cell::Date(Some(day))),
@@ -368,13 +380,13 @@ fn dates_are_cut_to_their_start() {
                 Cell::Timestamp(Some((day * SECONDS + 47_113) * 1_000_000)),
             ),
         ]);
-        for unit in &UNITS[..5] {
-            let cut = |column: &str| run(&format!("DATE_TRUNC('{unit}', {column})"), &given);
-            let Evaluation::Value(Cell::Date(Some(start))) = cut("d") else {
-                panic!("{unit} {:?}", cut("d"));
+        for (unit, of_date, of_time) in &cuts {
+            let Evaluation::Value(Cell::Date(Some(start))) = evaluate(of_date, &given, &[], SPARK)
+            else {
+                panic!("{unit} {of_date}");
             };
             assert_eq!(
-                cut("t"),
+                evaluate(of_time, &given, &[], SPARK),
                 Evaluation::Value(Cell::Timestamp(Some(start * SECONDS * 1_000_000)))
             );
             let of = |day: i64| starts(unit, day * SECONDS);

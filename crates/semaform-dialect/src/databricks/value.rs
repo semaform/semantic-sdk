@@ -90,6 +90,15 @@ impl Value {
         }
     }
 
+    /// As a `DECIMAL` with these digits, for a value that is known to need no more.
+    pub(crate) fn with_enough_digits(self, digits: Digits) -> Self {
+        let can_overflow = self.can_overflow;
+        Self {
+            can_overflow,
+            ..self.with_digits(digits)
+        }
+    }
+
     /// As a `DOUBLE`.
     pub(crate) fn into_double(self) -> Self {
         if self.value_type == Type::Double {

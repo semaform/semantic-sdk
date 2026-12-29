@@ -154,6 +154,13 @@ impl Walk<'_> {
         } else {
             value
         };
+        if null_on_failure && value.can_overflow {
+            let message = format!(
+                "`{}` can run out of digits before it is rounded, which is an error and not null",
+                self.short(at)
+            );
+            return Err(self.refuse(at, Code::WrongType, message, None));
+        }
         if !null_on_failure || needed <= digits.before {
             return Ok(value.cast_by_author(digits));
         }

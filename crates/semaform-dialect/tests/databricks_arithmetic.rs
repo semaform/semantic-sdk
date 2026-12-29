@@ -331,10 +331,31 @@ fn zero_needs_no_digit_before_the_point() {
 }
 
 #[test]
+fn zeros_have_a_type_together() {
+    let zero = "CAST(0 AS DECIMAL(38, 38))";
+    let typed = "CAST('0' AS DECIMAL(38, 38))";
+    for (expression, expected) in [
+        (format!("{zero} = 0"), format!("{typed} = {typed}")),
+        (
+            format!("ZEROIFNULL({zero})"),
+            format!("COALESCE({typed}, {typed})"),
+        ),
+        (
+            format!("NULLIFZERO({zero})"),
+            format!("NULLIF({typed}, {typed})"),
+        ),
+    ] {
+        assert_eq!(made(&expression, &[]), Ok(expected));
+    }
+}
+
+#[test]
 fn a_sign_keeps_the_type_of_a_literal() {
     let rendered = render("-CAST(1 AS DECIMAL(5, 2))", &[]).expect("written");
     assert_eq!(rendered.sql, "CAST('-1' AS DECIMAL(5, 2))");
     assert_eq!(rendered.result, decimal(5, 2));
+    let rendered = render("ABS(CAST(-1 AS DECIMAL(5, 2)))", &[]).expect("written");
+    assert_eq!(rendered.sql, "CAST('1' AS DECIMAL(5, 2))");
     let text = made("'x' || -CAST(1 AS DECIMAL(5, 2))", &[]);
     assert_eq!(text, Err(Code::WrongType));
 }
@@ -478,6 +499,14 @@ fn a_tried_cast_can_make_a_null() {
         Err(Code::WrongType)
     );
     assert!(made("TRY_CAST(a AS DOUBLE)", &wide).is_ok());
+    // Rounding can need such a cast too.
+    let of = |expression, precision, scale| made(expression, &[("a", decimal(precision, scale))]);
+    assert_eq!(
+        of("TRY_CAST(a AS DECIMAL(5, 0))", 38, 1),
+        Err(Code::WrongType)
+    );
+    assert!(of("TRY_CAST(a AS DECIMAL(5, 0))", 20, 1).is_ok());
+    assert!(of("TRY_CAST(ROUND(a / 3, 2) AS DECIMAL(12, 2))", 12, 2).is_ok());
     let null = "TRY_CAST(CASE WHEN a + a > 0 THEN NULL END AS DOUBLE)";
     assert_eq!(made(null, &wide), Err(Code::WrongType));
 }

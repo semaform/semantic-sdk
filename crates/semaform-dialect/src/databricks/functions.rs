@@ -13,6 +13,9 @@ use crate::refusal::Code;
 use crate::shared::dialect::Use;
 use crate::shared::exact::Number;
 
+/// How many digits every `INT` has room for.
+const INT_DIGITS: u8 = 9;
+
 impl Walk<'_> {
     /// Writes a function that is no aggregate. Each one is named here, so that a new one is
     /// refused. Calls can be nested deeply, so what this keeps on the stack is small.
@@ -176,9 +179,10 @@ impl Walk<'_> {
             return Ok(value);
         }
         if let Some((number, is_negative)) = value.number_literal() {
-            let number = number.to_string().parse::<i32>().ok();
+            let number = number.to_string().parse::<i64>().ok();
             let sign = if is_negative { -1 } else { 1 };
-            let number = number.and_then(|it| it.checked_mul(sign * i32::from(factor)));
+            let number = number.and_then(|it| it.checked_mul(sign * i64::from(factor)));
+            let number = number.and_then(|it| i32::try_from(it).ok());
             return match number {
                 Some(number) => Ok(Value {
                     literal: value.literal.clone(),
@@ -190,7 +194,6 @@ impl Walk<'_> {
                 }
             };
         }
-        let is_short = matches!(value.value_type, Type::TinyInt | Type::SmallInt);
         let value = if factor == 1 {
             value
         } else {
@@ -199,9 +202,10 @@ impl Walk<'_> {
                 .map_err(|it| self.not_calculated(it, at, at, at, None))?
         };
         let sql = format!("CAST({} AS INT)", value.sql);
+        let fits = value.room().is_some_and(|it| it.before <= INT_DIGITS);
         let made = Value::of(sql, Type::Int, &[&value]);
         Ok(Value {
-            can_overflow: made.can_overflow || !is_short,
+            can_overflow: made.can_overflow || !fits,
             ..made
         })
     }

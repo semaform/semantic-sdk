@@ -48,6 +48,7 @@
 //! - `TRIM` removes the six whitespace characters of ASCII.
 //! - Text is compared by its bytes in UTF-8.
 
+mod aggregates;
 mod arithmetic;
 mod call;
 mod cast;

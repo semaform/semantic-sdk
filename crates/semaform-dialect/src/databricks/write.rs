@@ -12,7 +12,7 @@ use crate::refusal::Code;
 use crate::shared::conditions::joined;
 use crate::shared::dialect::{Kind, Use};
 use crate::shared::error::Error;
-use crate::shared::exact::{Digits, Number};
+use crate::shared::exact::{Digits, MAX_DIGITS, Number};
 use crate::shared::problems::{Problem, Side};
 use crate::shared::walk::{self, symbol};
 pub(super) use crate::shared::walk::{At, Stop};
@@ -280,7 +280,13 @@ impl Walk<'_> {
         let others = operands.iter().filter(|it| !is_zero(it));
         let mut all: Vec<_> = others.filter_map(digits).collect();
         if all.is_empty() {
-            all.extend(operands.iter().filter_map(digits));
+            let zeros = || operands.iter().filter_map(digits);
+            let after = zeros().map(|it| it.after).max();
+            let before = zeros().map(|it| it.before).max();
+            all.extend(before.zip(after).map(|(before, after)| Digits {
+                before: before.min(MAX_DIGITS.saturating_sub(after)),
+                after,
+            }));
         }
         match number::common(&all) {
             Some(Ok(common)) => {

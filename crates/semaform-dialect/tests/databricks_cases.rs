@@ -65,100 +65,10 @@ fn zero_fits_a_fraction() {
     );
 }
 
-/// Cases that are not right yet. The list only shrinks.
-const PENDING: &[&str] = &[
-    "metric-name",
-    "metric-name-used",
-    "null-drops-aggregate",
-    "null-sum-drops-aggregate",
-    "sum",
-    "sum-distinct",
-    "sum-filter",
-    "sum-filter-condition",
-    "sum-float",
-    "sum-other",
-    "sum-null",
-    "sum-inexact",
-    "sum-discount",
-    "count-rows",
-    "count-rows-filter",
-    "count",
-    "count-other",
-    "count-inexact",
-    "count-distinct",
-    "count-distinct-filter",
-    "count-distinct-other",
-    "count-distinct-inexact",
-    "min",
-    "max",
-    "max-date",
-    "max-inexact",
-    "min-offset",
-    "min-other",
-    "ratio",
-    "ratio-rows",
-    "ratio-float",
-    "average",
-    "average-filter",
-    "average-float",
-    "average-rounded",
-    "median",
-    "median-rounded",
-    "median-float",
-    "stddev",
-    "stddev-samp",
-    "stddev-pop",
-    "variance",
-    "var-samp",
-    "var-pop",
-    "variance-divisor",
-    "stddev-compared",
-    "stddev-wide",
-    "percentile-disc",
-    "percentile-disc-nulls",
-    "percentile-disc-filter",
-    "percentile-disc-descending",
-    "percentile-cont",
-    "approx-count",
-    "approx-count-times",
-    "approx-count-rounded",
-    "approx-count-compared",
-    "approx-percentile",
-    "approx-percentile-one",
-    "approx-percentile-filter",
-    "null-chain-drops-aggregate",
-    "count-distinct-inside",
-    "estimate-divided",
-    "sum-distinct-function",
-    "estimate-like",
-    "estimate-contains",
-    "median-large-literal",
-    "average-large-literal",
-    "count-null",
-    "count-distinct-null",
-    "min-id",
-    "approx-count-filter",
-    "null-cast-drops-aggregate",
-    "estimate-rounded-divisor",
-    "average-large-filter",
-    "median-large-filter",
-    "median-literal",
-    "null-cast-plus-count",
-    "integer-sum",
-    "bigint-sum",
-    "median-15",
-    "median-16",
-    "percentile-seven",
-    "sum-scale-17",
-    "stddev-one",
-    "sum-case",
-    "ratio-metrics",
-];
-
 #[test]
 fn each_case_is_written_as_expected() {
     let expected: HashMap<_, _> = expected_of(Warehouse::Databricks).into_iter().collect();
-    let (mut wrong, mut ids, mut done) = (Vec::new(), Vec::new(), Vec::new());
+    let mut wrong = Vec::new();
     for case in cases() {
         let expected = &expected[case.id];
         let (found, message) = written(&case);
@@ -173,30 +83,12 @@ fn each_case_is_written_as_expected() {
                     shown => hint.is_some_and(|it| it.contains(&format!("`{shown}`"))),
                 }
         };
-        // A case that is not right yet is refused, and never written wrongly.
-        let is_pending = PENDING.contains(&case.id);
-        assert!(
-            is_right || !is_pending || !message.is_empty(),
-            "{}: {found}",
-            case.id
-        );
-        match (is_right, is_pending) {
-            (true, true) => done.push(case.id),
-            (false, false) => {
-                ids.push(case.id);
-                wrong.push(format!(
-                    "{}: {}\n  expected {}  {}  {}\n  found    {found}\n  {message}",
-                    case.id, case.expression, expected.sql, expected.result, expected.error
-                ));
-            }
-            _ => {}
+        if !is_right {
+            wrong.push(format!(
+                "{}: {}\n  expected {}  {}  {}\n  found    {found}\n  {message}",
+                case.id, case.expression, expected.sql, expected.result, expected.error
+            ));
         }
     }
-    assert!(
-        wrong.is_empty(),
-        "{}\n{}\n{ids:?}",
-        wrong.len(),
-        wrong.join("\n")
-    );
-    assert!(done.is_empty(), "no longer pending: {done:?}");
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }
