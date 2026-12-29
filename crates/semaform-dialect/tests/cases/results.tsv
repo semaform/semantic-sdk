@@ -483,3 +483,5 @@ null-cast-plus-count	nulls	-	\N	exact
 null-cast-plus-count	duplicates	-	\N	exact
 null-cast-twice	one	1	\N	exact
 null-cast-twice	edges	2	\N	exact
+null-cast-scale	one	1	\N	exact
+null-cast-scale	edges	2	\N	exact

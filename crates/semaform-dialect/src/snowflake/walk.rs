@@ -525,10 +525,11 @@ impl<'a> Walk<'a> {
         let cast = |(value, at): &Operand<'_>| {
             let digits = value.value_type.digits()?;
             let scale = digits.after.min(SCALE);
-            // A literal would lose digits that it has in every row.
+            // Without a name, which always has quotes, it is the same number in every row, and
+            // could lose its digits in all of them.
             let is_wide = digits.precision() > PRECISION
                 && value.error == Error::None
-                && value.number_literal().is_none();
+                && value.sql.contains('"');
             is_wide.then(|| {
                 let text = self.text(*at);
                 let cast = Value::new(

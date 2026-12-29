@@ -497,3 +497,15 @@ fn large_quotients_have_room_or_are_refused() {
         }
     }
 }
+
+#[test]
+fn literals_have_room_for_what_they_are() {
+    check("ROUND(1 / 3 + 1, 2)", &[], "1.33");
+    check("TRUNC(1 / 1e37, 0)", &[], "0");
+    // Half of this divisor and one more would need 38 digits in a sum.
+    let refused = render(&format!("ROUND(1 / {}, 0)", "9".repeat(37)), &[]);
+    assert_eq!(
+        refused.expect_err("no room").refusals[0].code,
+        Code::WrongType
+    );
+}

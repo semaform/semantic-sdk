@@ -371,3 +371,4 @@ median-literal	dataset_metric	MEDIAN(1e25)
 nullif-scales	field	CAST(NULLIF(1, 0.5) AS INTEGER)
 null-cast-plus-count	model_metric	CAST(NULL AS INTEGER) + COUNT(orders.id)
 null-cast-twice	field	CAST(CAST(NULL AS DECIMAL(5, 0)) AS INTEGER) * quantity
+null-cast-scale	field	CAST(CAST(NULL AS DECIMAL(5, 2)) AS DECIMAL(38, 0)) * quantity

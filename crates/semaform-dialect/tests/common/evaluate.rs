@@ -697,7 +697,13 @@ impl Evaluator<'_> {
             };
             return Ok(Some(sorted.swap_remove(place)));
         }
-        let shape = shape()?;
+        let shape = match cells.first() {
+            Some(it) => it.clone(),
+            None => match shape() {
+                Err(Stop::Fails(_)) => return Ok(Some(Cell::Null)),
+                made => made?,
+            },
+        };
         match shape {
             Cell::Number { digits, .. } if name == "SUM" => {
                 let values = cells.iter().map(|it| match it {
