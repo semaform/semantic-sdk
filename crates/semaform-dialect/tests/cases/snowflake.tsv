@@ -293,3 +293,58 @@ left-negative	DIA001 at CAST(-1 AS INTEGER)	-	-	left-right
 regexp-other	DIA001 at REGEXP_LIKE(LOWER(raw), 'x') and DIA002 at raw	-	-	regexp
 null-drops-aggregate	DIA001 at GREATEST(SUM(amount), NULL)	-	-	nulls
 null-sum-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END	-	-	nulls
+sum	SUM("AMOUNT")	decimal(38,2)	none	sum
+sum-distinct	SUM(DISTINCT "AMOUNT")	decimal(38,2)	none	sum
+sum-filter	SUM(CASE WHEN "FLAG" THEN "AMOUNT" END)	decimal(38,2)	none	sum case
+sum-filter-condition	SUM(CASE WHEN "STATUS" = 'a' THEN "AMOUNT" END)	decimal(38,2)	none	sum case comparisons strings
+sum-float	SUM("SCORE")	float	floating	sum
+sum-other	DIA002 at orders.raw	-	-	sum
+sum-null	DIA002 at NULL	-	-	sum
+sum-inexact	DIA009 at orders.price / orders.quantity	-	ROUND(orders.price / orders.quantity, 10)	sum
+sum-discount	SUM("PRICE" * (CAST('1' AS NUMBER(1, 0)) - CAST(CAST("AMOUNT" AS NUMBER(22, 12)) / CAST('100' AS NUMBER(3, 0)) AS NUMBER(14, 4))))	decimal(38,6)	none	sum multiply add divide numbers number-casts
+count-rows	COUNT(*)	decimal(15,0)	none	count
+count-rows-filter	COUNT(CASE WHEN "FLAG" THEN 1 END)	decimal(15,0)	none	count case
+count	COUNT("STATUS")	decimal(15,0)	none	count
+count-other	COUNT("RAW")	decimal(15,0)	none	count
+count-inexact	COUNT(CAST("PRICE" AS NUMBER(22, 12)) / CAST('3' AS NUMBER(1, 0)))	decimal(15,0)	none	count divide number-casts numbers
+count-distinct	COUNT(DISTINCT "STATUS")	decimal(15,0)	none	count
+count-distinct-filter	COUNT(DISTINCT CASE WHEN "FLAG" THEN "STATUS" END)	decimal(15,0)	none	count case
+count-distinct-other	DIA002 at orders.raw	-	-	count
+count-distinct-inexact	DIA009 at orders.price / 3	-	-	count
+min	MIN("AMOUNT")	decimal(12,2)	none	min-max
+max	MAX("PRICE")	decimal(12,2)	none	min-max
+max-date	MAX("ORDERED")	date	none	min-max
+max-inexact	MAX(CAST("PRICE" AS NUMBER(22, 12)) / CAST('3' AS NUMBER(1, 0)))	decimal(22,12)	0.0000000000005	min-max divide number-casts numbers
+min-offset	DIA001 at orders.seen	-	-	offset-timestamps
+min-other	DIA002 at orders.raw	-	-	min-max
+ratio	CAST(SUM("AMOUNT") AS NUMBER(38, 12)) / CAST(COUNT("ID") AS NUMBER(15, 0))	decimal(38,12)	0.0000000000005	sum count divide number-casts
+ratio-rows	CAST(SUM("AMOUNT") AS NUMBER(38, 12)) / CAST(COUNT(*) AS NUMBER(15, 0))	decimal(38,12)	0.0000000000005	sum count divide number-casts
+ratio-float	SUM("SCORE") / CAST(COUNT(*) AS DOUBLE)	float	floating	sum count double-arithmetic double-casts
+average	CAST(SUM("AMOUNT") AS NUMBER(38, 12)) / CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0))	decimal(38,12)	0.0000000000005	sum count nullif divide numbers number-casts
+average-filter	CAST(SUM(CASE WHEN "FLAG" THEN "AMOUNT" END) AS NUMBER(38, 12)) / CAST(NULLIF(CAST(COUNT(CASE WHEN "FLAG" THEN "AMOUNT" END) AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0))	decimal(38,12)	0.0000000000005	sum count nullif divide numbers number-casts case
+average-float	AVG("SCORE")	float	floating	avg
+average-rounded	CASE WHEN CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) <> CAST('0' AS NUMBER(15, 0)) THEN CAST(CAST(CAST((CAST(CAST(SUM("AMOUNT") AS NUMBER(33, 2)) * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(36, 0)) + (CAST(SIGN(CAST(CAST(SUM("AMOUNT") AS NUMBER(33, 2)) * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(36, 0))) AS NUMBER(1, 0)) * CAST(ABS(CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(18, 0)))) - MOD(CAST(CAST(SUM("AMOUNT") AS NUMBER(33, 2)) * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(36, 0)) + (CAST(SIGN(CAST(CAST(SUM("AMOUNT") AS NUMBER(33, 2)) * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(36, 0))) AS NUMBER(1, 0)) * CAST(ABS(CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(18, 0))), (CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) * CAST('100' AS NUMBER(3, 0))) * CAST('2' AS NUMBER(1, 0))) AS NUMBER(32, 0)) / ((CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) * CAST('100' AS NUMBER(3, 0))) * CAST('2' AS NUMBER(1, 0))) AS NUMBER(32, 0)) * CAST('0.01' AS NUMBER(2, 2)) AS NUMBER(29, 2)) ELSE CAST(CAST(SUM("AMOUNT") AS NUMBER(38, 12)) / CAST(NULLIF(CAST(COUNT("AMOUNT") AS NUMBER(15, 0)), CAST('0' AS NUMBER(15, 0))) AS NUMBER(15, 0)) AS NUMBER(29, 2)) END	decimal(29,2)	none	sum count nullif divide multiply add remainder sign abs case numbers number-casts
+median	CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY "PRICE") AS NUMBER(12, 2)) - CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY -"PRICE") AS NUMBER(12, 2)) AS NUMBER(23, 12)) / CAST('2' AS NUMBER(1, 0)) AS NUMBER(14, 3))	decimal(14,3)	none	percentile add divide numbers number-casts
+median-rounded	ROUND(CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY "PRICE") AS NUMBER(12, 2)) - CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY -"PRICE") AS NUMBER(12, 2)) AS NUMBER(23, 12)) / CAST('2' AS NUMBER(1, 0)) AS NUMBER(14, 3)), 2)	decimal(14,2)	none	percentile add divide numbers number-casts round
+median-float	MEDIAN("SCORE")	float	floating	median
+stddev	STDDEV_SAMP("SCORE")	float	floating	stddev
+stddev-samp	STDDEV_SAMP("SCORE")	float	floating	stddev
+stddev-pop	STDDEV_POP("SCORE")	float	floating	stddev
+variance	STDDEV_SAMP(CAST("PRICE" AS DOUBLE)) * STDDEV_SAMP(CAST("PRICE" AS DOUBLE))	float	floating	stddev double-casts double-arithmetic
+var-samp	STDDEV_SAMP(CAST("PRICE" AS DOUBLE)) * STDDEV_SAMP(CAST("PRICE" AS DOUBLE))	float	floating	stddev double-casts double-arithmetic
+var-pop	STDDEV_POP(CAST("PRICE" AS DOUBLE)) * STDDEV_POP(CAST("PRICE" AS DOUBLE))	float	floating	stddev double-casts double-arithmetic
+variance-divisor	SUM("SCORE") / (STDDEV_SAMP("SCORE") * STDDEV_SAMP("SCORE"))	float	floating	sum stddev double-arithmetic
+stddev-compared	DIA009 at VAR_POP(orders.score)	-	CAST(VAR_POP(orders.score) AS DOUBLE)	stddev
+stddev-wide	DIA002 at orders.total	-	CAST(orders.total AS DOUBLE)	double-casts
+percentile-disc	PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY "PRICE")	decimal(12,2)	none	percentile
+percentile-disc-nulls	PERCENTILE_DISC(0.25) WITHIN GROUP (ORDER BY "PRICE")	decimal(12,2)	none	percentile
+percentile-disc-filter	PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CASE WHEN "FLAG" THEN "PRICE" END)	decimal(12,2)	none	percentile case
+percentile-disc-descending	DIA001 at PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY orders.price DESC)	-	-	percentile-order
+percentile-cont	DIA001 at PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY orders.price)	-	-	percentile-cont
+approx-count	APPROX_COUNT_DISTINCT("STATUS")	decimal(15,0)	estimate	approx-count
+approx-count-times	CAST(APPROX_COUNT_DISTINCT("STATUS") AS NUMBER(15, 0)) * CAST('2' AS NUMBER(1, 0))	decimal(16,0)	estimate	approx-count multiply numbers number-casts
+approx-count-rounded	APPROX_COUNT_DISTINCT("STATUS")	decimal(15,0)	estimate	approx-count
+approx-count-compared	DIA009 at APPROX_COUNT_DISTINCT(orders.status)	-	COUNT(DISTINCT orders.status)	approx-count
+approx-percentile	APPROX_PERCENTILE(CAST("PRICE" AS DOUBLE), 0.5)	float	estimate	approx-percentile double-casts
+approx-percentile-one	DIA001 at 1	-	-	approx-percentile
+approx-percentile-filter	DIA001 at APPROX_PERCENTILE(orders.price, 0.5) FILTER (WHERE orders.flag)	-	-	approx-percentile-nulls

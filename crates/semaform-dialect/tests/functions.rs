@@ -19,25 +19,7 @@ fn each_function_has_a_case() {
         })
     };
     let missing: BTreeSet<_> = Function::names().filter(|it| !called(it)).collect();
-    // Aggregates are not written yet.
-    let aggregates = [
-        "COUNT",
-        "AVG",
-        "MIN",
-        "MAX",
-        "STDDEV",
-        "STDDEV_SAMP",
-        "STDDEV_POP",
-        "VARIANCE",
-        "VAR_SAMP",
-        "VAR_POP",
-        "MEDIAN",
-        "PERCENTILE_CONT",
-        "PERCENTILE_DISC",
-        "APPROX_COUNT_DISTINCT",
-        "APPROX_PERCENTILE",
-    ];
-    assert_eq!(missing, BTreeSet::from(aggregates));
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 /// The length of a month.

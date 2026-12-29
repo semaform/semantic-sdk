@@ -87,3 +87,16 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `empty-search` | open | - | What an empty text to search for gives in `REPLACE` and `CONTAINS` | - |
 | `regexp` | open | - | Whether both have the same pattern language. The portable language names none | - |
 | `windows` | open | - | Windows are not written yet | - |
+| `count` | documented | <https://docs.snowflake.com/en/sql-reference/functions/count> | "Returns either the number of non-NULL records for the specified columns, or the total number of records." It returns a `NUMBER`, without its digits. It "treats JSON null (VARIANT NULL) as SQL NULL." | 2026-12-29 |
+| `min-max` | documented | <https://docs.snowflake.com/en/sql-reference/functions/min> | "NULL values are ignored unless all the records are NULL, in which case a NULL value is returned." The type is that of the input. The page of `MAX` says the same | 2026-12-29 |
+| `avg` | documented | <https://docs.snowflake.com/en/sql-reference/functions/avg> | "Returns the average of non-NULL records. If all records inside a group are NULL, the function returns NULL." The scale for a `NUMBER` is not documented, so only floating point uses it | 2026-12-29 |
+| `median` | documented | <https://docs.snowflake.com/en/sql-reference/functions/median> | "Returns a FLOAT or DECIMAL (fixed-point) number, depending upon the input." "If the number of non-NULL values is 0, this returns NULL." | 2026-12-29 |
+| `stddev` | documented | <https://docs.snowflake.com/en/sql-reference/functions/stddev> | "For single-record inputs, STDDEV and STDDEV_SAMP both return NULL." "If all records inside a group are NULL, this function returns NULL." It returns a `DOUBLE` | 2026-12-29 |
+| `stddev` | documented | <https://docs.snowflake.com/en/sql-reference/functions/stddev_pop> | "Returns the population standard deviation (square root of variance) of non-NULL values." | 2026-12-29 |
+| `percentile` | documented | <https://docs.snowflake.com/en/sql-reference/functions/percentile_disc> | "The returned value is that whose row has the smallest CUME_DIST value that is greater than or equal to the given percentile." "NULL values are ignored in the calculation." The type is not documented, so it is cast where it matters | 2026-12-29 |
+| `approx-count` | documented | <https://docs.snowflake.com/en/sql-reference/functions/approx_count_distinct> | "Uses HyperLogLog to return an approximation of the distinct cardinality of the input." | 2026-12-29 |
+| `approx-percentile` | documented | <https://docs.snowflake.com/en/sql-reference/functions/approx_percentile> | "A constant real value greater than or equal to 0.0 and less than 1.0." "The output is returned as a DOUBLE value." | 2026-12-29 |
+| `percentile-order` | open | - | Whether `PERCENTILE_DISC` takes `DESC`. The page does not show it | - |
+| `percentile-cont` | open | - | The type of the result | - |
+| `approx-percentile-nulls` | open | - | What `APPROX_PERCENTILE` does with nulls, which `FILTER` would become | - |
+| `sum` | documented | <https://docs.snowflake.com/en/sql-reference/functions/sum> | "Returns the sum of non-NULL records for expr." "Numeric values are summed into an equivalent or larger data type." The type is not documented further, so it is cast where it matters | 2026-12-29 |

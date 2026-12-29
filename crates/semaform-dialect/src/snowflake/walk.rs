@@ -605,6 +605,7 @@ impl<'a> Walk<'a> {
                 format!("`{text}` can be off by {bound}, and an exact number is needed here")
             }
             Error::Estimate => {
+                hint = Some(self.exact_instead(at));
                 format!("`{text}` is an estimate, and an exact number is needed here")
             }
         };

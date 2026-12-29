@@ -3,10 +3,8 @@
 use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId, Owner, Target};
 
 use super::arithmetic::Problem;
-use super::number::{Digits, Error, Number};
+use super::number::{Error, Number};
 use super::quotient::{Rounding, round};
-use super::types::Type;
-use super::value::Value;
 use super::walk::{At, Made, Walk};
 
 impl Walk<'_> {
@@ -19,34 +17,11 @@ impl Walk<'_> {
             let message = "window functions are not supported for Snowflake yet";
             return Err(self.no_equivalent(at, message));
         }
-        if call.filter.is_some() {
-            return Err(self.no_equivalent(at, "`FILTER` cannot be written yet"));
+        if let Some(made) = self.aggregate(function, call, at) {
+            return made;
         }
         match (function, &call.arguments) {
             (Function::Agg, Arguments::Ordinary(items)) => self.metric(items, at),
-            (Function::Sum, Arguments::Ordinary(items)) => {
-                let operands = self.values(items)?;
-                let Some((value, at)) = operands.first() else {
-                    return Err(self.not_written(call, at));
-                };
-                let Some(digits) = value.value_type.digits() else {
-                    return Err(self.wrong_type(*at, value.value_type, "a number"));
-                };
-                // Each row would add to the error.
-                self.exact(value, *at)?;
-                let before = super::number::MAX_DIGITS.saturating_sub(digits.after);
-                let digits = Digits { before, ..digits };
-                Ok(Value {
-                    is_type_certain: false,
-                    is_never_null: false,
-                    has_aggregate: true,
-                    ..Value::of(
-                        format!("SUM({})", value.sql),
-                        Type::number(digits),
-                        &[value],
-                    )
-                })
-            }
             _ => self.scalar(function, call, at),
         }
     }

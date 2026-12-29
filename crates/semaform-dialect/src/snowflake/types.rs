@@ -55,6 +55,13 @@ impl fmt::Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 impl Type {
+    /// Counts and parts of dates, which have far fewer digits. Snowflake documents only that
+    /// they are numbers.
+    pub(crate) const COUNT: Self = Self::Number {
+        precision: 15,
+        scale: 0,
+    };
+
     /// The type of a column from `DATA_TYPE`, `NUMERIC_PRECISION` and `NUMERIC_SCALE` in
     /// `INFORMATION_SCHEMA.COLUMNS`.
     ///
