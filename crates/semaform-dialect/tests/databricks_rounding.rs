@@ -541,6 +541,28 @@ fn numbers_are_rounded_in_exact_steps() {
 }
 
 #[test]
+fn a_literal_has_room_for_all_of_its_digits() {
+    // Cast to less, these would fail for every row.
+    let given = [(1, 0, Some("1"))];
+    for (expression, expected) in [
+        ("ROUND(10000000000000000000000000000000000000, -1)", None),
+        ("ROUND(100000000000000000000 / a, 10)", None),
+        (
+            "ROUND(100000000000000000000 / a, 2)",
+            Some("100000000000000000000"),
+        ),
+    ] {
+        match render(expression, &given) {
+            Ok(_) => check(expression, &given, expected.expect("no room")),
+            Err(refused) => {
+                assert_eq!(expected, None, "{expression}: {refused}");
+                assert_eq!(refused.refusals[0].code, Code::WrongType);
+            }
+        }
+    }
+}
+
+#[test]
 fn floating_point_is_only_rounded_to_the_nearest() {
     let rounded = "CASE WHEN `A` IS NOT NULL THEN ROUND(`A`, 2) END".to_owned();
     let found = made("ROUND(a, 2)", Type::Double);
@@ -634,6 +656,8 @@ fn the_hint_for_coalesce_gives_the_same_result() {
     let hint = shown("ROUND(COALESCE(a / b, 1.235), 2)");
     assert_eq!(hint, "COALESCE(ROUND(a / b, 2), ROUND(1.235, 2))");
     check(&hint, &given, "1.24");
+    let refused = render("ROUND(COALESCE(a / 3, 1e25), 13)", &given).expect_err("too inexact");
+    assert_eq!(refused.refusals[0].hint, None, "there is no room for both");
     let hint = shown("ROUND(COALESCE(a / b, 17), -1)");
     assert_eq!(hint, "COALESCE(ROUND(a / b, -1), ROUND(17, -1))");
     check(&hint, &given, "20");

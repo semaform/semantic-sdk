@@ -89,7 +89,7 @@ fn scaled(value: &Value, exponent: u8, factor: u8) -> Calculated {
     )?;
     let before = product.value_type.digits().map_or(0, |it| it.before);
     let whole = number::digits_of(before.max(1), 0).ok_or(Problem::TooWide)?;
-    Ok(product.with_digits(whole))
+    Ok(product.with_enough_digits(whole))
 }
 
 pub(super) fn round_quotient(
@@ -124,19 +124,18 @@ pub(super) fn round_quotient(
         Err(_) => (0, digits.unsigned_abs()),
     };
     let is_half = how == Rounding::HalfAway;
-    // The divisor is positive, and the numerator has its sign.
-    let (numerator, denominator, divisor) = positive(numerator, denominator);
-    let (numerator, denominator) = (&numerator, &denominator);
     // The digits before the point that have to work: at least 15, if there are so many. A
     // literal always has all of its digits.
     let needed = |it: &Value, digits: Digits| match it.number_literal() {
         Some(_) => digits.before,
         None => digits.before.min(ROOM),
     };
+    let (needed_n, needed_d) = (needed(&numerator, n), needed(&denominator, d));
+    // The divisor is positive, and the numerator has its sign.
+    let (numerator, denominator, divisor) = positive(numerator, denominator);
+    let (numerator, denominator) = (&numerator, &denominator);
     let more = u8::from(how != Rounding::Truncate);
-    let of_quotient = needed(numerator, n)
-        .saturating_add(d.after)
-        .min(given.before);
+    let of_quotient = needed_n.saturating_add(d.after).min(given.before);
     let of_whole = of_quotient
         .saturating_add(up)
         .saturating_sub(down)
@@ -148,10 +147,10 @@ pub(super) fn round_quotient(
     };
     let up = scale.saturating_add(up);
     let down = scale.saturating_add(down);
-    let of_a = needed(numerator, n)
+    let of_a = needed_n
         .saturating_add(up)
         .saturating_add(u8::from(is_half));
-    let of_b = needed(denominator, d).saturating_add(down);
+    let of_b = needed_d.saturating_add(down);
     // `a` is divided with six digits after the point. Half of `b` is only added to round to the
     // nearest, and both of that have room for 37.
     let for_b = if is_half {
@@ -243,7 +242,7 @@ pub(super) fn round_quotient(
     let otherwise = Value {
         error: Error::None,
         quotient: None,
-        ..value.clone().with_digits(result)
+        ..value.clone().with_enough_digits(result)
     };
     let sql = format!(
         "CASE WHEN {} <> {} THEN {} ELSE {} END",

@@ -137,8 +137,8 @@ fn written(op: ArithmeticOp, left: &Value, right: &Value) -> Result<String, Prob
 
 /// The same number without its sign, whose type is certain only if it is never null.
 pub(super) fn absolute(value: Value) -> Value {
-    if let Some((number, _)) = value.number_literal() {
-        return Value::number(number, false);
+    if let (Some((number, _)), Some(digits)) = (value.number_literal(), value.value_type.digits()) {
+        return Value::number(number, false).with_digits(digits);
     }
     if value.is_null() {
         return value;

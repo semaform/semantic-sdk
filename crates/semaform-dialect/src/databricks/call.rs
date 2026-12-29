@@ -3,11 +3,11 @@
 use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId, Owner, Target};
 
 use super::Databricks;
-use super::number::MAX_SCALE;
+use super::number::{self, MAX_SCALE};
 use super::rounding::{Rounding, round};
 use super::value::Value;
 use super::write::{At, Made, Stop, Walk};
-use crate::shared::dialect::Dialect;
+use crate::shared::dialect::{Dialect, Kind};
 use crate::shared::error::Error;
 use crate::shared::exact::Number;
 use crate::shared::problems::Problem;
@@ -21,6 +21,9 @@ impl Walk<'_> {
         if call.over.is_some() {
             let message = "window functions are not supported for Databricks yet";
             return Err(self.no_equivalent(at, message));
+        }
+        if let Some(made) = self.aggregate(function, call, at) {
+            return made;
         }
         match (function, &call.arguments) {
             (Function::Agg, Arguments::Ordinary(items)) => self.metric(items, at),
@@ -104,14 +107,14 @@ impl Walk<'_> {
         };
         // They were written before without a refusal, and what is above is refused, so this
         // happens once for each part.
-        let mut texts = Vec::new();
+        let (mut texts, mut rounded) = (Vec::new(), Vec::new());
         for (value, at) in self.values(items).ok()? {
             let text = self.text(at);
             let is_same = value.error == Error::None
                 && value
                     .room()
                     .is_none_or(|it| i8::try_from(it.after).is_ok_and(|it| it <= digits));
-            round(value, digits, how).ok()?;
+            rounded.push(round(value, digits, how).ok()?);
             if is_same {
                 texts.push(text);
                 continue;
@@ -122,6 +125,16 @@ impl Walk<'_> {
                 Rounding::Floor => format!("FLOOR({text})"),
                 Rounding::Ceiling => format!("CEIL({text})"),
             });
+        }
+        // They also need one type, with a place for each literal.
+        let all: Vec<_> = rounded
+            .iter()
+            .filter_map(|it| it.value_type.digits())
+            .collect();
+        let common = number::common(&all)?.ok()?;
+        let mut literals = rounded.iter().filter_map(Value::number_literal);
+        if !literals.all(|it| it.0.has_place_in(common)) {
+            return None;
         }
         Some(format!(
             "round inside, as in `COALESCE({})`",
