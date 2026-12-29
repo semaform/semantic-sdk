@@ -69,7 +69,7 @@ fn the_generator_reaches_what_is_hard() {
         assert!(lines.iter().any(|it| it.contains(code)), "{code}");
     }
     let is_cut = |it: &&String| it.starts_with("refused") && !it.contains("\tomitted=0");
-    assert!(lines.iter().any(|it| is_cut(it)));
+    assert!(lines.iter().any(is_cut));
 }
 
 #[test]
