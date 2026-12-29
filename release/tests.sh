@@ -1217,6 +1217,9 @@ test_no_jq() {
     done
 }
 
+# Some tests change the lock file without a network, for which every crate has to be there.
+(cd "$root" && cargo fetch --locked --quiet)
+
 failed=0
 for name in ${*:-$all}; do
     mine=$folder/$name
