@@ -81,9 +81,6 @@ impl Walk<'_> {
         operand: &Expr,
     ) -> Made {
         let at = At::Part(operand);
-        if value.value_type == Type::Null {
-            return Ok(typed_null(&value, target));
-        }
         if let Some(text) = value.text_literal()
             && matches!(target, Type::Date | Type::Timestamp)
         {
@@ -95,6 +92,9 @@ impl Walk<'_> {
                 self.short(at)
             );
             return Err(self.refuse(at, Code::WrongType, message, None));
+        }
+        if value.value_type == Type::Null {
+            return Ok(typed_null(&value, target));
         }
         match (value.value_type, target) {
             (_, Type::Text) => self.as_text(value, at),

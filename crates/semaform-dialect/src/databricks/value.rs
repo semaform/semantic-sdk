@@ -108,6 +108,26 @@ impl Value {
     }
 }
 
+/// A call that gives null if one of these operands is null, whatever its page says of that.
+pub(crate) fn guarded(sql: String, value_type: Type, operands: &[&Value]) -> Value {
+    let mut tests: Vec<String> = Vec::new();
+    for operand in operands.iter().filter(|it| !it.is_never_null) {
+        let test = format!("{} IS NOT NULL", operand.operand());
+        if !tests.contains(&test) {
+            tests.push(test);
+        }
+    }
+    let sql = if tests.is_empty() {
+        sql
+    } else {
+        format!("CASE WHEN {} THEN {sql} END", tests.join(" AND "))
+    };
+    Value {
+        is_type_certain: value_type.digits().is_none(),
+        ..Value::of(sql, value_type, operands)
+    }
+}
+
 /// `CAST` to a `DECIMAL` with these digits.
 pub(crate) fn cast(sql: &str, digits: Digits) -> String {
     format!(

@@ -7,12 +7,12 @@ use semaform_expr::ArithmeticOp;
 
 use super::cast::null;
 use super::number::{self, Plan};
-use super::rounding::Quotient;
+use super::quotient::Quotient;
 use super::types::Type;
-use super::value::{Literal, Value, cast};
+use super::value::{Literal, Value, cast, guarded};
 use crate::shared::dialect::Kind;
 use crate::shared::error::{Bound, Error};
-use crate::shared::exact::{Number, Size};
+use crate::shared::exact::{Digits, Number, Size, TooWide};
 use crate::shared::problems::{DOUBLE_DIGITS, Problem, Side};
 
 pub(super) type Calculated = Result<Value, Problem>;
@@ -68,7 +68,11 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
 pub(super) fn signed(value: Value, is_minus: bool) -> Value {
     if let Some((number, is_negative)) = value.number_literal() {
         let is_negative = (is_negative != is_minus) && !number.is_zero();
-        return Value::number(number, is_negative);
+        let signed = Value::number(number, is_negative);
+        return match value.value_type.digits() {
+            Some(digits) => signed.with_digits(digits),
+            None => signed,
+        };
     }
     if value.is_null() {
         return value;
@@ -141,15 +145,21 @@ pub(super) fn absolute(value: Value) -> Value {
     }
     let value = value.into_decimal();
     let sql = format!("ABS({})", value.sql);
-    let sql = if value.is_never_null {
-        sql
-    } else {
-        // Its page does not say what null gives.
-        format!("CASE WHEN {} IS NOT NULL THEN {sql} END", value.operand())
-    };
     Value {
         is_type_certain: value.is_never_null,
-        ..Value::of(sql, value.value_type, &[&value])
+        ..guarded(sql, value.value_type, &[&value])
+    }
+}
+
+/// Zero has a place in a type without a digit before the point.
+fn is_zero(value: &Value) -> bool {
+    value.number_literal().is_some_and(|it| it.0.is_zero())
+}
+
+fn of_both(op: ArithmeticOp, left: Digits, right: Digits) -> Result<Plan, TooWide> {
+    match op {
+        ArithmeticOp::Remainder => number::remainder(left, right),
+        _ => number::sum(left, right),
     }
 }
 
@@ -163,7 +173,15 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
         return Err(Problem::Unknown);
     };
     let plan = match op {
-        ArithmeticOp::Add | ArithmeticOp::Subtract => number::sum(l, r)?,
+        ArithmeticOp::Add | ArithmeticOp::Subtract | ArithmeticOp::Remainder
+            if is_zero(&left) && r.before == 0 =>
+        {
+            of_both(op, r, r)?
+        }
+        ArithmeticOp::Add | ArithmeticOp::Subtract if is_zero(&right) && l.before == 0 => {
+            of_both(op, l, l)?
+        }
+        ArithmeticOp::Add | ArithmeticOp::Subtract | ArithmeticOp::Remainder => of_both(op, l, r)?,
         ArithmeticOp::Multiply => number::product(
             l,
             r,
@@ -173,7 +191,6 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
             ),
         )?,
         ArithmeticOp::Divide => number::quotient(l, r)?,
-        ArithmeticOp::Remainder => number::remainder(l, r)?,
         _ => return Err(Problem::Unknown),
     };
     let even = match (op, right.number_literal()) {

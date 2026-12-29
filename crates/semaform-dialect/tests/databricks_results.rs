@@ -80,6 +80,10 @@ fn it_has_the_rules_of_databricks() {
         ),
         ("COUNT(PI(), 1)", "unsupported"),
         ("APPROX_COUNT_DISTINC(PI())", "unsupported"),
+        (
+            "CASE WHEN TRUE THEN 1 ELSE APPROX_COUNT_DISTINC(PI()) END",
+            "unsupported",
+        ),
         ("APPROX_PERCENTILE(PI(), 2)", "unsupported"),
         (
             "PERCENTILE_DISC(1.5) WITHIN GROUP (ORDER BY PI())",

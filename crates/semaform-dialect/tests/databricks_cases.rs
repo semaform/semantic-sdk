@@ -53,6 +53,12 @@ fn zero_fits_a_fraction() {
     };
     assert_eq!(of("amount > 0"), "`AMOUNT` > CAST('0' AS DECIMAL(38, 38))");
     assert_eq!(of("amount > 1"), "DIA002 at 1");
+    assert_eq!(of("amount IN (1, 0)"), "DIA002 at 1");
+    assert_eq!(
+        of("0 % (amount + 0)"),
+        "DIA002 at amount + 0",
+        "a sum has a digit more"
+    );
     assert_eq!(
         field("0 = 0"),
         "CAST('0' AS DECIMAL(1, 0)) = CAST('0' AS DECIMAL(1, 0))"
@@ -63,37 +69,11 @@ fn zero_fits_a_fraction() {
 const PENDING: &[&str] = &[
     "metric-name",
     "metric-name-used",
-    "round-scale",
-    "round-more-digits",
-    "round-negative",
-    "round-used",
-    "round-column-digits",
-    "round-float",
-    "round-literal-divisor",
-    "round-quotient",
-    "round-refused-part",
-    "round-two-quotients",
-    "round-case",
     "round-coalesce",
     "coalesce-round",
-    "trunc",
-    "truncate-more",
-    "floor",
-    "floor-whole",
-    "ceil",
-    "ceiling",
-    "floor-literal-divisor",
-    "trunc-literal-divisor",
-    "cast-decimal",
-    "cast-quotient",
-    "cast-inexact",
-    "cast-integer-rounded",
     "to-date-note",
     "to-date",
     "to-timestamp",
-    "try-rounding-up",
-    "try-rounding",
-    "try-rounded",
     "concat-function",
     "year",
     "quarter",
@@ -162,6 +142,8 @@ const PENDING: &[&str] = &[
     "power",
     "log",
     "log10",
+    "log10-floor",
+    "log10-floor-double",
     "atan2",
     "sqrt-wide",
     "pi",
@@ -263,17 +245,12 @@ const PENDING: &[&str] = &[
     "median-literal",
     "nullif-scales",
     "null-cast-plus-count",
-    "null-cast-scale",
     "greatest-null",
-    "round-half-negative",
-    "round-hundreds",
-    "round-eight-wide",
     "datediff-year-second",
     "datediff-month-back",
     "datediff-quarter",
     "datediff-minute",
     "datediff-seconds-wide",
-    "integer-divide",
     "integer-left",
     "integer-lowest-abs",
     "integer-sum",
@@ -286,8 +263,6 @@ const PENDING: &[&str] = &[
     "log-base-one",
     "trim-letters",
     "trim-rare",
-    "truncate-five",
-    "truncate-quotient",
     "stddev-one",
     "sum-case",
     "nullif-empty",
@@ -312,12 +287,8 @@ fn each_case_is_written_as_expected() {
                     shown => hint.is_some_and(|it| it.contains(&format!("`{shown}`"))),
                 }
         };
-        // Even a case that is not right yet is never written where it has to be refused.
-        assert!(
-            expected.is_written() || !message.is_empty(),
-            "{}: {found}",
-            case.id
-        );
+        // A case that is not right yet is refused, and never written wrongly.
+        assert!(is_right || !message.is_empty(), "{}: {found}", case.id);
         match (is_right, PENDING.contains(&case.id)) {
             (true, true) => done.push(case.id),
             (false, false) => {

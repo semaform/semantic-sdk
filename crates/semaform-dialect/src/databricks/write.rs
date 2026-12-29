@@ -306,6 +306,7 @@ impl Walk<'_> {
             Some(Err(_)) => {
                 let widest = operands
                     .iter()
+                    .filter(|it| !is_zero(it))
                     .max_by_key(|it| digits(it).map(|it| it.before));
                 if let Some((_, at)) = widest {
                     self.too_wide(*at, None);

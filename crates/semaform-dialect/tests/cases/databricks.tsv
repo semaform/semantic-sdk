@@ -389,7 +389,7 @@ datediff-quarter	CASE WHEN `SHIPPED` IS NOT NULL THEN CAST(((CAST(EXTRACT(YEAR F
 datediff-minute	CASE WHEN `SHIPPED` IS NOT NULL THEN CAST(((CAST(DATEDIFF(CAST(TIMESTAMP_NTZ'2024-12-31 23:59:59' AS DATE), CAST(`SHIPPED` AS DATE)) AS DECIMAL(15, 0)) * CAST('1440' AS DECIMAL(4, 0))) + ((CAST(EXTRACT(HOUR FROM TIMESTAMP_NTZ'2024-12-31 23:59:59') AS DECIMAL(10, 0)) * CAST('60' AS DECIMAL(2, 0))) + CAST(EXTRACT(MINUTE FROM TIMESTAMP_NTZ'2024-12-31 23:59:59') AS DECIMAL(10, 0)))) - ((CAST(EXTRACT(HOUR FROM `SHIPPED`) AS DECIMAL(10, 0)) * CAST('60' AS DECIMAL(2, 0))) + CAST(EXTRACT(MINUTE FROM `SHIPPED`) AS DECIMAL(10, 0))) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits number-casts numbers strings date-literals date-casts is-null case add multiply date-part date-diff
 datediff-seconds-wide	CAST(CAST(DATEDIFF(DATE'2040-01-01', DATE'1970-01-01') AS DECIMAL(15, 0)) * CAST('86400' AS DECIMAL(5, 0)) AS DECIMAL(15, 0))	decimal(15,0)	none	digits numbers strings date-literals multiply date-diff
 integer-column	`UNITS`	decimal(10,0)	none	names
-integer-divide	CAST(CAST(CAST(`UNITS` AS DECIMAL(10, 0)) AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide
+integer-divide	CAST(CAST(`UNITS` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide
 integer-product	CAST(`UNITS` AS DECIMAL(10, 0)) * CAST(`UNITS` AS DECIMAL(10, 0))	decimal(21,0)	none	digits number-casts multiply
 integer-compare	`UNITS` > 0	boolean	none	comparisons
 integer-in	`VIEWS` IN (5, 7)	boolean	none	in

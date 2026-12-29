@@ -10,7 +10,7 @@ pub(crate) const ROOM: u8 = 15;
 pub(crate) const KEPT: u8 = 12;
 
 /// Digits before and after the point, 1 to 38 together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Digits {
     pub(crate) before: u8,
     pub(crate) after: u8,
