@@ -1,0 +1,313 @@
+//! Literals, chains, and one type for several operands.
+
+use semaform_expr::{Cast, Chain, Expr, Extract, Like, Literal, LiteralType, Sign, TypedLiteral};
+
+use super::Databricks;
+use super::literals;
+use super::number::{self, MAX_SCALE};
+use super::types::Type;
+use super::value::{self, Value};
+use crate::refusal::Code;
+use crate::shared::conditions::joined;
+use crate::shared::dialect::{Kind, Use};
+use crate::shared::exact::{Digits, Number};
+use crate::shared::problems::DOUBLE_DIGITS;
+use crate::shared::walk;
+pub(super) use crate::shared::walk::{At, Stop};
+
+pub(super) type Walk<'a> = walk::Walk<'a, Databricks>;
+pub(super) type Operand<'e> = walk::Operand<'e, Databricks>;
+pub(super) type Made<T = Value> = walk::Made<T>;
+
+/// The most digits of a whole literal that is written plainly. A `BIGINT` holds them all.
+const PLAIN_DIGITS: u8 = 18;
+
+impl Walk<'_> {
+    pub(super) fn literal(&mut self, literal: &Literal, at: At<'_>) -> Made {
+        let bad =
+            |walk: &mut Self, message: &str| Err(walk.refuse(at, Code::BadLiteral, message, None));
+        match literal {
+            Literal::Number(text) => match Number::parse(text, MAX_SCALE) {
+                Some(number) => Ok(Value::number(number, false)),
+                None => bad(self, "a number can have at most 38 digits"),
+            },
+            Literal::String(text) => match literals::text(text) {
+                Some(sql) => Ok(Value {
+                    is_never_null: true,
+                    literal: Some(value::Literal::Text(text.clone())),
+                    ..Value::new(sql, Type::Text)
+                }),
+                None => bad(self, "text cannot have a NUL character"),
+            },
+            Literal::Boolean(it) => Ok(Value {
+                is_never_null: true,
+                ..Value::new(if *it { "TRUE" } else { "FALSE" }, Type::Boolean)
+            }),
+            Literal::Null => Ok(Value::null()),
+            _ => Err(self.no_equivalent(at, "a kind of literal that is not known here")),
+        }
+    }
+
+    pub(super) fn typed_literal(&mut self, literal: &TypedLiteral, at: At<'_>) -> Made {
+        let target = match literal.literal_type {
+            LiteralType::Date => Type::Date,
+            LiteralType::Timestamp | LiteralType::TimestampNtz => Type::Timestamp,
+            LiteralType::Time => return Err(self.no_time(at)),
+            _ => return Err(self.no_equivalent(at, "a kind of literal that is not known here")),
+        };
+        self.temporal(&literal.value, target, at)
+    }
+
+    pub(super) fn no_time(&mut self, at: At<'_>) -> Stop {
+        self.no_equivalent(at, "a time needs a type of Databricks that is in Beta")
+    }
+
+    /// A literal that is read as a date or timestamp.
+    pub(super) fn temporal(&mut self, text: &str, target: Type, at: At<'_>) -> Made {
+        let (sql, form) = match target {
+            Type::Date => (literals::date(text), "a date is written as `2024-01-15`"),
+            _ => (
+                literals::timestamp(text),
+                "a timestamp is written as `2024-01-15 10:30:00`, with at most six digits of a \
+                 second",
+            ),
+        };
+        let Some(sql) = sql else {
+            let text = self.short(at);
+            let message = format!("`{text}` is not {} that exists; {form}", target.describe());
+            return Err(self.refuse(at, Code::BadLiteral, message, None));
+        };
+        Ok(Value {
+            is_never_null: true,
+            ..Value::new(sql, target)
+        })
+    }
+
+    pub(super) fn sign(&mut self, sign: &Sign) -> Made {
+        let _ = self.value(&sign.operand)?;
+        Err(self.no_equivalent((&sign.operand).into(), "a sign cannot be written yet"))
+    }
+
+    pub(super) fn chain(&mut self, _: &Chain, part: &Expr) -> Made {
+        Err(self.no_equivalent(part.into(), "this cannot be calculated yet"))
+    }
+
+    pub(super) fn cast(&mut self, _: &Cast, part: &Expr) -> Made {
+        Err(self.no_equivalent(part.into(), "this cannot be cast yet"))
+    }
+
+    pub(super) fn extract(&mut self, _: &Extract, at: At<'_>) -> Made {
+        Err(self.no_equivalent(at, "this cannot be written yet"))
+    }
+
+    pub(super) fn position(&mut self, needle: &Expr, _: &Expr) -> Made {
+        Err(self.no_equivalent(needle.into(), "this cannot be written yet"))
+    }
+
+    pub(super) fn like(&mut self, it: &Like) -> Made {
+        let operands = self.values([&it.operand, &it.pattern])?;
+        for (value, at) in &operands {
+            self.exact(value, *at)?;
+        }
+        let mut operands = self.texts(operands)?;
+        if let Some(pattern) = operands.pop() {
+            operands.push(as_pattern(pattern));
+        }
+        let op = match (it.negated, it.ignores_case) {
+            (false, false) => " LIKE ",
+            (true, false) => " NOT LIKE ",
+            (false, true) => " ILIKE ",
+            (true, true) => " NOT ILIKE ",
+        };
+        Ok(joined(&operands, op))
+    }
+
+    /// Operands that have to be text.
+    pub(super) fn texts(&mut self, operands: Vec<Operand<'_>>) -> Made<Vec<Value>> {
+        let checked = operands
+            .into_iter()
+            .map(|(value, at)| match value.value_type {
+                Type::Text | Type::Null => Ok(value),
+                other => Err(self.wrong_type(at, other, "text")),
+            });
+        let checked: Vec<_> = checked.collect();
+        checked.into_iter().collect()
+    }
+
+    /// Gives all operands one explicit type, so that the warehouse has nothing to convert.
+    pub(super) fn one_type(
+        &mut self,
+        operands: Vec<Operand<'_>>,
+        used: Use,
+    ) -> Made<(Vec<Value>, Type)> {
+        let is_open = |it: &Value| it.value_type == Type::Null || it.text_literal().is_some();
+        let Some((lead, at)) = operands.iter().find(|it| !is_open(&it.0)) else {
+            let has_text = operands.iter().any(|it| it.0.value_type == Type::Text);
+            let value_type = if has_text { Type::Text } else { Type::Null };
+            return Ok((operands.into_iter().map(|it| it.0).collect(), value_type));
+        };
+        let (lead, at) = (lead.value_type, *at);
+        match lead {
+            Type::Other => return Err(self.wrong_type(at, lead, "another type")),
+            Type::Time => return Err(self.no_time(at)),
+            Type::LocalTimestamp => {
+                let message = "a `TIMESTAMP` of Databricks depends on the time zone of whoever \
+                               runs the query";
+                return Err(self.no_equivalent(at, message));
+            }
+            _ => {}
+        }
+        let is_day = |it: Type| matches!(it, Type::Date | Type::Timestamp);
+        let mismatched = operands.iter().find(|(it, _)| {
+            let other = it.value_type;
+            let fits = other == Type::Null
+                || other == lead
+                || (other.is_number() && lead.is_number())
+                || (is_day(other) && is_day(lead))
+                || (it.text_literal().is_some() && is_day(lead));
+            !fits
+        });
+        if let Some((value, at)) = mismatched {
+            let (found, at) = (value.value_type, *at);
+            return Err(self.wrong_type(at, found, &lead.describe()));
+        }
+        if used == Use::Compared
+            && let Some(plain) = plain_integers(&operands)
+        {
+            return Ok((plain, Type::BigInt));
+        }
+        let has = |is: fn(Type) -> bool| operands.iter().any(|it| is(it.0.value_type));
+        let target = if is_day(lead) && has(|it| it == Type::Timestamp) {
+            Type::Timestamp
+        } else if lead.is_number() && has(Type::is_floating) {
+            Type::Double
+        } else if lead.is_number() {
+            Type::decimal(self.common_digits(&operands)?)
+        } else {
+            lead
+        };
+        let made: Vec<_> = operands
+            .into_iter()
+            .map(|(value, at)| self.convert(value, target, at))
+            .collect();
+        Ok((made.into_iter().collect::<Made<_>>()?, target))
+    }
+
+    /// The digits that have room for all of these numbers.
+    fn common_digits(&mut self, operands: &[Operand<'_>]) -> Made<Digits> {
+        let digits = |it: &Operand<'_>| it.0.value_type.digits();
+        let all: Vec<_> = operands.iter().filter_map(digits).collect();
+        match number::common(&all) {
+            Some(Ok(common)) => {
+                let is_cut = |it: &&Operand<'_>| {
+                    let literal = it.0.number_literal();
+                    literal.is_some_and(|it| !it.0.digits().fits(common))
+                };
+                match operands.iter().find(is_cut) {
+                    Some((_, at)) => Err(self.too_wide(*at, None)),
+                    None => Ok(common),
+                }
+            }
+            Some(Err(_)) => {
+                let widest = operands
+                    .iter()
+                    .max_by_key(|it| digits(it).map(|it| it.before));
+                if let Some((_, at)) = widest {
+                    self.too_wide(*at, None);
+                }
+                Err(Stop)
+            }
+            None => Err(Stop),
+        }
+    }
+
+    /// An operand with the type that it shares with others, which it can have.
+    fn convert(&mut self, value: Value, target: Type, at: At<'_>) -> Made {
+        if let Some(text) = value.text_literal()
+            && target != Type::Text
+        {
+            if target == Type::Timestamp
+                && let Some(sql) = literals::timestamp_or_midnight(text)
+            {
+                return Ok(Value {
+                    is_never_null: true,
+                    ..Value::new(sql, target)
+                });
+            }
+            return self.temporal(text, target, at);
+        }
+        match (value.value_type, target) {
+            (Type::Null, _) => Ok(value),
+            (Type::Date, Type::Timestamp) => Ok(as_timestamp(&value)),
+            (_, Type::Double) => self.double(value, at),
+            (_, Type::Decimal { .. }) => Ok(match target.digits() {
+                Some(digits) => value.with_digits(digits),
+                None => value,
+            }),
+            _ => Ok(value),
+        }
+    }
+
+    /// A number in floating point, if that keeps all of its digits.
+    pub(super) fn double(&mut self, value: Value, at: At<'_>) -> Made {
+        if value.can_be_lost() {
+            return Err(self.inexact_double(at));
+        }
+        match value.value_type.digits() {
+            Some(digits) if digits.precision() > DOUBLE_DIGITS => Err(self.too_precise(at)),
+            _ => Ok(value.into_double()),
+        }
+    }
+}
+
+/// The operands of a comparison as they are, with plain literals, if at least one is an integer
+/// in the warehouse and each other one is too, or is a whole literal or null.
+fn plain_integers(operands: &[Operand<'_>]) -> Option<Vec<Value>> {
+    if !operands.iter().any(|it| it.0.value_type.is_integer()) {
+        return None;
+    }
+    let plain = |(value, _): &Operand<'_>| {
+        if value.value_type.is_integer() || value.value_type == Type::Null {
+            return Some(value.clone());
+        }
+        let (number, is_negative) = value.number_literal()?;
+        let is_short = number.scale == 0 && number.digits().before <= PLAIN_DIGITS;
+        let sign = if is_negative { "-" } else { "" };
+        is_short.then(|| Value {
+            sql: format!("{sign}{number}"),
+            value_type: Type::BigInt,
+            ..value.clone()
+        })
+    };
+    operands.iter().map(plain).collect()
+}
+
+/// A text as a pattern. A backslash is an ordinary character in the portable language, and an
+/// escape in Databricks.
+fn as_pattern(value: Value) -> Value {
+    if let Some(text) = value.text_literal() {
+        let doubled = text.replace('\\', r"\\");
+        // It has no NUL character, or it would not be a value.
+        let sql = literals::text(&doubled).unwrap_or_default();
+        return Value { sql, ..value };
+    }
+    if value.is_null() {
+        return value;
+    }
+    let sql = format!(r"REPLACE({}, '\\', '\\\\')", value.sql);
+    let sql = if value.is_never_null {
+        sql
+    } else {
+        format!("CASE WHEN {} IS NOT NULL THEN {sql} END", value.operand())
+    };
+    Value {
+        is_type_certain: false,
+        ..Value::of(sql, Type::Text, &[&value])
+    }
+}
+
+/// A date as its midnight.
+pub(super) fn as_timestamp(value: &Value) -> Value {
+    let sql = format!("CAST({} AS TIMESTAMP_NTZ)", value.sql);
+    Value::of(sql, Type::Timestamp, &[value])
+}

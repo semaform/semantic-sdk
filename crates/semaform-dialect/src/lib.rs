@@ -1,12 +1,13 @@
 //! Writes checked Ossie expressions as the SQL of a warehouse.
 //!
-//! Each warehouse has its own module, with its own types and rules. There is one so far:
-//! [`snowflake`]. The model comes from `semaform-expr`, and the caller adds what only it
+//! Each warehouse has its own module, with its own types and rules. There are two:
+//! [`snowflake`] and [`databricks`]. The model comes from `semaform-expr`, and the caller adds what only it
 //! knows: how things are named in the view, and the types that the warehouse has for the
 //! columns.
 //!
-//! **No warehouse has run this SQL yet.** It rests on documentation. The file
-//! `docs/snowflake.md` of this crate lists the page behind each rule, and what is still open.
+//! **No warehouse has run this SQL yet.** It rests on documentation. The files
+//! `docs/snowflake.md` and `docs/databricks.md` of this crate list the page behind each rule,
+//! and what is still open.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -76,6 +77,7 @@
 //! whatever depends on the session, such as the current date. A new function of
 //! `semaform-expr` is refused until somebody adds a rule for it.
 
+pub mod databricks;
 mod name;
 mod part;
 mod refusal;

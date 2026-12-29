@@ -1,5 +1,7 @@
 //! Literals of text, dates and times.
 
+use crate::shared::datetime::{fraction_of_time, is_date};
+
 /// A string literal. `None` if it has a NUL character.
 pub(crate) fn text_literal(text: &str) -> Option<String> {
     let mut sql = String::with_capacity(text.len() + 2);
@@ -23,51 +25,6 @@ const TIME: &str = "HH24:MI:SS";
 /// For fractions of a second, up to nine digits.
 const FRACTION: &str = ".FF9";
 
-/// Whether this is a date that exists, as `2024-01-15`.
-fn is_date(text: &str) -> bool {
-    let Some([year, month, day]) = numbers(text, '-', [4, 2, 2]) else {
-        return false;
-    };
-    let is_leap = year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400);
-    let days = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap => 29,
-        2 => 28,
-        _ => return false,
-    };
-    year > 0 && (1..=days).contains(&day)
-}
-
-/// The numbers between the separators, each with just as many digits.
-fn numbers(text: &str, separator: char, lengths: [usize; 3]) -> Option<[u32; 3]> {
-    let mut parts = text.split(separator);
-    let mut found = [0; 3];
-    for (value, length) in found.iter_mut().zip(lengths) {
-        let part = parts.next()?;
-        if part.len() != length || !part.bytes().all(|it| it.is_ascii_digit()) {
-            return None;
-        }
-        *value = part.parse().ok()?;
-    }
-    parts.next().is_none().then_some(found)
-}
-
-/// Whether this is a time as `10:30:00`, with up to nine digits of a second, and whether
-/// it has any of them.
-fn time(text: &str) -> Option<bool> {
-    let (whole, fraction) = match text.split_once('.') {
-        Some((whole, fraction)) => (whole, Some(fraction)),
-        None => (text, None),
-    };
-    let [hour, minute, second] = numbers(whole, ':', [2, 2, 2])?;
-    let fraction_is_valid = fraction.is_none_or(|it| {
-        (1..=9).contains(&it.len()) && it.bytes().all(|digit| digit.is_ascii_digit())
-    });
-    let is_valid = hour < 24 && minute < 60 && second < 60 && fraction_is_valid;
-    is_valid.then_some(fraction.is_some())
-}
-
 /// SQL for a date such as `2024-01-15`. `None` if there is no such date.
 pub(crate) fn date(text: &str) -> Option<String> {
     is_date(text).then(|| format!("TO_DATE('{text}', '{DATE}')"))
@@ -75,14 +32,22 @@ pub(crate) fn date(text: &str) -> Option<String> {
 
 /// SQL for a time such as `10:30:00.5`. `None` if there is no such time.
 pub(crate) fn time_of_day(text: &str) -> Option<String> {
-    let fraction = if time(text)? { FRACTION } else { "" };
+    let fraction = if fraction_of_time(text)? > 0 {
+        FRACTION
+    } else {
+        ""
+    };
     Some(format!("TO_TIME('{text}', '{TIME}{fraction}')"))
 }
 
 /// SQL for a timestamp such as `2024-01-15 10:30:00`. `None` if there is no such time.
 pub(crate) fn timestamp(text: &str) -> Option<String> {
     let (day, rest) = text.split_once(' ')?;
-    let fraction = if time(rest)? { FRACTION } else { "" };
+    let fraction = if fraction_of_time(rest)? > 0 {
+        FRACTION
+    } else {
+        ""
+    };
     let format = format!("{DATE} {TIME}{fraction}");
     is_date(day).then(|| format!("TO_TIMESTAMP_NTZ('{text}', '{format}')"))
 }

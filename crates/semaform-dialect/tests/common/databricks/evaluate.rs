@@ -312,7 +312,12 @@ fn read_date(text: &str) -> Option<i64> {
 fn read_timestamp(text: &str) -> Option<i64> {
     let (day, time) = text.split_once(' ')?;
     let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
-    let parts: Vec<i64> = time.split(':').filter_map(|it| it.parse().ok()).collect();
+    let parts: Vec<_> = time.split(':').collect();
+    let all_digits = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
+    if parts.iter().any(|it| it.len() != 2 || !all_digits(it)) || !all_digits(fraction) {
+        return None;
+    }
+    let parts: Vec<i64> = parts.iter().filter_map(|it| it.parse().ok()).collect();
     let [hour, minute, second] = parts[..] else {
         return None;
     };

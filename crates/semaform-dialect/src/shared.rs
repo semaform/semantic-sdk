@@ -2,6 +2,7 @@
 //! the walk through it. Nothing here knows which warehouse it writes for.
 
 pub(crate) mod conditions;
+pub(crate) mod datetime;
 pub(crate) mod dialect;
 pub(crate) mod error;
 pub(crate) mod exact;

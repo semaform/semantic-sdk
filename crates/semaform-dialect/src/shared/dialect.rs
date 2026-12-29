@@ -29,6 +29,8 @@ pub(crate) trait Dialect: Sized + Clone + Debug + 'static {
     ) -> Option<(Name, Self::Type)>;
     fn field(source: &Self::Source<'_>, field: FieldId) -> Option<Name>;
     fn metric(source: &Self::Source<'_>, metric: DatasetMetricId) -> Option<Name>;
+    /// How the value of a metric is asked for, whose SQL is only its name so far.
+    fn metric_value(value: Value<Self>) -> Value<Self>;
     fn write_name(name: &Name) -> Result<String, NameError>;
     /// A column with this name, or `None` if no column can have the type.
     fn column_value(sql: String, column_type: Self::Type) -> Option<Value<Self>>;
