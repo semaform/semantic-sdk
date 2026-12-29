@@ -1,5 +1,15 @@
 # Shared by the scripts in this folder. They set `here` to this folder before.
 
+# need_commands NAME...: says what is missing, since later messages would not name the reason.
+need_commands() {
+    for each in "$@"; do
+        command -v "$each" >/dev/null || {
+            echo "$each is missing. Install it first" >&2
+            exit 1
+        }
+    done
+}
+
 # The approved crates in their order. Write `crates=$(approved)`, so that a failure is noticed.
 approved() {
     file=${SEMAFORM_CRATES:-$here/crates.txt}

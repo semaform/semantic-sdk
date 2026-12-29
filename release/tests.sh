@@ -13,6 +13,8 @@ export SEMAFORM_BUILD
 # Somebody who prepares a release may have set these.
 unset SEMAFORM_PRIVATE_WORDS SEMAFORM_CRATES SEMAFORM_ADVISORIES SEMAFORM_INDEX
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
+# A version that may break callers of the present one.
+higher=$(printf '%s\n' "$version" | awk -F . '{ print $1 "." $2 + 1 ".0" }')
 
 all=$(sed -n 's/^test_\([a-z0-9_]*\)() {$/\1/p' "$here/tests.sh")
 folder=$(mktemp -d)
@@ -230,11 +232,26 @@ version = \"$version-other\""
     expect list failed "semaform-adbc has the version $version-other, and semaform-model $version"
 }
 
+test_an_old_requirement() {
+    repository
+    # Cargo accepts this, but it is not what was tested. It refuses a higher second number itself.
+    patch=$(printf '%s\n' "$version" | awk -F . '{ print $1 "." $2 "." $3 + 1 }')
+    replace Cargo.toml "
+version = \"$version\"" "
+version = \"$patch\""
+    (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
+    check --allow-dirty --steps 1-3
+    expect list failed "semaform-expr asks for semaform-model ^$version, and not for ^$patch"
+    replace crates/semaform-expr/Cargo.toml "version = \"$version\"" "version = \"$patch\""
+    check --allow-dirty --steps 1-3,6
+    expect "outside program" failed "the outside program does not ask for semaform-model ^$patch"
+}
+
 test_path_only() {
     repository
     replace crates/semaform-expr/Cargo.toml ", version = \"$version\" }" ' }'
     check --allow-dirty --steps 1-4
-    expect package failed semaform-model
+    expect list failed "semaform-expr asks for semaform-model *, and not for ^$version"
 }
 
 test_no_licence() {
@@ -361,6 +378,31 @@ test_private_words() {
     test "$status" -eq 0
 }
 
+test_other_forms_of_the_word_list() {
+    repository
+    printf '// The secret-name\n' >>"$copy/crates/semaform-model/src/lib.rs"
+    printf 'secret-name\r\nanother\r\n' >"$mine/crlf"
+    printf '  secret-name \t\nanother\n' >"$mine/blanks"
+    for list in crlf blanks; do
+        SEMAFORM_PRIVATE_WORDS=$mine/$list check --allow-dirty --steps 1-4
+        expect "private words" failed
+    done
+    printf 'nowhere-a\r\n\r\nnowhere-b\r\n' >"$mine/words"
+    SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
+    expect "private words" "passed	2 words"
+}
+
+test_text_after_a_zero_byte() {
+    repository
+    file=crates/semaform-model/tests/cases/binary.yaml
+    printf 'a\000b\n/Us''ers/somebody/file secret-name\n' >"$copy/$file"
+    check --allow-dirty --steps 1-4
+    expect contents failed "semaform-model/tests/cases/binary.yaml:2: a home folder"
+    echo secret-name >"$mine/words"
+    SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
+    expect "private words" failed "semaform-model/tests/cases/binary.yaml:2"
+}
+
 test_empty_word_list() {
     repository
     echo >"$mine/words"
@@ -469,10 +511,10 @@ test_reads_outside() {
 
 test_other_version() {
     repository
-    raise 0.7.0
+    raise "$higher"
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     check --allow-dirty --steps 1-5
-    expect tests passed "semaform-expr-0.7.0"
+    expect tests passed "semaform-expr-$higher"
     expect "semaform-adbc duckdb" "NOT RUN"
 }
 
@@ -917,11 +959,11 @@ test_wrong_tools() {
     grep -q "cargo-deny is not in release/tools.txt" "$mine/output" || fail "$(cat "$mine/output")"
 }
 
-# A record that says that the model, and only the model, is public in the present version. $1 is its state.
+# A record that says that the model, and only the model, is public in the present version. $1 is its state, and $2 that of `semaform-expr`.
 record() {
     mkdir -p "$copy/docs/releases"
-    printf '| Crate | State | Since | Checksum on crates.io |\n|---|---|---|---|\n| semaform-model | %s | 2027-01-01 | 0 |\n| semaform-expr | absent | | |\n' \
-        "$1" >"$copy/docs/releases/$version.md"
+    printf '| Crate | State | Since | Checksum on crates.io |\n|---|---|---|---|\n| semaform-model | %s | 2027-01-01 | 0 |\n| semaform-expr | %s | | |\n' \
+        "$1" "${2:-absent}" >"$copy/docs/releases/$version.md"
 }
 
 test_compatibility() {
@@ -949,11 +991,14 @@ test_compatibility() {
     grep -q old_function "$mine/output" || fail "it does not name the function"
     test "$status" -ne 0
 
-    raise 0.99.0
+    raise "$higher"
+    record public different
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     commit_all
     evidence --only compatibility
     reports "compatibility semaform-model" passed "$version"
+    reports "compatibility semaform-expr" "NOT RUN" "compare them by hand"
+    reports "compatibility" "NOT RUN"
     test "$status" -eq 0 || fail "$(tail -20 "$mine/output")"
 }
 
@@ -977,6 +1022,7 @@ test_known_problems() {
     evidence --only "known problems"
     test "$status" -ne 0 || fail "it passed"
     reports "known problems" failed "RUSTSEC-2020-9999 in libloading"
+    test -e "$mine/evidence/SHA256SUMS.FAILED" || fail "the checksums do not say that something failed"
     database a-crate-that-we-do-not-use
     evidence --only "known problems"
     test "$status" -eq 0 || fail "$(tail -20 "$mine/output")"
@@ -1101,6 +1147,9 @@ test_broken_answer() {
     : >"$mine/index/se/ma/semaform-adbc"
     states 2 unknown unknown unknown "the answer cannot be read"
     rm "$mine"/index/se/ma/*
+    public model 0.1.0+build+extra "$(sum_of model)" false
+    states 2 unknown absent absent "the answer cannot be read"
+    rm "$mine"/index/se/ma/*
     public model "" "$(sum_of model)" false
     public expr 0.1.0 "" false
     public adbc 0.1.0 "$(sum_of adbc)" false
@@ -1132,6 +1181,19 @@ test_wrong_sums() {
     refused 0.1.0 "$mine/b/SHA256SUMS"
     { cat "$mine/SHA256SUMS"; echo "$(sum_of x)  packages/semaform-x-0.1.0.crate"; } >"$mine/b/SHA256SUMS"
     refused 0.1.0 "$mine/b/SHA256SUMS"
+}
+
+test_no_jq() {
+    mkdir "$mine/bin"
+    for name in awk basename cargo cat curl cut dirname env git grep mkdir mktemp rm sed sh; do
+        ln -s "$(command -v "$name")" "$mine/bin/"
+    done
+    : >"$mine/SHA256SUMS"
+    for script in "check.sh" "evidence.sh --licences" "published.sh 0.1.0 $mine/SHA256SUMS"; do
+        # shellcheck disable=SC2086
+        if PATH=$mine/bin sh "$here/"$script >"$mine/output" 2>&1; then fail "$script passed"; fi
+        grep -q "jq is missing" "$mine/output" || fail "$script: $(cat "$mine/output")"
+    done
 }
 
 failed=0

@@ -21,6 +21,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/.." && pwd -P)
 . "$here/lib.sh"
+need_commands git jq cargo
 
 steps='licences
 known problems
@@ -301,16 +302,13 @@ if wants compatibility; then
             fi
         fi
     done >"$work/compared"
-    if ! grep -qv '	NOT RUN	' "$work/compared"; then
-        if grep -qv '	not public yet$' "$work/compared"; then
-            not_run "see the next lines"
-            sed 's/^/compatibility /' "$work/compared" >>"$results"
-        else
-            not_run "no earlier release"
-        fi
+    if ! grep -qv '	not public yet$' "$work/compared"; then
+        not_run "no earlier release"
     else
         if grep -q '	failed	' "$work/compared"; then
             flaw "$(sed -n 's/^\([^	]*\)	failed	/\1: /p' "$work/compared" | paste -sd ';' - | sed 's/;/; /g')"
+        elif grep -q ' by hand$' "$work/compared"; then
+            not_run "one crate has to be compared by hand"
         else
             pass
         fi
@@ -331,7 +329,12 @@ sums=SHA256SUMS
         echo "$sum  $file"
     done
 } >"$work/sums"
-if [ "$mode" = rehearsal ]; then sums=$sums.REHEARSAL; fi
+# `published.sh` takes only the plain name.
+if [ -n "$flaws" ]; then
+    sums=$sums.FAILED
+elif [ "$mode" = rehearsal ]; then
+    sums=$sums.REHEARSAL
+fi
 cp "$work/sums" "$out/$sums"
 
 {
