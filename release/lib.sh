@@ -131,7 +131,7 @@ finish() {
     fi
     rm -rf "$work"
     # A full disk is easy to miss, because it is no longer full now.
-    if [ "$finished" -ne 0 ]; then echo "$free MB were free" >&2; fi
+    if [ "$finished" -ne 0 ]; then echo "$(basename "$0"): $free MB were free" >&2; fi
     exit "$finished"
 }
 

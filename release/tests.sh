@@ -145,7 +145,7 @@ expect() {
     case $2 in
         failed)
             test "$status" -ne 0 || fail "it ended without a failure"
-            grep -qE '^[0-9]+ MB were free$' "$mine/output" || fail "it does not say how much space there was"
+            grep -qE '^check\.sh: [0-9]+ MB were free$' "$mine/output" || fail "it does not say how much space there was"
             ;;
     esac
     grep -qF -- "${3:-}" "$mine/output" || fail "'$3' is not in: $(tail -20 "$mine/output")"
