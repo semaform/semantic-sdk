@@ -357,12 +357,18 @@ impl<'a, D: Dialect> Walk<'a, D> {
         });
         match known.clone() {
             // Joined to rows that have no match, everything can be null.
-            Ok(value) => Ok(Value {
-                sql,
-                is_operator: false,
-                is_never_null: false,
-                ..value
-            }),
+            Ok(value) => {
+                let value = Value {
+                    sql,
+                    is_operator: false,
+                    is_never_null: false,
+                    ..value
+                };
+                Ok(match owner {
+                    Owner::Field(_) => value,
+                    Owner::Metric(_) => D::metric_value(value),
+                })
+            }
             Err(NameRefused { code, message }) => {
                 let name = part::describe(model, owner);
                 let message = format!("{name} is refused: {message}");

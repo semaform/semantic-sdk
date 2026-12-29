@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 
+use semaform_dialect::databricks;
 use semaform_dialect::snowflake::{Error, Refused, Rendered, Type, render};
 use semaform_expr::Owner;
 
 use super::evaluate::{Cell, Columns, Digits, read};
-use super::{ADDED, Shop, checked, owner};
+use super::{ADDED, Lake, Shop, checked, owner};
 
 pub const MODEL: &str = include_str!("../cases/model.yaml");
 const COLUMNS: &str = include_str!("../cases/columns.tsv");
@@ -252,6 +253,26 @@ impl Word {
         }
     }
 
+    pub fn databricks(self) -> databricks::Type {
+        use databricks::Type;
+        match self {
+            Self::Decimal(precision, scale) => Type::Decimal { precision, scale },
+            Self::Int => Type::Int,
+            Self::Bigint => Type::BigInt,
+            Self::Float => Type::Double,
+            Self::Float4 => Type::Float,
+            Self::Text => Type::Text,
+            Self::Boolean => Type::Boolean,
+            Self::Date => Type::Date,
+            Self::Time => Type::Time,
+            Self::Timestamp => Type::Timestamp,
+            Self::LocalTimestamp => Type::LocalTimestamp,
+            Self::Null => Type::Null,
+            // No type of Databricks keeps an offset.
+            Self::OffsetTimestamp | Self::Other => Type::Other,
+        }
+    }
+
     pub fn snowflake(self) -> Type {
         match self {
             Self::Decimal(precision, scale) => Type::Number { precision, scale },
@@ -348,6 +369,27 @@ impl Setting {
 
     pub fn render(&self) -> Result<Rendered, Refused> {
         render(&self.shop.model, self.owner, &self.shop)
+    }
+
+    /// The same for Databricks, with the columns of the files.
+    pub fn render_databricks(&self) -> Result<databricks::Rendered, Refused> {
+        let lake = Lake::of_files(&self.shop.model);
+        databricks::render(&self.shop.model, self.owner, &lake)
+    }
+
+    /// The same, with another type for a column of the orders.
+    pub fn render_databricks_with(
+        &self,
+        column: &str,
+        column_type: databricks::Type,
+    ) -> Result<databricks::Rendered, Refused> {
+        let mut lake = Lake::of_files(&self.shop.model);
+        for it in &mut lake.columns {
+            if it.0 == "orders" && it.1 == column {
+                it.2 = column_type;
+            }
+        }
+        databricks::render(&self.shop.model, self.owner, &lake)
     }
 
     /// The code of each refusal and the text of the document at its place.

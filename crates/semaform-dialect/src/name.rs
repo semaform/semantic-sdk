@@ -43,7 +43,8 @@ pub enum NameError {
     EmptyPart,
     /// A part has more characters than the warehouse allows.
     TooLong,
-    /// A part has a NUL character or a line break.
+    /// A part has a line break, a NUL or another control character that the warehouse does
+    /// not allow.
     Control,
     /// A name without quotes has letters outside ASCII, for which the warehouse does not
     /// say how it changes their case.
@@ -56,7 +57,7 @@ impl fmt::Display for NameError {
             Self::NoParts => "the name has no parts",
             Self::EmptyPart => "part of the name is empty",
             Self::TooLong => "part of the name is too long for the warehouse",
-            Self::Control => "the name has a line break or a NUL character",
+            Self::Control => "the name has a control character, such as a line break",
             Self::NotAscii => "the name has letters outside ASCII and no quotes",
         })
     }

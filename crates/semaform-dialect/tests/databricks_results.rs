@@ -79,6 +79,8 @@ fn it_has_the_rules_of_databricks() {
             "1",
         ),
         ("COUNT(PI(), 1)", "unsupported"),
+        ("TIMESTAMP_NTZ'2024-01-15 10:bad:30:00'", "fails"),
+        ("TIMESTAMP_NTZ'2024-01-15 -1:30:00'", "fails"),
     ] {
         assert_eq!(shown(sql), expected, "{sql}");
     }

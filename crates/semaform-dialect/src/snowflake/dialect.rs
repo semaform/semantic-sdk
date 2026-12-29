@@ -39,6 +39,11 @@ impl Dialect for Snowflake {
         source.metric(metric)
     }
 
+    /// In a view, a metric is its name.
+    fn metric_value(value: Value) -> Value {
+        value
+    }
+
     fn write_name(name: &Name) -> Result<String, NameError> {
         super::write_name(name)
     }
