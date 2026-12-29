@@ -205,12 +205,26 @@ const NOT_EVALUATED: &[&str] = &[
     "trim",
     "ltrim",
     "rtrim",
+    "to-date",
+    "to-timestamp",
+    "cast-literal-time",
+    "literal-fraction",
+    "cast-null",
+    "nullif-date",
+    "nullif-text",
+    "count-other",
+    "max-date",
+    "approx-count",
+    "approx-count-times",
+    "approx-count-rounded",
+    "approx-percentile",
 ];
 
 /// The state of each rule in the evidence. It is open if one of its rows is.
 fn rules() -> HashMap<&'static str, &'static str> {
     let mut rules = HashMap::new();
-    for row in EVIDENCE.lines().filter_map(|it| it.strip_prefix("| `")) {
+    let (table, _) = EVIDENCE.split_once("## Sessions").expect("a section");
+    for row in table.lines().filter_map(|it| it.strip_prefix("| `")) {
         let cells: Vec<_> = row.split(" | ").collect();
         let [name, state, url, quote, date] = cells[..] else {
             panic!("a rule: {row}");

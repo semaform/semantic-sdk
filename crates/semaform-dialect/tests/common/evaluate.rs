@@ -45,6 +45,20 @@ pub enum Cell {
 }
 
 impl Cell {
+    /// Null of the same type.
+    fn into_null(self) -> Self {
+        match self {
+            Self::Number { digits, .. } => Self::Number {
+                value: None,
+                digits,
+            },
+            Self::Double(_) => Self::Double(None),
+            Self::Boolean(_) => Self::Boolean(None),
+            Self::Text(_) => Self::Text(None),
+            Self::Null => Self::Null,
+        }
+    }
+
     pub fn is_null(&self) -> bool {
         match self {
             Self::Number { value, .. } => value.is_none(),
@@ -361,6 +375,7 @@ impl Evaluator<'_> {
                         number(value.map(|it| round(&it, signed(*scale))), digits)?
                     }
                     ("VARCHAR", []) if operand.is_null() => Cell::Text(None),
+                    ("BOOLEAN", []) if operand.is_null() => Cell::Boolean(None),
                     ("DOUBLE", []) => match operand {
                         Cell::Number { value, .. } => {
                             Cell::Double(value.map(|it| it.to_f64().expect("a number")))
@@ -466,6 +481,34 @@ impl Evaluator<'_> {
             return Ok(cell);
         }
         match (name, &cells[..]) {
+            ("PI", []) => Ok(Cell::Double(Some(std::f64::consts::PI))),
+            (
+                "SQRT" | "EXP" | "LN" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN"
+                | "RADIANS" | "DEGREES",
+                [Cell::Double(it)],
+            ) => {
+                let function = match name {
+                    "SQRT" => f64::sqrt,
+                    "EXP" => f64::exp,
+                    "LN" => f64::ln,
+                    "SIN" => f64::sin,
+                    "COS" => f64::cos,
+                    "TAN" => f64::tan,
+                    "ASIN" => f64::asin,
+                    "ACOS" => f64::acos,
+                    "ATAN" => f64::atan,
+                    "RADIANS" => f64::to_radians,
+                    _ => f64::to_degrees,
+                };
+                Ok(Cell::Double(it.map(function)))
+            }
+            // The base comes first.
+            ("LOG", [Cell::Double(a), Cell::Double(b)]) => {
+                Ok(Cell::Double(a.zip(*b).map(|(a, b)| b.ln() / a.ln())))
+            }
+            ("ATAN2", [Cell::Double(a), Cell::Double(b)]) => {
+                Ok(Cell::Double(a.zip(*b).map(|(a, b)| a.atan2(b))))
+            }
             ("POWER", [Cell::Double(a), Cell::Double(b)]) => {
                 Ok(Cell::Double(a.zip(*b).map(|(a, b)| a.powf(b))))
             }
@@ -547,6 +590,9 @@ impl Evaluator<'_> {
     fn aggregate(&self, call: &Call, rows: &[Columns]) -> Made<Option<Cell>> {
         let name = call.name.value.as_str();
         assert!(call.filter.is_none(), "`FILTER` is not documented");
+        if name.starts_with("APPROX_") {
+            return unsupported("an estimate");
+        }
         let count = |count: usize| {
             let value = BigRational::from(BigInt::from(count));
             number(Some(value), Digits::new(15, 0)).map(Some)
@@ -605,7 +651,9 @@ impl Evaluator<'_> {
                 sorted.insert(place, cell);
             }
             let place = match (name, &call.arguments) {
-                (_, _) if sorted.is_empty() => return of(self.columns).value(item).map(Some),
+                (_, _) if sorted.is_empty() => {
+                    return of(self.columns).value(item).map(|it| Some(it.into_null()));
+                }
                 ("MIN", _) => 0,
                 ("MAX", _) => sorted.len() - 1,
                 (_, Arguments::Ordinary(items)) => {

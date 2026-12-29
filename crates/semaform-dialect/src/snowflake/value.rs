@@ -72,6 +72,7 @@ impl Value {
             is_never_null: operands.iter().all(|it| it.is_never_null),
             can_overflow: operands.iter().any(|it| it.can_overflow),
             has_aggregate: operands.iter().any(|it| it.has_aggregate),
+            has_lost_aggregate: operands.iter().any(|it| it.has_lost_aggregate),
             ..Self::new(sql, value_type)
         }
     }
@@ -88,7 +89,8 @@ impl Value {
     /// Instead of these operands, which are not in its SQL.
     pub(crate) fn instead_of(self, operands: &[Self]) -> Self {
         Self {
-            has_lost_aggregate: operands.iter().any(|it| it.has_aggregate),
+            has_lost_aggregate: self.has_lost_aggregate
+                || operands.iter().any(|it| it.has_aggregate),
             ..self
         }
     }
@@ -125,6 +127,15 @@ impl Value {
             literal: Some(Literal::Null),
             ..Self::of(sql, value_type, &[self])
         }
+    }
+
+    /// The bytes of its SQL, with those of its quotient.
+    pub(crate) fn length(&self) -> usize {
+        let quotient = self.quotient.as_deref().map_or(0, |it| {
+            let denominator = it.denominator.sql.len();
+            it.numerator.sql.len().saturating_add(denominator)
+        });
+        self.sql.len().saturating_add(quotient)
     }
 
     /// The SQL, with parentheses if it is an operator.

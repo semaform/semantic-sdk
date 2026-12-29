@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use semaform_expr::{
     ArithmeticOp, Between, Case, Chain, CheckedModel, Comparison, ComparisonOp, DatetimeKind, Expr,
     ExprId, ExprKind, InList, IsDistinctFrom, IsNull, Like, Literal, LiteralType, Logic, LogicOp,
-    MetricId, Owner, Queryable, ResolvedExpression, ResolvedSql, Sign, Target, TypedLiteral,
+    MetricId, Not, Owner, Queryable, ResolvedExpression, ResolvedSql, Sign, Target, TypedLiteral,
     excerpt,
 };
 
@@ -20,6 +20,9 @@ use crate::refusal::{Code, Refusal, Refusals};
 
 /// The most bytes of SQL for one expression.
 const MAX_SQL: usize = 1 << 20;
+/// The bytes that are written for all parts together. Every operator copies its operands, so a
+/// long chain could take very long to end over the limit above.
+const MAX_WRITTEN: usize = 1 << 26;
 
 /// This part cannot be written. The reason is in the list already.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +61,8 @@ pub(super) struct Walk<'a> {
     owner: Owner,
     pub(super) names: &'a ResolvedSql,
     refusals: Refusals,
+    /// How many bytes were written for all parts so far.
+    written: usize,
     /// The expressions of the names used so far.
     known: HashMap<Owner, Result<Value, NameRefused>>,
 }
@@ -106,6 +111,7 @@ pub(super) fn owner(
         owner,
         names,
         refusals: Refusals::default(),
+        written: 0,
         known: HashMap::new(),
     };
     walk.value(names.expr()).map_err(|Stop| walk.refusals)
@@ -199,19 +205,30 @@ impl<'a> Walk<'a> {
 
     /// Writes a part.
     pub(super) fn value(&mut self, part: &Expr) -> Made {
+        if self.is_exhausted() {
+            // This was reported.
+            return Err(Stop);
+        }
         let at = At::Part(part);
-        let value = match part.kind() {
+        let value = self.kind(part, at)?;
+        self.within_limit(&value, at)?;
+        if value.has_lost_aggregate {
+            let text = self.short(at);
+            let message = format!("`{text}` is always null, whatever it aggregates");
+            return Err(self.no_equivalent(at, message));
+        }
+        Ok(value)
+    }
+
+    fn kind(&mut self, part: &Expr, at: At<'_>) -> Made {
+        match part.kind() {
             ExprKind::Name(_) => self.name(part),
             ExprKind::Literal(it) => self.literal(it, at),
             ExprKind::TypedLiteral(it) => self.typed_literal(it, at),
             ExprKind::CurrentDatetime(kind) => Err(self.current(*kind, at)),
             ExprKind::Sign(it) => self.sign(it),
             ExprKind::Chain(it) => self.chain(it, part),
-            ExprKind::Not(it) => {
-                let operand = self.condition(&it.operand)?;
-                let sql = format!("NOT {}", operand.operand());
-                Ok(Value::condition(sql, &[&operand]))
-            }
+            ExprKind::Not(it) => self.not(it),
             ExprKind::Logic(it) => self.logic(it),
             ExprKind::Comparison(it) => self.comparison(it),
             ExprKind::Between(it) => self.between(it),
@@ -228,22 +245,23 @@ impl<'a> Walk<'a> {
                 let text = self.short(at);
                 Err(self.no_equivalent(at, format!("`{text}` cannot be written for Snowflake")))
             }
-        }?;
-        self.within_limit(&value, at)?;
-        if value.has_lost_aggregate {
-            let text = self.short(at);
-            let message = format!("`{text}` is always null, whatever it aggregates");
-            return Err(self.no_equivalent(at, message));
         }
-        Ok(value)
     }
 
-    fn within_limit(&mut self, value: &Value, at: At<'_>) -> Made<()> {
-        if value.sql.len() <= MAX_SQL {
+    pub(super) fn within_limit(&mut self, value: &Value, at: At<'_>) -> Made<()> {
+        self.written = self.written.saturating_add(value.length());
+        let message = if value.sql.len() > MAX_SQL {
+            format!("the SQL would be over {MAX_SQL} bytes long")
+        } else if self.is_exhausted() {
+            "this takes too long to write".to_owned()
+        } else {
             return Ok(());
-        }
-        let message = format!("the SQL would be over {MAX_SQL} bytes long");
+        };
         Err(self.refuse(at, Code::TooLong, message, None))
+    }
+
+    fn is_exhausted(&self) -> bool {
+        self.written > MAX_WRITTEN
     }
 
     /// Writes several parts, all of them even if one is refused.
@@ -251,11 +269,16 @@ impl<'a> Walk<'a> {
         &mut self,
         parts: impl IntoIterator<Item = &'e Expr>,
     ) -> Made<Vec<Operand<'e>>> {
-        let values: Vec<_> = parts
-            .into_iter()
-            .map(|it| Ok((self.value(it)?, At::Part(it))))
-            .collect();
-        values.into_iter().collect()
+        // A plain loop, so that nested ones need less of the stack.
+        let mut values = Vec::new();
+        let mut is_refused = false;
+        for part in parts {
+            match self.value(part) {
+                Ok(value) => values.push((value, At::Part(part))),
+                Err(Stop) => is_refused = true,
+            }
+        }
+        if is_refused { Err(Stop) } else { Ok(values) }
     }
 
     fn name(&mut self, part: &Expr) -> Made {
@@ -431,6 +454,11 @@ impl<'a> Walk<'a> {
     fn chain(&mut self, chain: &Chain, part: &Expr) -> Made {
         let operands = std::iter::once(&chain.first);
         let operands = self.values(operands.chain(chain.rest.iter().map(|it| &it.operand)))?;
+        self.steps(chain, part, operands)
+    }
+
+    /// Not in `chain`, so that nested ones need less of the stack.
+    fn steps(&mut self, chain: &Chain, part: &Expr, operands: Vec<Operand<'_>>) -> Made {
         let mut operands = operands.into_iter();
         let Some(mut left) = operands.next() else {
             return Err(Stop);
@@ -573,9 +601,18 @@ impl<'a> Walk<'a> {
     pub(super) fn condition(&mut self, part: &Expr) -> Made {
         let value = self.value(part)?;
         match value.value_type {
-            Type::Boolean | Type::Null => Ok(value),
+            Type::Boolean | Type::Null => {
+                self.exact(&value, part.into())?;
+                Ok(value)
+            }
             other => Err(self.wrong_type(part.into(), other, "a condition")),
         }
+    }
+
+    fn not(&mut self, it: &Not) -> Made {
+        let operand = self.condition(&it.operand)?;
+        let sql = format!("NOT {}", operand.operand());
+        Ok(Value::condition(sql, &[&operand]))
     }
 
     fn logic(&mut self, logic: &Logic) -> Made {
@@ -676,6 +713,9 @@ impl<'a> Walk<'a> {
 
     fn like(&mut self, it: &Like) -> Made {
         let operands = self.values([&it.operand, &it.pattern])?;
+        for (value, at) in &operands {
+            self.exact(value, *at)?;
+        }
         let operands = self.texts(operands)?;
         let op = match (it.negated, it.ignores_case) {
             (false, false) => " LIKE ",

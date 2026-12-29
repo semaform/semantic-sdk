@@ -1,0 +1,21 @@
+# Settings of a session. Every result has to be the same in each of these sessions.
+# session	parameter	value
+west	TIMEZONE	America/Los_Angeles
+east	TIMEZONE	Asia/Kolkata
+line	TIMEZONE	Pacific/Kiritimati
+sunday	WEEK_START	7
+monday	WEEK_START	1
+legacy-week	WEEK_START	0
+policy-first-day	WEEK_OF_YEAR_POLICY	1
+policy-iso	WEEK_OF_YEAR_POLICY	0
+formats	DATE_INPUT_FORMAT	DD/MM/YYYY
+formats	DATE_OUTPUT_FORMAT	MM/DD/YYYY
+formats	TIME_INPUT_FORMAT	HH12:MI AM
+formats	TIME_OUTPUT_FORMAT	HH12:MI AM
+formats	TIMESTAMP_INPUT_FORMAT	DD/MM/YYYY HH24:MI
+formats	TIMESTAMP_OUTPUT_FORMAT	DD/MM/YYYY HH24:MI
+formats	TIMESTAMP_NTZ_OUTPUT_FORMAT	DD/MM/YYYY HH24:MI
+local	TIMESTAMP_TYPE_MAPPING	TIMESTAMP_LTZ
+offset	TIMESTAMP_TYPE_MAPPING	TIMESTAMP_TZ
+nulls-first	DEFAULT_NULL_ORDERING	FIRST
+nulls-last	DEFAULT_NULL_ORDERING	LAST

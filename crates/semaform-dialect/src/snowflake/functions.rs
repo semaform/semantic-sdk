@@ -16,7 +16,7 @@ const WHITESPACE: &str = r"' \t\n\x0b\f\r'";
 
 impl Walk<'_> {
     /// Writes a function that is no aggregate. Each one is named here, so that a new one is
-    /// refused.
+    /// refused. Calls can be nested deeply, so what this keeps on the stack is small.
     pub(super) fn scalar(&mut self, function: Function, call: &Call, at: At<'_>) -> Made {
         let Arguments::Ordinary(items) = &call.arguments else {
             return Err(self.not_written(call, at));
@@ -44,141 +44,166 @@ impl Walk<'_> {
             (Function::ToDate, [text]) => self.read(text, Type::Date),
             (Function::ToTimestamp, [text]) => self.read(text, Type::Timestamp),
             (Function::Concat, items) => self.concat_all(items),
-            (Function::Length, [_]) => {
-                let values = self.text_arguments(items)?;
-                Ok(strict("LENGTH", Type::COUNT, &values, true))
-            }
-            (Function::Lower, [_]) => {
-                let values = self.text_arguments(items)?;
-                Ok(strict("LOWER", Type::Text, &values, true))
-            }
-            (Function::Upper, [_]) => {
-                let values = self.text_arguments(items)?;
-                Ok(strict("UPPER", Type::Text, &values, true))
-            }
+            (Function::Length, [_]) => self.of_text("LENGTH", Type::COUNT, items),
+            (Function::Lower, [_]) => self.of_text("LOWER", Type::Text, items),
+            (Function::Upper, [_]) => self.of_text("UPPER", Type::Text, items),
             (Function::Trim, [_]) => self.trim("TRIM", items),
             (Function::Ltrim, [_]) => self.trim("LTRIM", items),
             (Function::Rtrim, [_]) => self.trim("RTRIM", items),
             (Function::Left, [text, count]) => self.side("LEFT", text, count),
             (Function::Right, [text, count]) => self.side("RIGHT", text, count),
-            (Function::Substring, [text, start, count]) => {
-                let text = self.text_argument(text);
-                let start = self.place(start);
-                let count = self.length(count);
-                let values = [text?, start?, count?];
-                Ok(strict("SUBSTR", Type::Text, &values, false))
-            }
-            (Function::Replace, [text, searched, new]) => {
-                let text = self.text_argument(text);
-                let searched = self.literal_text(searched);
-                let new = self.text_argument(new);
-                let values = [text?, searched?, new?];
-                Ok(strict("REPLACE", Type::Text, &values, false))
-            }
+            (Function::Substring, [text, start, count]) => self.substring(text, start, count),
+            (Function::Replace, [text, searched, new]) => self.replace(text, searched, new),
             (Function::SplitPart, [text, delimiter, index]) => {
-                let text = self.text_argument(text);
-                let delimiter = self.literal_text(delimiter);
-                let index = self.place(index);
-                let values = [text?, delimiter?, index?];
-                Ok(strict("SPLIT_PART", Type::Text, &values, false))
+                self.split_part(text, delimiter, index)
             }
             (Function::Position, [needle, haystack]) => self.position(needle, haystack),
             (Function::Contains, [text, searched]) => self.search("CONTAINS", text, searched),
             (Function::StartsWith, [text, searched]) => self.search("STARTSWITH", text, searched),
             (Function::EndsWith, [text, searched]) => self.search("ENDSWITH", text, searched),
-            (Function::Abs, [x]) => {
-                let value = self.number(x)?;
-                let value_type = value.value_type;
-                Ok(strict("ABS", value_type, &[value], true))
-            }
+            (Function::Abs, [x]) => self.size(x),
             (Function::Round, items) => self.rounding(items, Rounding::HalfAway, at),
             (Function::Trunc, items) => self.rounding(items, Rounding::Truncate, at),
             (Function::Floor, items) => self.rounding(items, Rounding::Floor, at),
             (Function::Ceil, items) => self.rounding(items, Rounding::Ceiling, at),
-            (Function::Mod, [x, y]) => {
-                let (left, right) = (self.value(x), self.value(y));
-                calculate(ArithmeticOp::Remainder, left?, right?)
-                    .map_err(|it| self.not_calculated(it, at, x.into(), y.into(), None))
-            }
-            (Function::Sign, [x]) => {
-                let value = self.number(x)?;
-                self.exact(&value, x.into())?;
-                let one = Type::number(Number::whole(1).digits());
-                // -1, 0 or 1 are exact, also for a floating-point number.
-                Ok(Value {
-                    error: Error::None,
-                    is_float_by_function: false,
-                    ..strict("SIGN", one, &[value], true)
-                })
-            }
+            (Function::Mod, [x, y]) => self.remainder(x, y, at),
+            (Function::Sign, [x]) => self.sign_of(x),
             (Function::Power, [_, _]) => self.floating("POWER", items),
             (Function::Sqrt, [_]) => self.floating("SQRT", items),
             (Function::Exp, [_]) => self.floating("EXP", items),
             (Function::Ln, [_]) => self.floating("LN", items),
             (Function::Log, [_, _]) => self.floating("LOG", items),
-            (Function::Log10, [x]) => {
-                let value = self.double_argument(x)?;
-                let ten = Value::number(Number::whole(10), false).into_double();
-                Ok(by_function("LOG", &[ten, value], true))
-            }
+            (Function::Log10, [x]) => self.log10(x),
             (Function::Sin, [_]) => self.floating("SIN", items),
             (Function::Cos, [_]) => self.floating("COS", items),
             (Function::Tan, [_]) => self.floating("TAN", items),
             (Function::Asin, [_]) => self.floating("ASIN", items),
             (Function::Acos, [_]) => self.floating("ACOS", items),
             (Function::Atan, [_]) => self.floating("ATAN", items),
-            (Function::Atan2, [_, _]) => {
-                let values = self.double_arguments(items)?;
-                Ok(by_function("ATAN2", &values, false))
-            }
+            (Function::Atan2, [_, _]) => self.atan2(items),
             (Function::Radians, [_]) => self.floating("RADIANS", items),
             (Function::Degrees, [_]) => self.floating("DEGREES", items),
             (Function::Pi, []) => Ok(by_function("PI", &[], false)),
             (Function::Greatest, items) => self.extreme("GREATEST", items),
             (Function::Least, items) => self.extreme("LEAST", items),
             (Function::If, [condition, yes, no]) => self.either(condition, yes, no),
-            (Function::Nullif, [x, y]) => {
-                let operands = self.values([x, y])?;
-                self.null_if(operands)
-            }
-            (Function::Coalesce, items) => {
-                let operands = self.values(items)?;
-                self.coalesce(operands)
-            }
+            (Function::Nullif, [x, y]) => self.null_if_same(x, y),
+            (Function::Coalesce, items) => self.first_known(items),
             (Function::Nvl2, [x, yes, no]) => self.if_not_null(x, yes, no),
-            (Function::ZeroIfNull, [x]) => {
-                let value = self.number(x)?;
-                self.coalesce(vec![(value, x.into()), (zero(), x.into())])
-            }
-            (Function::NullIfZero, [x]) => {
-                let value = self.number(x)?;
-                self.null_if(vec![(value, x.into()), (zero(), x.into())])
-            }
+            (Function::ZeroIfNull, [x]) => self.zero_if_null(x),
+            (Function::NullIfZero, [x]) => self.null_if_zero(x),
             (
                 Function::RegexpLike
                 | Function::RegexpExtract
                 | Function::RegexpReplace
                 | Function::RegexpCount,
                 _,
-            ) => {
-                // Reports what is wrong inside too.
-                let _ = self.values(items);
-                let message = "the portable language does not say how a pattern is written, and \
-                               warehouses differ";
-                Err(self.no_equivalent(at, message))
-            }
+            ) => self.not_portable(
+                items,
+                at,
+                "the portable language does not say how a pattern is written, and \
+                               warehouses differ",
+            ),
             (Function::ToDate | Function::ToTimestamp | Function::ToChar, _) => {
-                // Reports what is wrong inside too.
-                let _ = self.values(items);
-                let message = "the words of a format differ between warehouses";
-                Err(self.no_equivalent(at, message))
+                self.not_portable(items, at, "the words of a format differ between warehouses")
             }
             _ => {
                 // Reports what is wrong inside too.
-                self.values(items)?;
+                let _ = self.values(items);
                 Err(self.not_written(call, at))
             }
         }
+    }
+
+    /// A function of one text, whose page does not mention null.
+    fn of_text(&mut self, name: &str, value_type: Type, items: &[Expr]) -> Made {
+        let values = self.text_arguments(items)?;
+        Ok(strict(name, value_type, &values, true))
+    }
+
+    fn substring(&mut self, text: &Expr, start: &Expr, count: &Expr) -> Made {
+        let text = self.text_argument(text);
+        let start = self.place(start);
+        let count = self.length(count);
+        let values = [text?, start?, count?];
+        Ok(strict("SUBSTR", Type::Text, &values, false))
+    }
+
+    fn replace(&mut self, text: &Expr, searched: &Expr, new: &Expr) -> Made {
+        let text = self.text_argument(text);
+        let searched = self.literal_text(searched);
+        let new = self.text_argument(new);
+        let values = [text?, searched?, new?];
+        Ok(strict("REPLACE", Type::Text, &values, false))
+    }
+
+    fn split_part(&mut self, text: &Expr, delimiter: &Expr, index: &Expr) -> Made {
+        let text = self.text_argument(text);
+        let delimiter = self.literal_text(delimiter);
+        let index = self.place(index);
+        let values = [text?, delimiter?, index?];
+        Ok(strict("SPLIT_PART", Type::Text, &values, false))
+    }
+
+    fn size(&mut self, x: &Expr) -> Made {
+        let value = self.number(x)?;
+        let value_type = value.value_type;
+        Ok(strict("ABS", value_type, &[value], true))
+    }
+
+    fn remainder(&mut self, x: &Expr, y: &Expr, at: At<'_>) -> Made {
+        let (left, right) = (self.value(x), self.value(y));
+        calculate(ArithmeticOp::Remainder, left?, right?)
+            .map_err(|it| self.not_calculated(it, at, x.into(), y.into(), None))
+    }
+
+    fn sign_of(&mut self, x: &Expr) -> Made {
+        let value = self.number(x)?;
+        self.exact(&value, x.into())?;
+        let one = Type::number(Number::whole(1).digits());
+        // -1, 0 or 1 are exact, also for a floating-point number.
+        Ok(Value {
+            error: Error::None,
+            is_float_by_function: false,
+            ..strict("SIGN", one, &[value], true)
+        })
+    }
+
+    fn log10(&mut self, x: &Expr) -> Made {
+        let value = self.double_argument(x)?;
+        let ten = Value::number(Number::whole(10), false).into_double();
+        Ok(by_function("LOG", &[ten, value], true))
+    }
+
+    fn atan2(&mut self, items: &[Expr]) -> Made {
+        let values = self.double_arguments(items)?;
+        Ok(by_function("ATAN2", &values, false))
+    }
+
+    fn null_if_same(&mut self, x: &Expr, y: &Expr) -> Made {
+        let operands = self.values([x, y])?;
+        self.null_if(operands)
+    }
+
+    fn first_known(&mut self, items: &[Expr]) -> Made {
+        let operands = self.values(items)?;
+        self.coalesce(operands)
+    }
+
+    fn zero_if_null(&mut self, x: &Expr) -> Made {
+        let value = self.number(x)?;
+        self.coalesce(vec![(value, x.into()), (zero(), x.into())])
+    }
+
+    fn null_if_zero(&mut self, x: &Expr) -> Made {
+        let value = self.number(x)?;
+        self.null_if(vec![(value, x.into()), (zero(), x.into())])
+    }
+
+    /// Refuses a call, and reports what is wrong inside too.
+    fn not_portable(&mut self, items: &[Expr], at: At<'_>, message: &str) -> Made {
+        let _ = self.values(items);
+        Err(self.no_equivalent(at, message))
     }
 
     // Arguments.
@@ -196,10 +221,11 @@ impl Walk<'_> {
         values.into_iter().collect()
     }
 
-    /// A literal that is not empty.
+    /// A literal that is not empty, or null.
     fn literal_text(&mut self, item: &Expr) -> Made {
         let value = self.text_argument(item)?;
-        if value.text_literal().is_some_and(|it| !it.is_empty()) {
+        let is_known = value.text_literal().is_some_and(|it| !it.is_empty());
+        if is_known || value.value_type == Type::Null {
             return Ok(value);
         }
         let message = "this has to be a literal that is not empty, because warehouses differ in \
@@ -464,7 +490,7 @@ impl Walk<'_> {
             return Ok(Value::null());
         };
         let is_same = result.value_type == first.value_type
-            || (result.value_type.is_number() && first.value_type.is_number());
+            || (result.value_type.digits().is_some() && first.value_type.digits().is_some());
         let (sql, kept) = if is_same {
             (format!("NULLIF({}, {})", first.sql, second.sql), first)
         } else {

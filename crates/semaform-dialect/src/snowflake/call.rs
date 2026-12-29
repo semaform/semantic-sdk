@@ -5,6 +5,7 @@ use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId
 use super::arithmetic::Problem;
 use super::number::{Error, Number};
 use super::quotient::{Rounding, round};
+use super::value::Value;
 use super::walk::{At, Made, Walk};
 
 impl Walk<'_> {
@@ -34,7 +35,18 @@ impl Walk<'_> {
         };
         let value = self.value(operand);
         let digits = items.next().map_or(Ok(0), |it| self.digits(it));
-        let (value, digits) = (value?, digits?);
+        self.rounded(value?, digits?, how, operand, at)
+    }
+
+    /// Not in `rounding`, so that nested ones need less of the stack.
+    fn rounded(
+        &mut self,
+        value: Value,
+        digits: i8,
+        how: Rounding,
+        operand: &Expr,
+        at: At<'_>,
+    ) -> Made {
         let of = At::Part(operand);
         if value.is_float_by_function && how != Rounding::HalfAway {
             // Just below or above a whole number, this could be off by one.

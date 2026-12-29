@@ -5,6 +5,7 @@
 
 use semaform_expr::ArithmeticOp;
 
+use super::cast::null;
 use super::number::{self, Bound, Digits, Error, Number, Plan, Size};
 use super::quotient::Quotient;
 use super::types::Type;
@@ -60,6 +61,7 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
             }
         }
     }
+    let has_null = is_null(&left) || is_null(&right);
     let (left, right) = match (is_null(&left), is_null(&right)) {
         (true, true) => return Ok(left.instead_of(&[right])),
         (true, false) => (null_like(&left, &right), right),
@@ -70,9 +72,17 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
         (false, false) => (left, right),
     };
     if left.value_type == Type::Float || right.value_type == Type::Float {
-        in_floating_point(op, left, right)
-    } else {
-        exactly(op, left, right)
+        return in_floating_point(op, left, right);
+    }
+    let could_overflow = left.can_overflow || right.can_overflow;
+    let operands = has_null.then(|| [left.clone(), right.clone()]);
+    let made = exactly(op, left, right)?;
+    match operands {
+        // The other operand would be cast to less, which can fail although the result is null.
+        Some(operands) if made.can_overflow && !could_overflow => {
+            Ok(null(made.value_type).instead_of(&operands))
+        }
+        _ => Ok(made),
     }
 }
 
@@ -212,6 +222,9 @@ fn error(
     plan: Plan,
     is_even: bool,
 ) -> Result<Error, Problem> {
+    if op == ArithmeticOp::Divide && matches!(right.error, Error::AtMost(_)) {
+        return Err(Problem::Inexact(Side::Right));
+    }
     let worst = left.error.max(right.error);
     if worst > Error::Floating {
         return Ok(worst);
@@ -239,9 +252,6 @@ fn error(
             [grown, rounds.then(|| Bound::of_product(after))]
         }
         ArithmeticOp::Divide => {
-            if r.is_some() {
-                return Err(Problem::Inexact(Side::Right));
-            }
             let grown = l.map(|it| it.over(size(right)));
             [grown, (!is_even).then(|| Bound::of_quotient(after))]
         }

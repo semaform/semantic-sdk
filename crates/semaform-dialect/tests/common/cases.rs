@@ -288,3 +288,16 @@ impl Setting {
         refusals.collect()
     }
 }
+
+const SESSIONS: &str = include_str!("../cases/snowflake-sessions.tsv");
+
+/// A session, and a parameter with its value.
+pub fn sessions() -> Vec<[&'static str; 3]> {
+    let sessions = lines(SESSIONS).map(|cells| {
+        let [session, parameter, value] = cells[..] else {
+            panic!("a line of snowflake-sessions.tsv: {cells:?}");
+        };
+        [session, parameter, value]
+    });
+    sessions.collect()
+}
