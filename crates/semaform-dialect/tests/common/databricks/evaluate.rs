@@ -954,6 +954,9 @@ impl Evaluator<'_> {
                     },
                 ],
             ) => Cell::Double(it.signum().to_f64()),
+            ("SIGN", [it @ (Cell::Int(_) | Cell::Bigint(_))]) => {
+                Cell::Double(it.number().and_then(|it| it.signum().to_f64()))
+            }
             ("SIGN", [Cell::Double(Some(it))]) if !it.is_nan() => {
                 Cell::Double(Some(if *it == 0.0 { 0.0 } else { it.signum() }))
             }

@@ -121,6 +121,17 @@ impl Walk<'_> {
         let count = self.whole(count);
         let value = self.moment(item, false);
         let (unit, count, value) = (unit?, count?, value?);
+        self.added(unit, count, value, [counted, at])
+    }
+
+    /// Not in `date_add`, so that nested ones need less of the stack.
+    fn added(
+        &mut self,
+        unit: &str,
+        count: Value,
+        value: Value,
+        [counted, at]: [At<'_>; 2],
+    ) -> Made {
         let (name, factor) = match unit {
             _ if value.value_type == Type::Timestamp || is_time(unit) => {
                 let message = "no page of Databricks says what adding to a time gives";

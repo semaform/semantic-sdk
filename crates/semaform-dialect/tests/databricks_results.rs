@@ -5,11 +5,9 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::cases::{Outcome, Row, Warehouse, Word, columns_of, expected_of, results, rows};
+use common::cases::{Outcome, Warehouse, Word, expected_of, results, rows};
 use common::databricks::calendar::{date, days};
-use common::databricks::{
-    Cell, Columns, Digits38, ESTIMATE, Evaluation, Mode, evaluate, read_cell,
-};
+use common::databricks::{Cell, Columns, Digits38, ESTIMATE, Evaluation, Mode, cells, evaluate};
 use common::evaluate::{power, read};
 use num_traits::{Signed, ToPrimitive};
 
@@ -132,19 +130,6 @@ fn the_calendar_has_every_day() {
     assert_eq!((days(1970, 1, 1), days(2024, 1, 15)), (0, 19737));
     // 1970-01-01 was a Thursday, so this is a Monday.
     assert_eq!((days(2024, 1, 15) + 3).rem_euclid(7), 0);
-}
-
-/// Each column with its own name, and with that of its field.
-fn cells(row: &Row) -> Columns {
-    let mut cells = Columns::new();
-    for (name, word) in columns_of("orders") {
-        let Some(cell) = read_cell(word, row[&name].as_deref()) else {
-            continue;
-        };
-        cells.insert(format!("f_{}", name.to_lowercase()), cell.clone());
-        cells.insert(name, cell);
-    }
-    cells
 }
 
 struct Data(HashMap<&'static str, Vec<(&'static str, Columns)>>);

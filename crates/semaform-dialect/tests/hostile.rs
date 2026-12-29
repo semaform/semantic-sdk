@@ -4,8 +4,9 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::cases::{MODEL, Setting};
-use common::{ADDED, checked};
+use common::ADDED;
+use common::cases::Setting;
+use common::hostile::{HOSTILE, NESTED, deepest, quoted};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use semaform_dialect::snowflake::{Refused, Rendered, Type, part, write_name};
@@ -68,25 +69,6 @@ fn tokens(sql: &str) -> (Vec<String>, Vec<String>, String) {
     (names, texts, rest)
 }
 
-const HOSTILE: [&str; 16] = [
-    "'",
-    "''",
-    "\"",
-    "\"\"",
-    "\\",
-    "\\'",
-    "\\\\'",
-    "--",
-    "/*",
-    "*/",
-    "$$",
-    "\t",
-    "\n",
-    "\r\n",
-    "; DROP TABLE x; --",
-    "Ä日本\u{202e}\u{7}",
-];
-
 #[test]
 fn hostile_text_stays_one_token() {
     let mut runner = TestRunner::deterministic();
@@ -119,16 +101,6 @@ fn written_name(text: &str) -> Result<String, NameError> {
     write_name(&Name::new([text])?)
 }
 
-/// The model with an expression that has any characters.
-fn quoted(marker: &str, sql: &str) -> String {
-    let escaped: String = sql
-        .chars()
-        .map(|it| format!("\\U{:08X}", u32::from(it)))
-        .collect();
-    let added = format!("- {{name: {ADDED}, expression: {{sql: \"{escaped}\"}}}}");
-    MODEL.replace(marker, &added)
-}
-
 #[test]
 fn nul_is_refused() {
     let name = Name::new(["a\0b"]);
@@ -155,55 +127,9 @@ fn ident(expr: semaform_expr::Expr) -> semaform_expr::Ident {
     name.parts[0].clone()
 }
 
-/// The deepest nesting that is accepted, or an error that is no panic.
-fn deepest(before: &str, middle: &str, after: &str) -> (usize, String) {
-    let nested = |depth| format!("{}{middle}{}", before.repeat(depth), after.repeat(depth));
-    let accepts = |depth: usize| {
-        let document = common::cases::document("field", &nested(depth));
-        checked(&document).is_ok()
-    };
-    let depth = (1..=128).rev().find(|it| accepts(*it)).expect(before);
-    (depth, nested(depth))
-}
-
 #[test]
 fn deep_nesting_ends_on_a_small_stack() {
-    for (before, middle, after) in [
-        ("(", "price", ")"),
-        ("-(", "price", ")"),
-        ("NOT (", "flag", ")"),
-        ("ABS(", "price", ")"),
-        ("LOWER(", "status", ")"),
-        ("COALESCE(", "price", ", 0)"),
-        ("1 - (", "price", ")"),
-        ("'x' || (", "status", ")"),
-        ("CONCAT('x', ", "status", ")"),
-        ("CASE WHEN flag THEN ", "price", " END"),
-        ("CASE WHEN ", "flag", " THEN TRUE END"),
-        ("CAST(", "price", " AS DECIMAL(12, 2))"),
-        ("DATE_TRUNC('week', ", "ordered", ")"),
-        ("DATEADD(month, 1, ", "ordered", ")"),
-        ("DATEDIFF(day, ordered, DATEADD(day, ", "1", ", ordered))"),
-        ("DATEDIFF(week, ordered, DATEADD(day, ", "1", ", ordered))"),
-        (
-            "DATEADD(day, DATEDIFF(day, ordered, ",
-            "ordered",
-            "), ordered)",
-        ),
-        ("SPLIT_PART(CONCAT(", "status", ", 'a'), 'b', 1)"),
-        ("GREATEST(0, ", "price", ")"),
-        ("MOD(", "price", ", 7)"),
-        ("LENGTH(LEFT(status, ", "1", "))"),
-        ("SUBSTRING(", "status", ", 1, 2)"),
-        ("REPLACE(", "status", ", 'a', 'b')"),
-        ("IF(flag, ", "price", ", 0)"),
-        ("NVL2(price, ", "price", ", 0)"),
-        ("NULLIF(", "price", ", 0)"),
-        ("ROUND(", "price / quantity", " / quantity, 2)"),
-        ("NOT (", "SIGN(price) = 1", ")"),
-        ("(flag AND ", "flag", ")"),
-        ("1 / NULLIF(", "price", ", 0)"),
-    ] {
+    for (before, middle, after) in NESTED.iter().copied() {
         let (depth, expression) = deepest(before, middle, after);
         assert!(depth > 30, "{before}: {depth}");
         let setting = Setting::new("field", &expression).expect("valid");

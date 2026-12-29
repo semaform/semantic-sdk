@@ -162,7 +162,10 @@ impl Walk<'_> {
     /// A count of characters or days, which has no fraction.
     pub(super) fn whole(&mut self, item: &Expr) -> Made {
         let value = self.value(item)?;
-        self.exact(&value, item.into())?;
+        // A cast to `DOUBLE`, which is the hint of `exact`, would not help.
+        if !value.value_type.is_floating() {
+            self.exact(&value, item.into())?;
+        }
         let is_whole = match value.value_type {
             Type::Null | Type::Decimal { scale: 0, .. } => true,
             other => other.is_integer(),
