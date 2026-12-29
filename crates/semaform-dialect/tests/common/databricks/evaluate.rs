@@ -198,6 +198,9 @@ fn overflow<T>(what: impl Into<String>) -> Made<T> {
     Err(Stop::Ansi(what.into()))
 }
 
+/// What is unsupported about an estimate over rows.
+pub const ESTIMATE: &str = "an estimate";
+
 /// The measures of the shop.
 const MEASURES: [(&str, &str); 2] = [
     ("m_revenue", "SUM(`f_amount`)"),
@@ -430,7 +433,11 @@ impl Evaluator<'_> {
         if let Sql::Call { name, .. } = sql
             && (AGGREGATES.contains(&name.as_str()) || name.starts_with("APPROX_"))
         {
-            return self.value(sql).map(|_| ());
+            return match self.value(sql) {
+                // It matters only if it is chosen.
+                Err(Stop::Unsupported(it)) if it == ESTIMATE => Ok(()),
+                made => made.map(|_| ()),
+            };
         }
         let parts: Vec<&Sql> = match sql {
             Sql::Null | Sql::Name(_) | Sql::Text(_) | Sql::Number(_) => vec![],
@@ -657,6 +664,14 @@ impl Evaluator<'_> {
                         None => arguments.first(),
                     };
                     let is_descending = order.as_ref().is_some_and(|it| it.1);
+                    let needed = match name.as_str() {
+                        _ if *has_star => 0,
+                        "APPROX_PERCENTILE" => 2,
+                        _ => 1,
+                    };
+                    if arguments.len() != needed || order.is_some() != name.starts_with("PERC") {
+                        return unsupported(format!("{name} with these arguments"));
+                    }
                     return self.aggregate(
                         name,
                         *is_distinct,
@@ -826,7 +841,8 @@ impl Evaluator<'_> {
         Ok(match (to, cell) {
             (To::Decimal(precision, scale), _) => {
                 let value = match cell {
-                    Cell::Text(Some(it)) => read(it),
+                    Cell::Text(Some(it)) if is_plain_number(it) => read(it),
+                    Cell::Text(_) => return overflow("a text that is no number"),
                     Cell::Double(Some(it)) => exact(*it)?,
                     _ => match cell.number() {
                         Some(it) => it,
@@ -849,7 +865,10 @@ impl Evaluator<'_> {
             }
             (To::Double, Cell::Double(_)) => cell.clone(),
             (To::Double, Cell::Float(it)) => Cell::Double(it.map(f64::from)),
-            (To::Double, Cell::Text(Some(it))) => Cell::Double(Some(it.parse().expect(it))),
+            (To::Double, Cell::Text(Some(it))) if is_plain_number(it) => {
+                Cell::Double(Some(it.parse().expect(it)))
+            }
+            (To::Double, Cell::Text(_)) => return overflow("a text that is no number"),
             (To::Double, Cell::Int(_) | Cell::Bigint(_) | Cell::Decimal { .. }) => {
                 Cell::Double(cell.number().map(|it| into_double(&it)))
             }
@@ -865,10 +884,6 @@ impl Evaluator<'_> {
 
     fn function(&self, name: &str, cells: &[Cell]) -> Made {
         if SILENT_ON_NULL.contains(&name) && cells.iter().any(Cell::is_null) {
-            if name == "SIGN" {
-                // A wrong value, since a rounded quotient is null whatever this is.
-                return Ok(Cell::Double(Some(-7.0)));
-            }
             return fails(format!("{name} of null, which no page tells"));
         }
         if let Some(it) = math(name, cells)? {
@@ -998,7 +1013,11 @@ impl Evaluator<'_> {
         if is_distinct {
             let mut unique: Vec<Cell> = Vec::new();
             for cell in cells {
-                if !unique.contains(&cell) {
+                let mut is_known = false;
+                for it in &unique {
+                    is_known |= compare(&certain(it), &certain(&cell))? == Some(Ordering::Equal);
+                }
+                if !is_known {
                     unique.push(cell);
                 }
             }
@@ -1014,7 +1033,7 @@ impl Evaluator<'_> {
             "COUNT" => return count(cells.len()),
             "APPROX_COUNT_DISTINCT" if cells.is_empty() => Cell::Bigint(Some(-1)),
             "APPROX_PERCENTILE" if cells.is_empty() => Cell::Double(Some(f64::NAN)),
-            _ if name.starts_with("APPROX_") => return unsupported("an estimate"),
+            _ if name.starts_with("APPROX_") => return unsupported(ESTIMATE),
             // What no page tells is NaN.
             "STDDEV_POP" | "VAR_POP" | "STDDEV_SAMP" | "VAR_SAMP" => {
                 let values = doubles()?;
@@ -1087,6 +1106,15 @@ impl Evaluator<'_> {
             _ => return unsupported(name),
         })
     }
+}
+
+/// Whether this is a number as the crate writes it.
+fn is_plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
+    [whole, fraction]
+        .iter()
+        .all(|it| !it.is_empty() && it.bytes().all(|it| it.is_ascii_digit()))
 }
 
 /// For uses that only need equal digits, and not which.

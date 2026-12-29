@@ -5,10 +5,12 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::cases::{Outcome, Row, Warehouse, columns_of, expected_of, results, rows};
+use common::cases::{Outcome, Row, Warehouse, Word, columns_of, expected_of, results, rows};
 use common::databricks::calendar::{date, days};
-use common::databricks::{Cell, Columns, Digits38, Evaluation, Mode, evaluate, read_cell};
-use common::evaluate::read;
+use common::databricks::{
+    Cell, Columns, Digits38, ESTIMATE, Evaluation, Mode, evaluate, read_cell,
+};
+use common::evaluate::{power, read};
 use num_traits::{Signed, ToPrimitive};
 
 const SPARK: Mode = Mode {
@@ -65,6 +67,18 @@ fn it_has_the_rules_of_databricks() {
         ("CAST('2.5' AS DECIMAL(1, 0))", "3"),
         ("CAST('10' AS DECIMAL(1, 0))", "fails"),
         ("TRY_CAST('10' AS DECIMAL(1, 0))", "null"),
+        ("TRY_CAST('abc' AS DECIMAL(3, 2))", "null"),
+        ("CAST('1/2' AS DECIMAL(3, 2))", "fails"),
+        ("CAST('x' AS DOUBLE)", "fails"),
+        (
+            "CASE WHEN SIGN(CAST(NULL AS DOUBLE)) > 0 THEN 1 END",
+            "fails",
+        ),
+        (
+            "CASE WHEN TRUE THEN 1 ELSE APPROX_PERCENTILE(PI(), 0.5) END",
+            "1",
+        ),
+        ("COUNT(PI(), 1)", "unsupported"),
     ] {
         assert_eq!(shown(sql), expected, "{sql}");
     }
@@ -174,22 +188,32 @@ fn agrees(found: &Evaluation, value: Option<&str>, error: &str) -> bool {
     }
 }
 
-/// Whether a number has room in the type that the line names.
+/// Whether a value has the type that the line names. An integer can stand for a `DECIMAL` with
+/// room for it.
 fn fits(found: &Evaluation, result: &str) -> bool {
     let Evaluation::Value(cell) = found else {
         return true;
     };
-    let digits = result
-        .strip_prefix("decimal(")
-        .and_then(|it| it.strip_suffix(')'));
-    let Some((precision, scale)) = digits.and_then(|it| it.split_once(',')) else {
-        return cell.number().is_none();
-    };
-    let (precision, scale): (u32, u32) = (precision.parse().unwrap(), scale.parse().unwrap());
-    cell.number().is_none_or(|it| {
-        let size = it.abs() * read(&format!("1{}", "0".repeat(scale as usize)));
-        size.is_integer() && size < read(&format!("1{}", "0".repeat(precision as usize)))
-    })
+    if matches!(cell, Cell::Null) {
+        return true;
+    }
+    match Word::read(result) {
+        Word::Decimal(precision, scale) => {
+            let is_number = matches!(cell, Cell::Int(_) | Cell::Bigint(_) | Cell::Decimal { .. });
+            is_number
+                && cell.number().is_none_or(|it| {
+                    let size = it.abs() * power(scale.into());
+                    size.is_integer() && size < power(precision.into())
+                })
+        }
+        Word::Float => matches!(cell, Cell::Double(_)),
+        Word::Text => matches!(cell, Cell::Text(_)),
+        Word::Boolean => matches!(cell, Cell::Boolean(_)),
+        Word::Date => matches!(cell, Cell::Date(_)),
+        Word::Timestamp => matches!(cell, Cell::Timestamp(_)),
+        Word::Other => matches!(cell, Cell::Other(_)),
+        _ => false,
+    }
 }
 
 #[test]
@@ -212,7 +236,7 @@ fn every_written_line_gives_the_results() {
         for mode in [SPARK, KEPT] {
             let found = data.evaluate(case.sql, set, row, mode);
             if let Evaluation::Unsupported(what) = &found
-                && what == "an estimate"
+                && what == ESTIMATE
             {
                 assert!(case.error == "estimate" && !data.0[set].is_empty(), "{id}");
                 skipped.push(id);
@@ -321,4 +345,26 @@ fn broken_sql_gives_something_else() {
             );
         }
     }
+}
+
+#[test]
+fn different_digits_are_not_compared_to_count() {
+    let data = Data::new();
+    let counted = "CASE WHEN `f_flag` THEN `f_amount` ELSE CAST('1' AS DECIMAL(1, 0)) END";
+    let found = data.evaluate(
+        &format!("COUNT(DISTINCT {counted})"),
+        "duplicates",
+        None,
+        SPARK,
+    );
+    assert!(matches!(found, Evaluation::Unsupported(_)), "{found:?}");
+    let found = data.evaluate(&format!("COUNT({counted})"), "duplicates", None, SPARK);
+    assert_eq!(found.to_string(), "5");
+}
+
+#[test]
+fn a_date_is_no_text() {
+    let data = Data::new();
+    let found = data.evaluate("`ORDERED`", "one", Some("1"), SPARK);
+    assert!(fits(&found, "date") && !fits(&found, "text"));
 }
