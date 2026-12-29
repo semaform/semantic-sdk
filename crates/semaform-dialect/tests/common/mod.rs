@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "each test file uses some of this")]
 
 pub mod cases;
+pub mod evaluate;
 
 use std::collections::HashMap;
 use std::sync::Arc;

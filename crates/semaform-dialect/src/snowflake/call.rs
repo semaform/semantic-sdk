@@ -17,6 +17,9 @@ impl Walk<'_> {
             let message = "window functions are not supported for Snowflake yet";
             return Err(self.no_equivalent(at, message));
         }
+        if call.filter.is_some() {
+            return Err(self.no_equivalent(at, "`FILTER` cannot be written yet"));
+        }
         match (function, &call.arguments) {
             (Function::Agg, Arguments::Ordinary(items)) => self.metric(items, at),
             (Function::Sum, Arguments::Ordinary(items)) => {

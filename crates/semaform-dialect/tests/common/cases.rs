@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use semaform_dialect::snowflake::{Error, Refused, Rendered, Type, render};
 use semaform_expr::Owner;
 
+use super::evaluate::{Cell, Columns, Digits, read};
 use super::{ADDED, Shop, checked, owner};
 
 pub const MODEL: &str = include_str!("../cases/model.yaml");
@@ -145,6 +146,28 @@ pub fn rows() -> HashMap<&'static str, Vec<(&'static str, Row)>> {
     sets
 }
 
+/// The cells of a row, by the names of the columns. Dates and times are left out.
+pub fn cells(row: &Row) -> Columns {
+    let cells = columns_of("orders").filter_map(|(name, column_type)| {
+        let text = row.get(&name)?.clone();
+        let cell = match column_type {
+            Type::Number { precision, scale } => Cell::Number {
+                value: text.map(|it| read(&it)),
+                digits: Digits {
+                    before: (precision - scale).into(),
+                    after: scale.into(),
+                },
+            },
+            Type::Float => Cell::Double(text.map(|it| it.parse().expect("a number"))),
+            Type::Text => Cell::Text(text),
+            Type::Boolean => Cell::Boolean(text.map(|it| it == "true")),
+            _ => return None,
+        };
+        Some((name, cell))
+    });
+    cells.collect()
+}
+
 fn columns_of(dataset: &'static str) -> impl Iterator<Item = (String, Type)> {
     let columns = lines(COLUMNS).filter(move |it| it[0] == dataset);
     columns.map(|it| (it[1].to_owned(), read_type(it[2])))
@@ -219,6 +242,26 @@ impl Setting {
             owner,
             document,
         })
+    }
+
+    /// A field over a dataset with just these columns, whose names are in lower case.
+    pub fn small(expression: &str, columns: &[(&str, Type)]) -> Self {
+        let document = format!(
+            "version: \"0.3.0.dev0\"\nname: m\ndatasets:\n  - name: t\n    source: s.t\n    \
+             fields:\n      - {{name: {ADDED}, expression: {{sql: \"{expression}\"}}}}\n"
+        );
+        let model = checked(&document).unwrap_or_else(|it| panic!("{it}\n{expression}"));
+        let columns = columns
+            .iter()
+            .map(|(name, it)| (("t".to_owned(), name.to_uppercase()), *it));
+        Self {
+            owner: owner(&model, ADDED),
+            shop: Shop {
+                model,
+                columns: columns.collect(),
+            },
+            document,
+        }
     }
 
     pub fn render(&self) -> Result<Rendered, Refused> {

@@ -5,6 +5,8 @@ mod common;
 use std::collections::{HashMap, HashSet};
 
 use common::cases::*;
+use common::evaluate::{Cell, Evaluation, Products, evaluate, read};
+use num_traits::{Signed, ToPrimitive, Zero};
 use semaform_dialect::Code;
 
 #[test]
@@ -82,6 +84,90 @@ fn ids_match_in_all_files() {
     }
 }
 
+/// Whether a cell is what the file says.
+fn agrees(cell: &Cell, outcome: &Outcome, error: &str) -> bool {
+    let Some(text) = &outcome.value else {
+        return cell.is_null();
+    };
+    match cell {
+        Cell::Number {
+            value: Some(value), ..
+        } => {
+            let far = (value - read(text)).abs();
+            match outcome.comparison {
+                "exact" => far.is_zero(),
+                "within" => far <= read(error),
+                _ => false,
+            }
+        }
+        Cell::Double(Some(value)) => {
+            let expected = read(text).to_f64().expect("a number");
+            outcome.comparison == "floating" && (value - expected).abs() <= 1e-9 * expected.abs()
+        }
+        Cell::Boolean(Some(it)) => it.to_string() == *text,
+        Cell::Text(Some(it)) => it == text,
+        _ => false,
+    }
+}
+
+#[test]
+fn results_agree_with_the_written_sql() {
+    let sets = rows();
+    let expected: HashMap<_, _> = expected().into_iter().collect();
+    let (mut wrong, mut skipped) = (Vec::new(), Vec::new());
+    for outcome in results() {
+        let case = &expected[outcome.id];
+        assert!(case.is_written(), "{} has a result", outcome.id);
+        if outcome.value.as_deref() == Some("open") {
+            continue;
+        }
+        let Some(number) = outcome.row else {
+            continue;
+        };
+        let row = sets[outcome.set].iter().find(|it| it.0 == number);
+        let cells = cells(&row.expect("a row").1);
+        for products in [Products::Rounded, Products::Cut] {
+            let is_right = match evaluate(case.sql, &cells, products) {
+                Evaluation::Value(cell) => agrees(&cell, &outcome, case.error),
+                Evaluation::Fails(_) => outcome.value.as_deref() == Some("error"),
+                Evaluation::Unsupported(_) => {
+                    if !skipped.contains(&outcome.id) {
+                        skipped.push(outcome.id);
+                    }
+                    true
+                }
+            };
+            if !is_right {
+                let found = evaluate(case.sql, &cells, products);
+                wrong.push(format!(
+                    "{} {} {number}: {:?}, found {found:?}",
+                    outcome.id, outcome.set, outcome.value
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(skipped, NOT_EVALUATED);
+}
+
+/// Written cases with something that the evaluator does not know, such as dates.
+const NOT_EVALUATED: &[&str] = &[
+    "name-other",
+    "is-null-other",
+    "not-between-dates",
+    "like",
+    "not-ilike",
+    "date-text",
+    "date-distinct",
+    "timestamp-date-text",
+    "timestamp-date",
+    "time-text",
+    "offset-timestamps",
+    "literal-date",
+    "literal-time",
+    "literal-timestamp",
+];
+
 /// The state of each rule in the evidence. It is open if one of its rows is.
 fn rules() -> HashMap<&'static str, &'static str> {
     let mut rules = HashMap::new();
@@ -92,9 +178,14 @@ fn rules() -> HashMap<&'static str, &'static str> {
         };
         let name = name.trim_end_matches('`');
         assert!(["documented", "run", "open"].contains(&state), "{row}");
+        assert!(quote.len() > 5, "{row}");
         if state != "open" {
+            let date = date.trim_end_matches(" |");
+            let is_digit = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
+            assert!(date.len() == 10 && date.split('-').all(is_digit), "{row}");
+        }
+        if state == "documented" {
             assert!(url.starts_with("<https://docs.snowflake.com/"), "{row}");
-            assert!(quote.len() > 5 && date.starts_with("2026-12-"), "{row}");
         }
         let known = rules.entry(name).or_insert(state);
         if state == "open" {
@@ -136,7 +227,6 @@ fn each_code_has_a_case_at_an_exact_place() {
             &Code::BlockedMetric,
             &Code::TooLong,
             &Code::UnknownOwner,
-            &Code::TooInexact,
         ]
     );
 }

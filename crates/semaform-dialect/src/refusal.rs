@@ -1,5 +1,6 @@
 //! Why an expression is not written.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use semaform_expr::{ExprId, Owner};
@@ -116,22 +117,25 @@ impl std::error::Error for Refused {}
 
 /// Collects refusals.
 #[derive(Debug, Default)]
-pub(crate) struct Refusals(Vec<Refusal>);
+pub(crate) struct Refusals {
+    list: Vec<Refusal>,
+    seen: HashSet<(Code, Owner, Option<ExprId>)>,
+}
 
 impl Refusals {
     /// Adds one, unless the same part has it already.
     pub(crate) fn push(&mut self, refusal: Refusal) {
-        let same = |it: &Refusal| {
-            (it.code, it.owner, it.part) == (refusal.code, refusal.owner, refusal.part)
-        };
-        if !self.0.iter().any(same) {
-            self.0.push(refusal);
+        if self
+            .seen
+            .insert((refusal.code, refusal.owner, refusal.part))
+        {
+            self.list.push(refusal);
         }
     }
 
     /// Something has to be refused.
     pub(crate) fn into_refused(self) -> Refused {
-        let mut refusals = self.0;
+        let mut refusals = self.list;
         refusals.sort_by_key(|it| it.place.map(|place| place.start.offset));
         let omitted = refusals.len().saturating_sub(MAX_REFUSALS);
         refusals.truncate(MAX_REFUSALS);
