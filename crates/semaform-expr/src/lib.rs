@@ -321,6 +321,7 @@ pub use check::require::{Requirement, RequirementKind, RequirementSubject};
 pub use check::types::{Basis, Family, Nullability, TypeEvidence, ValueType};
 pub use check::{CheckError, Checked, check, check_with};
 pub use error::{Code, Diagnostic, ParseError, Report, Subject};
+pub use names::excerpt;
 pub use resolve::ids::{
     DatasetId, DatasetMetricId, FieldId, KeyId, MetricId, ModelMetricId, RelationshipId,
 };

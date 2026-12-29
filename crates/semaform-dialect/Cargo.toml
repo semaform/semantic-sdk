@@ -2,6 +2,11 @@
 name = "semaform-dialect"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 # Not taken from the workspace, so that a release does not include it.
 publish = false
+
+[dependencies]
+semaform-expr = { path = "../semaform-expr", version = "0.1.0" }
+semaform-model = { path = "../semaform-model", version = "0.1.0" }

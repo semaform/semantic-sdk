@@ -128,7 +128,11 @@ pub(crate) fn shortened(name: &str) -> String {
 }
 
 /// Text made safe and short enough to quote in a message.
-pub(crate) fn excerpt(text: &str) -> String {
+///
+/// Control characters are escaped, and at most 80 characters are kept. If some were left
+/// out, it ends with `…`.
+#[must_use]
+pub fn excerpt(text: &str) -> String {
     let mut short = String::new();
     let mut length = 0;
     for c in text.chars() {
@@ -158,6 +162,16 @@ mod tests {
         };
         assert_eq!(as_written(&name.parts[0]), text);
         SqlName::written(&name.parts[0])
+    }
+
+    #[test]
+    fn excerpts_are_short_and_safe() {
+        assert_eq!(excerpt("a\u{7}b\n"), "a\\u{7}b\\n");
+        assert_eq!(excerpt(&"é".repeat(80)), "é".repeat(80));
+        assert_eq!(
+            excerpt(&"é".repeat(200)),
+            format!("{}\u{2026}", "é".repeat(80))
+        );
     }
 
     #[test]

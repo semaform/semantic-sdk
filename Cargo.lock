@@ -1132,6 +1132,10 @@ dependencies = [
 [[package]]
 name = "semaform-dialect"
 version = "0.1.0"
+dependencies = [
+ "semaform-expr",
+ "semaform-model",
+]
 
 [[package]]
 name = "semaform-expr"

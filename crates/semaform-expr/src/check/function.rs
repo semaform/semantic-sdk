@@ -72,6 +72,11 @@ impl Function {
         signature(name).map(|it| it.function)
     }
 
+    /// The name of every function, in upper case. A function can have several.
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        TABLE.iter().map(|it| it.name)
+    }
+
     /// The function that a call names. `None` if the name is quoted, since the language has
     /// no quoted functions.
     #[must_use]
@@ -661,6 +666,7 @@ mod tests {
         let known: BTreeSet<_> = TABLE.iter().map(|row| row.name).collect();
         assert_eq!(known, listed);
         assert_eq!(known.len(), TABLE.len());
+        assert!(Function::names().eq(TABLE.iter().map(|row| row.name)));
         for name in known {
             assert!(Function::named(name).is_some(), "{name}");
             assert_eq!(Function::named(&name.to_lowercase()), Function::named(name));
