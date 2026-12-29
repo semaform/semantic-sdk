@@ -39,9 +39,18 @@ copy_files() {
     sed -n 's|/[^/]*$||p' "$2.files" | sort -u | (cd "$2" && tr '\n' '\0' | xargs -0 mkdir -p)
     # Not with tar, which changes letters with accents on macOS.
     while IFS= read -r file; do
+        if [ -L "$1/$file" ]; then
+            echo "$file is a link, which is not copied" >&2
+            return 1
+        fi
         if [ -f "$1/$file" ]; then cp -p "$1/$file" "$2/$file"; fi
     done <"$2.files"
     rm "$2.files"
+}
+
+# The SHA-256 checksum of a file.
+checksum() {
+    if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
 }
 
 # The version of CRATE in the workspace FOLDER.
@@ -90,7 +99,7 @@ finish() {
                 printf '%s\tNOT RUN\tan earlier step failed\n' "$each" >>"$results"
         done
         echo
-        awk -F '\t' '{ printf "%-16s %-8s %s\n", $1, $2, $3 }' "$results"
+        awk -F '\t' '{ printf "%-34s %-8s %s\n", $1, $2, $3 }' "$results"
     fi
     rm -rf "$work"
     exit "$finished"
@@ -135,4 +144,138 @@ no_configuration_above() {
         test "$above" != / || return 0
         above=$(dirname "$above")
     done
+}
+
+# The version of CRATE that is being checked. `versions` is a file with a crate and its version on
+# each line, and `unpacked` the folder with all packages.
+candidate() {
+    awk -F '\t' -v name="$1" '$1 == name { print $2; found = 1 } END { exit !found }' "$versions"
+}
+
+# overrides FOLDER CRATE...: makes Cargo take the crates from their packages in this folder. This
+# is a file, because some tools start Cargo themselves and would not pass arguments on.
+overrides() {
+    folder=$1
+    shift
+    mkdir -p "$folder/.cargo"
+    {
+        echo '[patch.crates-io]'
+        for each in "$@"; do
+            echo "$each = { path = '$unpacked/$each-$(candidate "$each")' }"
+        done
+    } >"$folder/.cargo/config.toml"
+}
+
+# same_source FOLDER CRATE...: the approved crates that a build in the folder uses are all there
+# once, in the version being checked and from their packages. The named ones have to be there.
+same_source() {
+    folder=$1
+    shift
+    (cd "$folder" && cargo metadata --format-version 1) >"$work/graph.json" || return 1
+    wrong=
+    for each in $(cut -f 1 "$versions"); do
+        jq -r --arg name "$each" '.packages[] | select(.name == $name)
+            | "\(.version) from \(.source // .manifest_path)"' "$work/graph.json" >"$work/found"
+        version=$(candidate "$each")
+        case $(wc -l <"$work/found" | tr -d ' ') in
+            0)
+                for needed in "$@"; do
+                    if [ "$needed" = "$each" ]; then
+                        echo "$each is not used" >&2
+                        wrong=yes
+                    fi
+                done
+                ;;
+            1)
+                read -r found <"$work/found"
+                if [ "$found" != "$version from $unpacked/$each-$version/Cargo.toml" ] &&
+                    [ "$found" != "$version from $(cd "$folder" && pwd -P)/Cargo.toml" ]; then
+                    echo "$each is $found, and not the package of $version" >&2
+                    wrong=yes
+                fi
+                ;;
+            *)
+                echo "$each is used more than once:" >&2
+                cat "$work/found" >&2
+                wrong=yes
+                ;;
+        esac
+    done
+    test -z "$wrong"
+}
+
+# inventory FOLDER CRATE [ARGUMENT...]: lists all tests as target, name, and `ignored` or `-`.
+inventory() {
+    folder=$1 crate=$2
+    shift 2
+    (cd "$folder" && cargo test "$@" --no-run --message-format=json --target-dir "$build") \
+        >"$work/messages" || return 1
+    jq -r 'select(.executable and .profile.test) | .target as $t
+        | [(if $t.kind[0] == "test" then "test/" + $t.name else "lib" end), .executable]
+        | @tsv' "$work/messages" >"$work/programs" || return 1
+    : >"$work/tests.all"
+    while IFS='	' read -r target program; do
+        for only in "" --ignored; do
+            "$program" --list --format terse $only >"$work/list" || return 1
+            sed -n "s/: test\$//p" "$work/list" |
+                awk -v target="$target" -v only="$only" '{ print target "\t" $0 "\t" (only ? "ignored" : "-") }'
+        done >>"$work/tests.all"
+    done <"$work/programs"
+    for only in "" --ignored; do
+        (cd "$folder" && cargo test --doc "$@" --target-dir "$build" -- --list --format terse $only) \
+            >"$work/list" || return 1
+        sed -n "s/: test\$//p" "$work/list" | sed "s|^crates/$crate/||" |
+            awk -v only="$only" '{ print "doc\t" $0 "\t" (only ? "ignored" : "-") }' >>"$work/tests.all"
+    done
+    # An ignored test is in both lists. It is kept once, as ignored.
+    awk -F '\t' -v OFS='\t' '{ key = $1 OFS $2; if (!(key in state) || $3 == "ignored") state[key] = $3 }
+        END { for (key in state) print key, state[key] }' "$work/tests.all" | LC_ALL=C sort
+}
+
+# account_for_tests CRATE WORKSPACE PACKAGE LIST: prints each test that is in the workspace and not
+# in the package, or that is ignored, and that the list does not explain, and each wrong entry.
+account_for_tests() {
+    awk -F '\t' -v crate="$1" '
+        function told(key) { return crate " " substr(key, 1, index(key, FS) - 1) " " substr(key, index(key, FS) + 1) }
+        FILENAME == ARGV[1] { workspace[$1 FS $2] = 1; next }
+        FILENAME == ARGV[2] { package[$1 FS $2] = $3; next }
+        /^#/ || /^[ \t]*$/ { next }
+        {
+            count = split($0, cell, / [|] /)
+            if (count != 5 || cell[5] == "") { print "not-run.txt has a wrong line: " $0; next }
+            if (cell[1] == crate) { kind[cell[2] FS cell[3]] = cell[4]; target[cell[2] FS cell[3]] = cell[2] }
+        }
+        END {
+            for (key in workspace) if (!(key in package) && kind[key] != "left out")
+                print told(key) " is not in the package"
+            for (key in package) {
+                if (!(key in workspace)) print told(key) " is only in the package"
+                if (package[key] == "ignored" && kind[key] != "ignored" && kind[key] !~ /^started by /)
+                    print told(key) " is ignored"
+            }
+            for (key in target) {
+                if (kind[key] == "left out") {
+                    if (!(key in workspace) || key in package) print told(key) " is not left out"
+                } else if (kind[key] == "ignored" || kind[key] ~ /^started by /) {
+                    if (package[key] != "ignored") print told(key) " is not ignored"
+                    starter = target[key] FS substr(kind[key], 12)
+                    if (kind[key] != "ignored" && package[starter] != "-")
+                        print told(key) " cannot be " kind[key]
+                } else print told(key) " has the unknown kind " kind[key]
+            }
+        }' "$2" "$3" "$4" | LC_ALL=C sort
+}
+
+# The tests of the approved crates that do not run in a package, each with the reason.
+not_run_tests() {
+    awk -F ' [|] ' -v OFS='\t' '!/^#/ && ($4 == "left out" || $4 == "ignored") { print $1 " " $3, $5 }' \
+        "$here/not-run.txt"
+}
+
+# A lock file without the lines that say where the approved crates come from.
+without_sources() {
+    awk -v names="$(cut -f 1 "$versions" | tr '\n' ' ')" '
+        /^name = / { ours = index(" " names, " " substr($3, 2, length($3) - 2) " ") }
+        ours && /^(source|checksum) = / { next }
+        { print }' "$1"
 }

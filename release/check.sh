@@ -21,8 +21,8 @@ root=$(cd "$here/.." && pwd -P)
 steps='copy
 list
 package
-contents
 private words
+contents
 tests
 outside program
 lowest Rust'
@@ -65,11 +65,15 @@ fi
 
 work_folder
 if [ -n "$out" ]; then
-    mkdir -p "$out"
+    made=
+    if [ ! -d "$out" ]; then
+        made=yes
+        mkdir -p "$out"
+    fi
     out=$(cd "$out" && pwd -P)
     case $out/ in
         "$root"/*)
-            rmdir "$out" 2>/dev/null || true
+            if [ -n "$made" ]; then rmdir "$out"; fi
             step= results=/dev/null
             die "$out is inside the repository"
             ;;
@@ -86,7 +90,9 @@ results=$out/results.tsv
 no_configuration_above "$out"
 clean_env
 : >"$results"
-source=$out/source packages=$out/packages unpacked=$out/unpacked
+source=$out/source packages=$out/packages unpacked=$out/unpacked versions=$out/versions.tsv
+# The tests of this script share the built dependencies.
+build=${SEMAFORM_BUILD:-$work/build}
 crates=$(approved)
 
 # Without the version in the folder's name.
@@ -99,7 +105,8 @@ if [ "$mode" = release ]; then
     commit=$(git -C "$root" rev-parse --verify "$commit^{commit}") || die "there is no such commit"
     git clone -q --no-hardlinks --no-checkout "$root" "$source"
     git -C "$source" checkout -q --detach "$commit"
-    diff -r "$here" "$source/release" >&2 || die "the scripts are not those of the commit"
+    # What differs is not shown, since it could be private.
+    diff -r "$here" "$source/release" >/dev/null 2>&1 || die "the scripts are not those of the commit"
 else
     changes=$(git -C "$root" status --porcelain)
     if [ -n "$changes" ] && [ -z "$dirty" ]; then
@@ -153,7 +160,9 @@ for crate in $crates; do set -- "$@" -p "$crate"; done
     die "cargo package failed, see above"
 mkdir "$packages" "$unpacked" "$out/contents"
 for crate in $crates; do
-    name=$crate-$(version_of "$source" "$crate")
+    version=$(version_of "$source" "$crate")
+    printf '%s\t%s\n' "$crate" "$version" >>"$versions"
+    name=$crate-$version
     cp "$work/package/package/$name.crate" "$packages/"
     tar -xzf "$packages/$name.crate" -C "$unpacked"
     (cd "$unpacked/$name" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) \
@@ -238,15 +247,7 @@ contents_of() {
 }
 
 if wants 4; then
-    begin contents
-    : >"$work/problems"
-    for each in $crates; do contents_of "$each"; done
-    look_for "a home folder" '(/Users|/home)/[A-Za-z0-9_.-]+|[A-Z]:\\+Users\\+[A-Za-z0-9_.-]+'
-    look_for "a private key" '-----BEGIN [A-Z ]*PRIVATE KEY'
-    look_for "a mail address" '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
-    if [ -s "$work/problems" ]; then die "$(cat "$work/problems")"; fi
-    pass
-
+    # This comes first, because later messages have names of files.
     begin "private words"
     if [ -z "${SEMAFORM_PRIVATE_WORDS:-}" ]; then
         test "$mode" = rehearsal || die "a release needs SEMAFORM_PRIVATE_WORDS"
@@ -256,23 +257,85 @@ if wants 4; then
         grep -v '^[[:space:]]*$' "$SEMAFORM_PRIVATE_WORDS" >"$work/words" ||
             die "the file with the private words is empty"
         # Neither the words nor the lines are shown, since the output can be public.
-        found=$(cd "$unpacked" && {
-            grep -rniF -f "$work/words" . | cut -d : -f 1,2 | plain_names | grep -viF -f "$work/words"
-            find . -type f | grep -iF -f "$work/words" | plain_names |
-                sed 's|^\([^/]*\)/.*|the name of a file in \1|'
-        } || true)
-        test -z "$found" || die "a private word is in
-$found"
+        : >"$work/problems"
+        for crate in $crates; do
+            cd "$unpacked/$crate-$(candidate "$crate")"
+            { grep -rniF -f "$work/words" . || true; } | cut -d : -f 1,2 | sed 's|^\./||' |
+                while IFS= read -r place; do
+                    if printf '%s\n' "$place" | grep -qiF -f "$work/words"; then
+                        place="a file whose name has one too"
+                    fi
+                    problem "a private word is in $crate/$place"
+                done
+            if find . | sed 's|^\./||' | grep -qiF -f "$work/words"; then
+                problem "a private word is in the name of a file in $crate"
+            fi
+        done
+        cd "$out"
+        if [ -s "$work/problems" ]; then die "$(sort -u "$work/problems")"; fi
         pass
     fi
+
+    begin contents
+    : >"$work/problems"
+    for each in $crates; do contents_of "$each"; done
+    look_for "a home folder" '(/Users|/home)/[A-Za-z0-9_.-]+|[A-Z]:\\+Users\\+[A-Za-z0-9_.-]+'
+    look_for "a private key" '-----BEGIN [A-Z ]*PRIVATE KEY'
+    look_for "a mail address" '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+    if [ -s "$work/problems" ]; then die "$(cat "$work/problems")"; fi
+    pass
 else
-    for each in contents "private words"; do
+    for each in "private words" contents; do
         step=$each
         not_run "not asked for"
     done
 fi
 
-for each in 5:tests "6:outside program" "7:lowest Rust"; do
+if wants 5; then
+    begin tests
+    : >"$work/problems"
+    for crate in $crates; do
+        name=$crate-$(candidate "$crate")
+        # A copy, so that the unpacked package stays as it is.
+        mkdir -p "$work/tests"
+        cp -R "$unpacked/$name" "$work/tests/"
+        needed=$(jq -r --arg name "$crate" '.packages[] | select(.name == $name)
+            | .dependencies[] | select(.path) | .name' "$work/workspace.json" | sort -u)
+        locked=--locked
+        if [ -n "$needed" ]; then
+            # The lock file changes, because these come from a folder and not from crates.io.
+            locked=
+            overrides "$work/tests/$name" $needed
+        fi
+        inventory "$source" "$crate" -p "$crate" --locked >"$work/$crate.workspace"
+        inventory "$work/tests/$name" "$crate" $locked >"$work/$crate.package"
+        account_for_tests "$crate" "$work/$crate.workspace" "$work/$crate.package" \
+            "$here/not-run.txt" >>"$work/problems"
+    done
+    if [ -s "$work/problems" ]; then die "$(cat "$work/problems")"; fi
+    for crate in $crates; do
+        name=$crate-$(candidate "$crate")
+        same_source "$work/tests/$name" "$crate" || die "another $crate or one it needs was used"
+        locked=--locked
+        if [ -e "$work/tests/$name/.cargo/config.toml" ]; then locked=; fi
+        (cd "$work/tests/$name" && cargo test $locked --target-dir "$build") >"$work/output" 2>&1 || {
+            grep -vE '^ *(Compiling|Downloaded|Running) |\.\.\. ok$' "$work/output" | tail -n 60 >&2
+            die "the tests of the package $name fail"
+        }
+        without_sources "$unpacked/$name/Cargo.lock" >"$work/before"
+        without_sources "$work/tests/$name/Cargo.lock" | diff "$work/before" - >&2 ||
+            die "the tests of $name ran with other dependencies than those in its lock file"
+        echo "$name: $(awk '/^test result: ok/ { sum += $4 } END { print sum }' "$work/output") passed"
+    done >"$work/summary" || exit 1
+    cat "$work/summary" >&2
+    pass "$(paste -sd , - <"$work/summary" | sed 's/,/, /g')"
+    not_run_tests | while IFS='	' read -r step reason; do not_run "$reason"; done
+else
+    step=tests
+    not_run "not asked for"
+fi
+
+for each in "6:outside program" "7:lowest Rust"; do
     step=${each#*:}
     if wants "${each%%:*}"; then not_run "not built yet"; else not_run "not asked for"; fi
 done

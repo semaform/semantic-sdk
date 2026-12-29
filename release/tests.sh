@@ -9,9 +9,12 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 . "$here/lib.sh"
+export SEMAFORM_BUILD
 
 all=$(sed -n 's/^test_\([a-z0-9_]*\)() {$/\1/p' "$here/tests.sh")
 folder=$(mktemp -d)
+folder=$(cd "$folder" && pwd -P)
+SEMAFORM_BUILD=$folder/build
 trap 'rm -rf "$folder"' EXIT
 trap 'exit 130' INT TERM
 
@@ -138,6 +141,14 @@ expect() {
     grep -qF -- "${3:-}" "$mine/output" || fail "'$3' is not in: $(tail -20 "$mine/output")"
 }
 
+# Leaves only `semaform-model` to check, which is quicker.
+only_the_model() {
+    echo semaform-model >"$copy/release/crates.txt"
+    for other in expr adbc; do
+        replace "crates/semaform-$other/Cargo.toml" 'publish.workspace = true' 'publish = false'
+    done
+}
+
 # replace FILE OLD NEW: replaces a text that has to be there.
 replace() {
     python3 -I - "$copy/$1" "$2" "$3" <<'PY'
@@ -252,10 +263,11 @@ test_a_release_uses_its_own_lists() {
     repository
     allow_publishing "$copy"
     commit_all
-    echo 'semaform-model/src/lib.rs | x | y' >>"$copy/release/allowed-text.txt"
+    echo 'semaform-model/src/lib.rs | QXZQ | y' >>"$copy/release/allowed-text.txt"
     echo word-that-is-nowhere >"$mine/words"
     SEMAFORM_PRIVATE_WORDS=$mine/words check --release HEAD
     expect copy failed "the scripts are not those of the commit"
+    if grep -q QXZQ "$mine/output"; then fail "the text is shown"; fi
 }
 
 test_unnamed_fixture() {
@@ -303,6 +315,12 @@ test_a_private_word_in_a_name() {
     SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
     expect "private words" failed "the name of a file in semaform-model"
     if grep -qi 'secret-name' "$mine/output" "$mine/out/results.tsv"; then fail "the word is shown"; fi
+    expect contents "NOT RUN"
+    # A word that is also in the place where it was found.
+    printf '// semaform-model/src/\n' >>"$copy/crates/semaform-model/src/lib.rs"
+    printf 'semaform-model/src/\n' >"$mine/words"
+    SEMAFORM_PRIVATE_WORDS=$mine/words check --allow-dirty --steps 1-4
+    expect "private words" failed "a private word is in semaform-model/src/lib.rs:"
 }
 
 test_private_words() {
@@ -365,6 +383,10 @@ test_out_in_the_repository_is_refused() {
         fail "it was accepted"
     fi
     grep -q 'is inside the repository' "$mine/output" || fail "$(cat "$mine/output")"
+    test ! -e "$copy/artifacts" || fail "a folder is left"
+    mkdir "$copy/artifacts"
+    if sh "$copy/release/check.sh" --steps 1-3 --out "$copy/artifacts" 2>/dev/null; then fail "again"; fi
+    test -d "$copy/artifacts" || fail "the caller's folder is gone"
 }
 
 test_wrong_arguments() {
@@ -376,6 +398,126 @@ test_wrong_arguments() {
     done
     check --release ""
     test "$status" -eq 2 || fail "an empty commit gives $status"
+}
+
+test_lost_test() {
+    repository
+    only_the_model
+    replace crates/semaform-model/Cargo.toml '    "/tests/*.rs",' '    "/tests/*.rs",
+    "!/tests/public_api.rs",'
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "semaform-model test/public_api "
+    grep -q ' is not in the package$' "$mine/output"
+}
+
+test_new_ignored_test() {
+    repository
+    only_the_model
+    printf '\n#[test]\n#[ignore]\nfn never_runs() {}\n' >>"$copy/crates/semaform-model/tests/public_api.rs"
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "semaform-model test/public_api never_runs is ignored"
+}
+
+test_old_entries() {
+    repository
+    replace release/not-run.txt '| databricks | ignored' '| no_such_test | ignored'
+    replace release/not-run.txt 'started by environment_variables' 'started by nobody'
+    echo 'semaform-adbc | test/open | a_failure_before_any_option | ignored | wrong' >>"$copy/release/not-run.txt"
+    echo 'semaform-adbc | test/open | a_failure_before_any_option | left out' >>"$copy/release/not-run.txt"
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "semaform-adbc test/real_drivers no_such_test is not ignored"
+    for text in "test/real_drivers databricks is ignored" "cannot be started by nobody" \
+        "test/open a_failure_before_any_option is not ignored" "not-run.txt has a wrong line"; do
+        expect tests failed "$text"
+    done
+}
+
+test_reads_outside() {
+    repository
+    only_the_model
+    printf '\n#[test]\nfn reads_outside() {\n    std::fs::read_to_string("../../SECURITY.md").unwrap();\n}\n' \
+        >>"$copy/crates/semaform-model/tests/public_api.rs"
+    check --allow-dirty --steps 1-3,5
+    expect tests failed "reads_outside"
+    expect tests failed "the tests of the package semaform-model-0.1.0 fail"
+}
+
+test_other_version() {
+    repository
+    replace Cargo.toml 'version = "0.1.0"' 'version = "0.7.0"'
+    replace crates/semaform-expr/Cargo.toml 'version = "0.1.0"' 'version = "0.7.0"'
+    (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
+    check --allow-dirty --steps 1-5
+    expect tests passed "semaform-expr-0.7.0"
+    expect "semaform-adbc duckdb" "NOT RUN"
+}
+
+test_lost_documentation_test() {
+    work=$mine/work build=$SEMAFORM_BUILD
+    mkdir -p "$work" "$mine/a/src"
+    printf '[package]\nname = "a"\nversion = "0.0.0"\nedition = "2024"\n' >"$mine/a/Cargo.toml"
+    printf '//! ```\n//! assert!(true);\n//! ```\n#[test]\nfn one() {}\n' >"$mine/a/src/lib.rs"
+    inventory "$mine/a" a >"$mine/before"
+    sed 's/^\/\/! ```$/\/\/! ```text/' "$mine/a/src/lib.rs" >"$mine/new"
+    mv "$mine/new" "$mine/a/src/lib.rs"
+    inventory "$mine/a" a >"$mine/after"
+    : >"$mine/list"
+    account_for_tests a "$mine/before" "$mine/after" "$mine/list" >"$mine/found"
+    test "$(cat "$mine/found")" = "a doc src/lib.rs - (line 1) is not in the package" ||
+        fail "$(cat "$mine/before" "$mine/found")"
+}
+
+# A small world without a network: a tiny `semaform-model` 0.1.0 as a package, a registry in place
+# of crates.io that has it in 0.1.0 and 0.1.1, and a program that asks for the version $1.
+small_world() {
+    work=$mine/work unpacked=$mine/unpacked versions=$mine/versions program=$mine/program
+    mkdir -p "$work" "$mine/registry/index/se/ma" "$program/src"
+    printf 'semaform-model\t0.1.0\n' >"$versions"
+    for version in 0.1.1 0.1.0; do
+        package=$unpacked/semaform-model-$version
+        mkdir -p "$package/src"
+        printf '[package]\nname = "semaform-model"\nversion = "%s"\nedition = "2024"\n' "$version" \
+            >"$package/Cargo.toml"
+        : >"$package/src/lib.rs"
+        (cd "$package" && cargo package --quiet --no-verify --target-dir "$mine/target") 2>/dev/null
+        file=$mine/registry/semaform-model-$version.crate
+        cp "$mine/target/package/semaform-model-$version.crate" "$file"
+        printf '{"name":"semaform-model","vers":"%s","deps":[],"cksum":"%s","features":{},"yanked":false}\n' \
+            "$version" "$(checksum "$file")" >>"$mine/registry/index/se/ma/semaform-model"
+    done
+    printf '[package]\nname = "program"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nsemaform-model = "%s"\n' \
+        "$1" >"$program/Cargo.toml"
+    echo 'fn main() {}' >"$program/src/main.rs"
+    # The registry stands in a folder above, so that `overrides` writes a file of its own.
+    mkdir "$mine/.cargo"
+    printf "[source.crates-io]\nreplace-with = 'small'\n[source.small]\nlocal-registry = '%s'\n" \
+        "$mine/registry" >"$mine/.cargo/config.toml"
+}
+
+test_other_source() {
+    small_world 0.1.0
+    if same_source "$program" semaform-model 2>"$mine/error"; then fail "it was accepted"; fi
+    grep -q "semaform-model is 0.1.1 from registry+https://github.com/rust-lang/crates.io-index" \
+        "$mine/error" || fail "$(cat "$mine/error")"
+    rm "$program/Cargo.lock"
+    overrides "$program" semaform-model
+    same_source "$program" semaform-model
+}
+
+test_a_missing_crate() {
+    small_world 0.1.0
+    sed '/semaform-model/d' "$program/Cargo.toml" >"$mine/new"
+    mv "$mine/new" "$program/Cargo.toml"
+    same_source "$program"
+    if same_source "$program" semaform-model 2>"$mine/error"; then fail "it was accepted"; fi
+    grep -q "semaform-model is not used" "$mine/error"
+}
+
+test_a_link_is_refused() {
+    repository
+    ln -s /etc/hosts "$copy/crates/semaform-model/tests/cases/link.yaml"
+    check --allow-dirty --steps 1-3
+    expect copy failed "link.yaml is a link"
 }
 
 failed=0

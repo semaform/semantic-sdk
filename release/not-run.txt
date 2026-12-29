@@ -1,0 +1,16 @@
+# Tests that do not run when a package is tested by itself, and why.
+#
+# crate | target | test | kind | reason
+#
+# The target is `lib`, `test/NAME` or `doc`. The kinds are:
+#
+#   left out          the package does not have it
+#   ignored           it needs something from outside
+#   started by NAME   another test runs it in a process of its own, so it does run
+semaform-adbc | test/docs | examples_are_valid | left out | reads docs/drivers.md of the repository
+semaform-adbc | test/real_drivers | databricks | ignored | needs the driver of Databricks
+semaform-adbc | test/real_drivers | duckdb | ignored | needs the library of DuckDB
+semaform-adbc | test/real_drivers | snowflake | ignored | needs the driver of Snowflake
+semaform-adbc | test/connections | child_reads_its_environment | started by environment_variables | needs variables of its own
+semaform-adbc | test/find | child_prints_folders | started by folders_of_the_environment | needs variables of its own
+semaform-adbc | test/open | child_fails_before_any_option | started by a_failure_before_any_option | ends its process
