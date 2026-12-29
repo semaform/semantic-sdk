@@ -18,6 +18,8 @@
 //!
 //! # What the caller has to do
 //!
+//! - Use Databricks Runtime 16.4 or later, and a schema whose default collation is
+//!   `UTF8_BINARY`.
 //! - **Create and query the view with ANSI mode on**, and check that it is. Without it, a number
 //!   out of range, or a division by zero, is null, and an aggregate leaves it out silently.
 //! - Leave `spark.sql.decimalOperations.allowPrecisionLoss` on, and

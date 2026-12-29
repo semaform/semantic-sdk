@@ -79,6 +79,12 @@ fn it_has_the_rules_of_databricks() {
             "1",
         ),
         ("COUNT(PI(), 1)", "unsupported"),
+        ("APPROX_COUNT_DISTINC(PI())", "unsupported"),
+        ("APPROX_PERCENTILE(PI(), 2)", "unsupported"),
+        (
+            "PERCENTILE_DISC(1.5) WITHIN GROUP (ORDER BY PI())",
+            "unsupported",
+        ),
         ("TIMESTAMP_NTZ'2024-01-15 10:bad:30:00'", "fails"),
         ("TIMESTAMP_NTZ'2024-01-15 -1:30:00'", "fails"),
     ] {
@@ -192,12 +198,13 @@ fn agrees(found: &Evaluation, value: Option<&str>, error: &str) -> bool {
 
 /// Whether a value has the type that the line names. An integer can stand for a `DECIMAL` with
 /// room for it.
-fn fits(found: &Evaluation, result: &str) -> bool {
+fn fits(found: &Evaluation, sql: &str, result: &str) -> bool {
     let Evaluation::Value(cell) = found else {
         return true;
     };
     if matches!(cell, Cell::Null) {
-        return true;
+        // Nothing in a plain `NULL` gives it a type. In other SQL something does.
+        return sql != "NULL" || result == "null";
     }
     match Word::read(result) {
         Word::Decimal(precision, scale) => {
@@ -245,10 +252,11 @@ fn every_written_line_gives_the_results() {
                 continue;
             }
             let is_right = match value.as_deref() {
+                _ if !fits(&found, case.sql, case.result) => false,
                 Some("open") => !matches!(found, Evaluation::Unsupported(_)),
                 value => agrees(&found, value, case.error),
             };
-            if !is_right || !fits(&found, case.result) {
+            if !is_right {
                 wrong.push(format!(
                     "{id} {set} {row:?} {mode:?}: {value:?}, found {found:?}\n    {}",
                     case.sql
@@ -368,5 +376,5 @@ fn different_digits_are_not_compared_to_count() {
 fn a_date_is_no_text() {
     let data = Data::new();
     let found = data.evaluate("`ORDERED`", "one", Some("1"), SPARK);
-    assert!(fits(&found, "date") && !fits(&found, "text"));
+    assert!(fits(&found, "", "date") && !fits(&found, "", "text"));
 }
