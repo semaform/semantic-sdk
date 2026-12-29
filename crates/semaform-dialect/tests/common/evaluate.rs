@@ -254,6 +254,14 @@ impl Evaluator<'_> {
                 }
             }
             ExprKind::Literal(Literal::Null) => Cell::Null,
+            // Its type is not documented, so nothing else can be done with it than count it.
+            ExprKind::Literal(Literal::Number(it)) => Cell::Number {
+                value: Some(read(it)),
+                digits: Digits {
+                    before: 0,
+                    after: 0,
+                },
+            },
             ExprKind::Literal(Literal::Boolean(it)) => Cell::Boolean(Some(*it)),
             ExprKind::Literal(Literal::String(it)) => {
                 let text = it.replace("\\\\", "\\");
@@ -509,7 +517,9 @@ impl Evaluator<'_> {
             }
             // The base comes first.
             ("LOG", [Cell::Double(a), Cell::Double(b)]) => {
-                if a.zip(*b).is_some_and(|(a, b)| a <= 0.0 || b <= 0.0) {
+                if a.zip(*b)
+                    .is_some_and(|(a, b)| a <= 0.0 || a == 1.0 || b <= 0.0)
+                {
                     return Err(Stop::Fails(Failure::NoLogarithm));
                 }
                 Ok(Cell::Double(a.zip(*b).map(|(a, b)| b.ln() / a.ln())))
@@ -624,16 +634,6 @@ impl Evaluator<'_> {
             rows: None,
             products: self.products,
         };
-        if name == "COUNT"
-            && let ExprKind::Case(case) = item.kind()
-            && let ExprKind::Literal(Literal::Number(_)) = case.branches[0].result.kind()
-        {
-            let is_met = rows
-                .iter()
-                .map(|it| of(it).truth(&case.branches[0].condition));
-            let is_met = is_met.collect::<Made<Vec<_>>>()?;
-            return count(is_met.iter().filter(|it| **it == Some(true)).count());
-        }
         let cells = rows.iter().map(|it| of(it).value(item));
         let mut cells = cells.collect::<Made<Vec<_>>>()?;
         cells.retain(|it| !it.is_null());

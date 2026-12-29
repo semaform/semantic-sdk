@@ -60,11 +60,20 @@ impl Expected {
     }
 }
 
+/// What a warehouse gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warehouse {
+    Snowflake,
+}
+
 /// By id, in the order of the file.
-pub fn expected() -> Vec<(&'static str, Expected)> {
-    let expected = lines(SNOWFLAKE).map(|cells| {
+pub fn expected_of(warehouse: Warehouse) -> Vec<(&'static str, Expected)> {
+    let file = match warehouse {
+        Warehouse::Snowflake => SNOWFLAKE,
+    };
+    let expected = lines(file).map(|cells| {
         let [id, sql, result, error, rules] = cells[..] else {
-            panic!("a line of snowflake.tsv: {cells:?}");
+            panic!("a line for {warehouse:?}: {cells:?}");
         };
         let rules = rules.split(' ').collect();
         let expected = Expected {
@@ -92,6 +101,8 @@ fn unescape(cell: &str) -> Text {
             '\\' => match chars.next() {
                 Some('t') => '\t',
                 Some('n') => '\n',
+                Some('v') => '\u{b}',
+                Some('f') => '\u{c}',
                 Some('\\') => '\\',
                 other => panic!("an escape in {cell}: {other:?}"),
             },
@@ -150,7 +161,7 @@ pub fn rows() -> HashMap<&'static str, Vec<(&'static str, Row)>> {
 pub fn cells(row: &Row) -> Columns {
     let cells = columns_of("orders").filter_map(|(name, column_type)| {
         let text = row.get(&name)?.clone();
-        let cell = match column_type {
+        let cell = match column_type.snowflake() {
             Type::Number { precision, scale } => Cell::Number {
                 value: text.map(|it| read(&it)),
                 digits: Digits {
@@ -168,32 +179,73 @@ pub fn cells(row: &Row) -> Columns {
     cells.collect()
 }
 
-fn columns_of(dataset: &'static str) -> impl Iterator<Item = (String, Type)> {
+fn columns_of(dataset: &'static str) -> impl Iterator<Item = (String, Word)> {
     let columns = lines(COLUMNS).filter(move |it| it[0] == dataset);
-    columns.map(|it| (it[1].to_owned(), read_type(it[2])))
+    columns.map(|it| (it[1].to_owned(), Word::read(it[2])))
 }
 
-/// The type for one of the words in the files.
-pub fn read_type(text: &str) -> Type {
-    if let Some(digits) = text.strip_prefix("decimal(") {
-        let (precision, scale) = digits.trim_end_matches(')').split_once(',').expect(text);
-        return Type::Number {
-            precision: precision.parse().expect(text),
-            scale: scale.parse().expect(text),
-        };
+/// A type, in the words of the files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word {
+    Decimal(u8, u8),
+    Int,
+    Bigint,
+    Float,
+    /// With four bytes, where a warehouse has that.
+    Float4,
+    Text,
+    Boolean,
+    Date,
+    Time,
+    Timestamp,
+    OffsetTimestamp,
+    LocalTimestamp,
+    Null,
+    Other,
+}
+
+impl Word {
+    pub fn read(text: &str) -> Self {
+        if let Some(digits) = text.strip_prefix("decimal(") {
+            let (precision, scale) = digits.trim_end_matches(')').split_once(',').expect(text);
+            return Self::Decimal(precision.parse().expect(text), scale.parse().expect(text));
+        }
+        match text {
+            "int" => Self::Int,
+            "bigint" => Self::Bigint,
+            "float" => Self::Float,
+            "float4" => Self::Float4,
+            "text" => Self::Text,
+            "boolean" => Self::Boolean,
+            "date" => Self::Date,
+            "time" => Self::Time,
+            "timestamp" => Self::Timestamp,
+            "timestamp offset" => Self::OffsetTimestamp,
+            "timestamp local" => Self::LocalTimestamp,
+            "null" => Self::Null,
+            "other" => Self::Other,
+            _ => panic!("a type: {text}"),
+        }
     }
-    match text {
-        "float" => Type::Float,
-        "text" => Type::Text,
-        "boolean" => Type::Boolean,
-        "date" => Type::Date,
-        "time" => Type::Time,
-        "timestamp" => Type::Timestamp,
-        "timestamp offset" => Type::OffsetTimestamp,
-        "timestamp local" => Type::LocalTimestamp,
-        "null" => Type::Null,
-        "other" => Type::Other,
-        _ => panic!("a type: {text}"),
+
+    pub fn snowflake(self) -> Type {
+        match self {
+            Self::Decimal(precision, scale) => Type::Number { precision, scale },
+            Self::Int | Self::Bigint => Type::Number {
+                precision: 38,
+                scale: 0,
+            },
+            Self::Float | Self::Float4 => Type::Float,
+            Self::Text => Type::Text,
+            Self::Boolean => Type::Boolean,
+            Self::Date => Type::Date,
+            Self::Time => Type::Time,
+            Self::Timestamp => Type::Timestamp,
+            Self::OffsetTimestamp => Type::OffsetTimestamp,
+            Self::LocalTimestamp => Type::LocalTimestamp,
+            Self::Null => Type::Null,
+            Self::Other => Type::Other,
+        }
     }
 }
 
@@ -234,7 +286,7 @@ impl Setting {
         let model = checked(&document)?;
         let owner = owner(&model, ADDED);
         let columns = ["orders", "customers"].into_iter().flat_map(|dataset| {
-            columns_of(dataset).map(|(name, it)| ((dataset.to_owned(), name), it))
+            columns_of(dataset).map(|(name, it)| ((dataset.to_owned(), name), it.snowflake()))
         });
         let columns = columns.collect();
         Ok(Self {

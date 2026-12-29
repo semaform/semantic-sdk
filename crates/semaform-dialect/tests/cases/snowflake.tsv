@@ -373,3 +373,46 @@ nullif-scales	CAST(CASE WHEN CAST('1' AS NUMBER(2, 1)) = CAST('0.5' AS NUMBER(2,
 null-cast-plus-count	CAST(CAST(NULL AS NUMBER(38, 0)) AS NUMBER(37, 0)) + CAST(COUNT("ID") AS NUMBER(15, 0))	decimal(38,0)	none	nulls add count number-casts
 null-cast-twice	CAST(NULL AS NUMBER(38, 0))	decimal(38,0)	none	nulls number-casts
 null-cast-scale	CAST(NULL AS NUMBER(38, 0))	decimal(38,0)	none	nulls number-casts
+greatest-null	GREATEST("PRICE", CAST(NULLIF("PRICE", "PRICE") AS NUMBER(12, 2)))	decimal(12,2)	none	greatest-least nullif number-casts
+like-backslash	"NOTE" LIKE '%\\%'	boolean	none	like strings
+like-column	"NOTE" LIKE "STATUS"	boolean	none	like
+like-underscore	"NOTE" LIKE 'a_b'	boolean	none	like strings
+round-half-negative	ROUND(-"we""ird", 2)	decimal(5,2)	none	round signs
+round-hundreds	ROUND("TOTAL", -2)	decimal(37,0)	none	round
+round-eight-wide	ROUND(CAST("RATE" AS NUMBER(30, 15)), -8)	decimal(16,0)	none	round number-casts
+remainder-negative	MOD(CAST('0' AS NUMBER(1, 0)) - CAST('7' AS NUMBER(1, 0)), CAST('3' AS NUMBER(1, 0)))	decimal(2,0)	none	remainder add numbers
+remainder-negative-divisor	MOD(CAST('7' AS NUMBER(1, 0)), CAST('0' AS NUMBER(1, 0)) - CAST('3' AS NUMBER(1, 0)))	decimal(2,0)	none	remainder add numbers
+datediff-year-second	DATEDIFF(year, TO_TIMESTAMP_NTZ('2023-12-31 23:59:59', 'YYYY-MM-DD HH24:MI:SS'), TO_TIMESTAMP_NTZ('2024-01-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS'))	decimal(15,0)	none	date-diff date-literals
+datediff-month-back	DATEDIFF(month, TO_DATE('2016-01-01', 'YYYY-MM-DD'), TO_DATE('2015-12-31', 'YYYY-MM-DD'))	decimal(15,0)	none	date-diff date-literals
+datediff-quarter	DATEDIFF(quarter, "SHIPPED", CAST(TO_DATE('2025-01-01', 'YYYY-MM-DD') AS TIMESTAMP_NTZ))	decimal(15,0)	none	date-diff date-literals date-casts
+datediff-minute	DATEDIFF(minute, "SHIPPED", TO_TIMESTAMP_NTZ('2024-12-31 23:59:59', 'YYYY-MM-DD HH24:MI:SS'))	decimal(15,0)	none	date-diff date-literals
+datediff-seconds-wide	DATEDIFF(second, CAST(TO_DATE('1970-01-01', 'YYYY-MM-DD') AS TIMESTAMP_NTZ), CAST(TO_DATE('2040-01-01', 'YYYY-MM-DD') AS TIMESTAMP_NTZ))	decimal(15,0)	none	date-diff date-literals date-casts
+integer-column	"UNITS"	decimal(38,0)	none	names
+integer-divide	CAST("UNITS" AS NUMBER(38, 12)) / CAST('3' AS NUMBER(1, 0))	decimal(38,12)	0.0000000000005	divide number-casts numbers
+integer-product	CAST("UNITS" AS NUMBER(19, 0)) * CAST("UNITS" AS NUMBER(19, 0))	decimal(38,0)	none	multiply number-casts
+integer-compare	"UNITS" > CAST('0' AS NUMBER(38, 0))	boolean	none	comparisons numbers
+integer-in	"VIEWS" IN (CAST('5' AS NUMBER(38, 0)), CAST('7' AS NUMBER(38, 0)))	boolean	none	in numbers
+integer-remainder	MOD("UNITS", CAST('4' AS NUMBER(1, 0)))	decimal(38,0)	none	remainder numbers
+integer-left	LEFT("STATUS", "UNITS")	text	none	left-right
+integer-lowest-abs	CASE WHEN "UNITS" IS NOT NULL THEN ABS("UNITS") END	decimal(38,0)	none	abs null-guard
+integer-lowest-sign	-"UNITS"	decimal(38,0)	none	signs
+integer-sum	SUM("UNITS")	decimal(38,0)	none	sum
+bigint-sum	SUM("VIEWS")	decimal(38,0)	none	sum
+float4-times	"WEIGHT" * CAST(CAST('2' AS NUMBER(1, 0)) AS DOUBLE)	float	floating	double-arithmetic double-casts numbers
+try-fails-greatest	DIA002 at 1000	-	-	try-cast
+median-15	CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST("TOTAL" AS NUMBER(15, 2))) AS NUMBER(15, 2)) - CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY -CAST("TOTAL" AS NUMBER(15, 2))) AS NUMBER(15, 2)) AS NUMBER(26, 12)) / CAST('2' AS NUMBER(1, 0)) AS NUMBER(17, 3))	decimal(17,3)	none	percentile add divide numbers number-casts
+median-16	CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST("TOTAL" AS NUMBER(16, 2))) AS NUMBER(16, 2)) - CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY -CAST("TOTAL" AS NUMBER(16, 2))) AS NUMBER(16, 2)) AS NUMBER(27, 12)) / CAST('2' AS NUMBER(1, 0)) AS NUMBER(18, 3))	decimal(18,3)	none	percentile add divide numbers number-casts
+percentile-seven	PERCENTILE_DISC(0.07) WITHIN GROUP (ORDER BY "PRICE")	decimal(12,2)	none	percentile
+sum-scale-17	SUM(CAST("QUANTITY" AS NUMBER(31, 17)))	decimal(38,17)	none	sum number-casts
+log-base-one	LOG(CAST(CAST('1' AS NUMBER(1, 0)) AS DOUBLE), CAST(CAST('2' AS NUMBER(1, 0)) AS DOUBLE))	float	floating	math double-casts numbers
+trim-letters	TRIM('bubble', ' \t\n\x0b\f\r')	text	none	trim strings
+trim-rare	TRIM("NOTE", ' \t\n\x0b\f\r')	text	none	trim strings
+string-quote-backslash	'\\'''	text	none	strings
+truncate-five	TRUNC(CAST('123456.123456' AS NUMBER(12, 6)), 5)	decimal(11,5)	none	trunc numbers
+truncate-quotient	CAST(CAST(((CAST('2' AS NUMBER(1, 0)) * CAST('1000000000000' AS NUMBER(13, 0))) - MOD(CAST('2' AS NUMBER(1, 0)) * CAST('1000000000000' AS NUMBER(13, 0)), CAST('3' AS NUMBER(1, 0)))) / CAST('3' AS NUMBER(1, 0)) AS NUMBER(15, 0)) * CAST('0.000000000001' AS NUMBER(12, 12)) AS NUMBER(13, 12))	decimal(13,12)	none	divide remainder number-casts numbers
+stddev-one	STDDEV_SAMP(CAST("PRICE" AS DOUBLE))	float	floating	stddev double-casts
+sum-case	SUM(CASE WHEN "STATUS" = 'open' THEN "AMOUNT" ELSE CAST('0' AS NUMBER(12, 2)) END)	decimal(38,2)	none	sum case comparisons numbers strings
+nanosecond	"SHIPPED" > TO_TIMESTAMP_NTZ('2024-12-31 23:59:59.999999', 'YYYY-MM-DD HH24:MI:SS.FF9')	boolean	none	comparisons date-literals
+emoji	"NOTE" || '🙂'	text	none	concat strings
+nullif-empty	NULLIF("NOTE", '')	text	none	nullif strings
+ratio-metrics	CAST("REVENUE" AS NUMBER(38, 12)) / CAST("ORDER_COUNT" AS NUMBER(15, 0))	decimal(38,12)	0.0000000000005	names divide number-casts

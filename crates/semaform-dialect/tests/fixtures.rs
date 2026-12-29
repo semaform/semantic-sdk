@@ -4,7 +4,9 @@ mod common;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use common::cases::{EVIDENCE, Outcome, cases, expected, read_type, results, rows, sessions};
+use common::cases::{
+    EVIDENCE, Outcome, Warehouse, Word, cases, expected_of, results, rows, sessions,
+};
 use common::evaluate::{power, read, round};
 use num_traits::Signed;
 use semaform_dialect::snowflake::Type;
@@ -20,7 +22,7 @@ fn by_case() -> HashMap<&'static str, Vec<Outcome>> {
 #[test]
 fn each_written_case_has_results() {
     let found = by_case();
-    let missing: Vec<_> = expected()
+    let missing: Vec<_> = expected_of(Warehouse::Snowflake)
         .into_iter()
         .filter(|(id, it)| it.is_written() && !found.contains_key(id))
         .map(|(id, _)| id)
@@ -31,7 +33,7 @@ fn each_written_case_has_results() {
 #[test]
 fn metrics_have_results_for_the_rows_that_matter() {
     let found = by_case();
-    let written: HashSet<_> = expected()
+    let written: HashSet<_> = expected_of(Warehouse::Snowflake)
         .into_iter()
         .filter(|(_, it)| it.is_written())
         .map(|(id, _)| id)
@@ -95,11 +97,14 @@ fn misfit(outcome: &Outcome, value_type: Type, error: &str) -> Option<&'static s
 
 #[test]
 fn values_and_comparisons_fit_the_type_and_error() {
-    let expected: HashMap<_, _> = expected().into_iter().collect();
+    let expected: HashMap<_, _> = expected_of(Warehouse::Snowflake).into_iter().collect();
     let mut wrong = Vec::new();
     for outcome in results() {
         let case = &expected[outcome.id];
-        if let Some(why) = misfit(&outcome, read_type(case.result), case.error) {
+        if !case.is_written() {
+            continue;
+        }
+        if let Some(why) = misfit(&outcome, Word::read(case.result).snowflake(), case.error) {
             wrong.push(format!("{} {}: {why}", outcome.id, outcome.set));
         }
     }
@@ -133,6 +138,9 @@ fn sets_cover_what_is_hard() {
         "edges",
         "calendar",
         "text",
+        "nanoseconds",
+        "halves",
+        "hundred",
     ] {
         assert!(rows.contains_key(set), "{set}");
     }

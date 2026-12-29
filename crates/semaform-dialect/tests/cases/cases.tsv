@@ -372,3 +372,46 @@ nullif-scales	field	CAST(NULLIF(1, 0.5) AS INTEGER)
 null-cast-plus-count	model_metric	CAST(NULL AS INTEGER) + COUNT(orders.id)
 null-cast-twice	field	CAST(CAST(NULL AS DECIMAL(5, 0)) AS INTEGER) * quantity
 null-cast-scale	field	CAST(CAST(NULL AS DECIMAL(5, 2)) AS DECIMAL(38, 0)) * quantity
+greatest-null	field	GREATEST(price, NULLIF(price, price))
+like-backslash	field	note LIKE '%\%'
+like-column	field	note LIKE status
+like-underscore	field	note LIKE 'a_b'
+round-half-negative	field	ROUND(-"we""ird", 2)
+round-hundreds	field	ROUND(total, -2)
+round-eight-wide	field	ROUND(CAST(rate AS DECIMAL(30, 15)), -8)
+remainder-negative	field	(0 - 7) % 3
+remainder-negative-divisor	field	7 % (0 - 3)
+datediff-year-second	field	DATEDIFF(year, TIMESTAMP '2023-12-31 23:59:59', TIMESTAMP '2024-01-01 00:00:00')
+datediff-month-back	field	DATEDIFF(month, DATE '2016-01-01', DATE '2015-12-31')
+datediff-quarter	field	DATEDIFF(quarter, shipped, DATE '2025-01-01')
+datediff-minute	field	DATEDIFF(minute, shipped, TIMESTAMP '2024-12-31 23:59:59')
+datediff-seconds-wide	field	DATEDIFF(second, DATE '1970-01-01', DATE '2040-01-01')
+integer-column	field	units
+integer-divide	field	units / 3
+integer-product	field	units * units
+integer-compare	field	units > 0
+integer-in	field	views IN (5, 7)
+integer-remainder	field	units % 4
+integer-left	field	LEFT(status, units)
+integer-lowest-abs	field	ABS(units)
+integer-lowest-sign	field	-units
+integer-sum	model_metric	SUM(orders.units)
+bigint-sum	model_metric	SUM(orders.views)
+float4-times	field	weight * 2
+try-fails-greatest	field	GREATEST(TRY_CAST(1000 AS DECIMAL(3, 0)), 7)
+median-15	model_metric	MEDIAN(CAST(orders.total AS DECIMAL(15, 2)))
+median-16	model_metric	MEDIAN(CAST(orders.total AS DECIMAL(16, 2)))
+percentile-seven	model_metric	PERCENTILE_DISC(0.07) WITHIN GROUP (ORDER BY orders.price)
+sum-scale-17	model_metric	SUM(CAST(orders.quantity AS DECIMAL(31, 17)))
+log-base-one	field	LOG(1, 2)
+trim-letters	field	TRIM('bubble')
+trim-rare	field	TRIM(note)
+string-quote-backslash	field	'\'''
+truncate-five	field	TRUNC(123456.123456, 5)
+truncate-quotient	field	TRUNC(2 / 3, 12)
+stddev-one	model_metric	STDDEV_SAMP(orders.price)
+sum-case	model_metric	SUM(CASE WHEN orders.status = 'open' THEN orders.amount ELSE 0 END)
+nanosecond	field	shipped > TIMESTAMP '2024-12-31 23:59:59.999999'
+emoji	field	note || '🙂'
+nullif-empty	field	NULLIF(note, '')
+ratio-metrics	model_metric	AGG(orders.revenue) / AGG(orders.order_count)
