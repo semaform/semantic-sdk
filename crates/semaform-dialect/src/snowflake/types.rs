@@ -3,6 +3,7 @@
 use std::fmt;
 
 use super::number::MAX_SCALE;
+use crate::shared::dialect::Kind;
 use crate::shared::exact::Digits;
 
 /// The type of a value in Snowflake, as far as it matters here.
@@ -120,20 +121,23 @@ impl Type {
         }
     }
 
-    /// `None` if it is no exact number.
-    pub(crate) fn digits(self) -> Option<Digits> {
+    pub(crate) fn is_number(self) -> bool {
+        matches!(self, Self::Number { .. } | Self::Float)
+    }
+}
+
+impl Kind for Type {
+    const BOOLEAN: Self = Self::Boolean;
+    const NULL: Self = Self::Null;
+
+    fn digits(self) -> Option<Digits> {
         match self {
             Self::Number { precision, scale } => Digits::of_type(precision, scale, MAX_SCALE),
             _ => None,
         }
     }
 
-    pub(crate) fn is_number(self) -> bool {
-        matches!(self, Self::Number { .. } | Self::Float)
-    }
-
-    /// How to call a value of this type in a message.
-    pub(crate) fn describe(self) -> String {
+    fn describe(self) -> String {
         match self {
             Self::Number { precision, scale } => format!("`NUMBER({precision}, {scale})`"),
             Self::Float => "`FLOAT`".to_owned(),

@@ -17,6 +17,7 @@ use super::{Column, Source, convert, write_name};
 use crate::name::Name;
 use crate::part;
 use crate::refusal::{Code, Refusal, Refusals};
+use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, Number};
 

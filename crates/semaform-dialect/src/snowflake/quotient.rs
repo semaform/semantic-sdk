@@ -5,19 +5,17 @@
 
 use semaform_expr::ArithmeticOp;
 
+use super::Snowflake;
 use super::arithmetic::{Calculated, Problem, Side, calculate, divide_evenly};
 use super::number::{self, MAX_SCALE};
 use super::types::Type;
 use super::value::Value;
+use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS, Number, ROOM};
+use crate::shared::value;
 
-/// What an inexact value is the exact quotient of. Both are exact.
-#[derive(Clone, Debug)]
-pub(crate) struct Quotient {
-    pub(crate) numerator: Value,
-    pub(crate) denominator: Value,
-}
+pub(crate) type Quotient = value::Quotient<Snowflake>;
 
 /// How to round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

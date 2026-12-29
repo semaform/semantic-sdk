@@ -10,6 +10,7 @@ use super::types::Type;
 use super::value::{Value, cast};
 use super::walk::{At, Made, Stop, Walk, date_or_time};
 use crate::refusal::Code;
+use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS};
 

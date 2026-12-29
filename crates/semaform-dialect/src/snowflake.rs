@@ -60,6 +60,7 @@ use semaform_expr::{CheckedModel, DatasetId, DatasetMetricId, FieldId, Ident, Ow
 
 use crate::name::{Name, NameError};
 pub use crate::refusal::Refused;
+use crate::shared::dialect::Dialect;
 pub use crate::shared::error::{Bound, Error};
 pub use types::{CatalogError, Type};
 
@@ -113,6 +114,14 @@ pub fn render(
         }),
         Err(refusals) => Err(refusals.into_refused()),
     }
+}
+
+/// Marks what belongs to this dialect.
+#[derive(Clone, Debug)]
+pub(crate) struct Snowflake;
+
+impl Dialect for Snowflake {
+    type Type = Type;
 }
 
 const MAX_NAME_CHARACTERS: usize = 255;
