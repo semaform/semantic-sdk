@@ -20,5 +20,8 @@ orders	SYNCED	timestamp local
 orders	RAW	other
 orders	we"ird	decimal(5,3)
 orders	order	decimal(5,0)
+orders	UNITS	int
+orders	VIEWS	bigint
+orders	WEIGHT	float4
 customers	ID	decimal(38,0)
 customers	CITY	text

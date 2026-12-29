@@ -1,0 +1,34 @@
+//! That the evaluator of the tests reads SQL as its documentation says.
+
+mod common;
+
+use std::collections::HashMap;
+
+use common::evaluate::*;
+
+fn flag(it: bool) -> Columns {
+    HashMap::from([("FLAG".to_owned(), Cell::Boolean(Some(it)))])
+}
+
+#[test]
+fn a_count_looks_at_else() {
+    let rows = [flag(true), flag(false)];
+    for (sql, count) in [
+        (r#"COUNT(CASE WHEN "FLAG" THEN 1 END)"#, "1"),
+        (r#"COUNT(CASE WHEN "FLAG" THEN 1 ELSE 0 END)"#, "2"),
+    ] {
+        let found = evaluate_rows(sql, &rows[0], &rows, Products::Rounded);
+        let Evaluation::Value(Cell::Number { value, .. }) = found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(value, Some(read(count)), "{sql}");
+    }
+}
+
+#[test]
+fn there_is_no_logarithm_of_base_one() {
+    let sql =
+        "LOG(CAST(CAST('1' AS NUMBER(1, 0)) AS DOUBLE), CAST(CAST('2' AS NUMBER(1, 0)) AS DOUBLE))";
+    let found = evaluate(sql, &flag(true), Products::Rounded);
+    assert_eq!(found, Evaluation::Fails(Failure::NoLogarithm));
+}

@@ -25,6 +25,9 @@ datasets:
       - {name: raw, expression: {sql: raw}}
       - {name: '"we""ird"', expression: {sql: '"we""ird"'}}
       - {name: order, expression: {sql: '"order"'}}
+      - {name: units, expression: {sql: units}}
+      - {name: views, expression: {sql: views}}
+      - {name: weight, expression: {sql: weight}}
       # case: field
     metrics:
       - {name: revenue, expression: {sql: SUM(amount)}}

@@ -1,31 +1,139 @@
 # Rows of `orders`. The first two columns are the name of a set and the number of a row, and a
-# set without rows has a line with only `-`. `\N` is null, and `\t`, `\n` and `\\` are escapes.
-# set	row	id	customer_id	quantity	amount	price	rate	total	score	status	note	flag	ordered	at	shipped	seen	synced	raw	weird	order
+# set without rows has a line with only `-`. `\N` is null, and `\t`, `\n`, `\v`,
+# `\f` and `\\` are escapes. Only a warehouse with nine digits of a second has the set `nanoseconds`.	units	views	weight
+# set	row	id	customer_id	quantity	amount	price	rate	total	score	status	note	flag	ordered	at	shipped	seen	synced	raw	weird	order	units	views	weight
 none	-
-one	1	1	1	3	10.00	2.50	0.125000000	100.00	1.5	open	it's a \\ test	true	2024-01-15	10:30:00	2024-01-15 10:30:00	2024-01-15 10:30:00 +02:00	2024-01-15 10:30:00 +00:00	{"a": 1}	1.235	7
-nulls	1	1	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-nulls	2	2	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-duplicates	1	1	1	2	1.00	1.00	0.500000000	10.00	1	a	x	true	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1
-duplicates	2	2	1	2	1.00	1.00	0.500000000	10.00	1	a	x	true	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1
-duplicates	3	3	1	4	2.50	1.01	0.500000000	20.00	2	b	x	false	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	2	1.000	1
-duplicates	4	4	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-duplicates	5	5	1	2	5.00	-3.00	0.500000000	30.00	4	a	x	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1
-excluded	1	1	1	2	1.00	1.00	0.500000000	10.00	1	a	x	false	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1
-excluded	2	2	1	2	1.00	1.00	0.500000000	10.00	1	a	x	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1
-edges	1	1	\N	9007199254740993	0.05	-7.00	0.999999999	999999999999999999999999999999999999.99	0.1	\N	\N	\N	\N	\N	\N	\N	\N	\N	99.995	2
-edges	2	2	\N	99999999999999999999999999999999999999	9999999999.99	-0.05	999999999.999999999	-999999999999999999999999999999999999.99	1e300	\N	\N	\N	\N	\N	\N	\N	\N	\N	-99.999	99999
-edges	3	3	\N	10000000000001	0.01	0.05	0.000000001	1250000000000.00	-0.5	\N	\N	\N	\N	\N	\N	\N	\N	\N	1.005	10
-edges	4	4	\N	0	0.00	0.00	0.000000000	0.00	0	\N	\N	\N	\N	\N	\N	\N	\N	\N	0.000	0
-calendar	1	1	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-01-14	23:59:59	2024-01-14 23:59:59	2024-01-14 23:59:59 +05:30	2024-01-14 23:59:59 +00:00	\N	\N	\N
-calendar	2	2	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	2024-01-15 00:00:00 +05:30	2024-01-15 00:00:00 +00:00	\N	\N	\N
-calendar	3	3	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-02-29	12:00:00	2024-02-29 12:00:00	2024-02-29 12:00:00 +05:30	2024-02-29 12:00:00 +00:00	\N	\N	\N
-calendar	4	4	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-12-30	00:00:00	2024-12-30 00:00:00	2024-12-30 00:00:00 +05:30	2024-12-30 00:00:00 +00:00	\N	\N	\N
-calendar	5	5	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-12-31	23:59:59.999999999	2024-12-31 23:59:59.999999999	2024-12-31 23:59:59.999999999 +05:30	2024-12-31 23:59:59.999999999 +00:00	\N	\N	\N
-calendar	6	6	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2025-01-01	00:00:00	2025-01-01 00:00:00	2025-01-01 00:00:00 +05:30	2025-01-01 00:00:00 +00:00	\N	\N	\N
-text	1	1	\N	\N	\N	\N	\N	\N	\N	2024-1-5	2024-1-5	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	2	2	\N	\N	\N	\N	\N	\N	\N	2024-02-30	2024-02-30	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	3	3	\N	\N	\N	\N	\N	\N	\N	 \tpadded\n	 \tpadded\n	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	4	4	\N	\N	\N	\N	\N	\N	\N	O'Neil	O'Neil	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	5	5	\N	\N	\N	\N	\N	\N	\N	a\\b	a\\b	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	6	6	\N	\N	\N	\N	\N	\N	\N	Ä日本	Ä日本	\N	\N	\N	\N	\N	\N	\N	\N	\N
-text	7	7	\N	\N	\N	\N	\N	\N	\N			\N	\N	\N	\N	\N	\N	\N	\N	\N
+one	1	1	1	3	10.00	2.50	0.125000000	100.00	1.5	open	it's a \\ test	true	2024-01-15	10:30:00	2024-01-15 10:30:00	2024-01-15 10:30:00 +02:00	2024-01-15 10:30:00 +00:00	{"a": 1}	1.235	7	50000	3000000000	0.5
+nulls	1	1	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+nulls	2	2	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+duplicates	1	1	1	2	1.00	1.00	0.500000000	10.00	1	a	x	true	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1	2	5	1.5
+duplicates	2	2	1	2	1.00	1.00	0.500000000	10.00	1	a	x	true	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1	2	5	1.5
+duplicates	3	3	1	4	2.50	1.01	0.500000000	20.00	2	b	x	false	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	2	1.000	1	4	7	2.5
+duplicates	4	4	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+duplicates	5	5	1	2	5.00	-3.00	0.500000000	30.00	4	a	x	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1	6	9	-0.5
+excluded	1	1	1	2	1.00	1.00	0.500000000	10.00	1	a	x	false	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1	1	1	1
+excluded	2	2	1	2	1.00	1.00	0.500000000	10.00	1	a	x	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	\N	\N	1	1.000	1	1	1	1
+edges	1	1	\N	9007199254740993	0.05	-7.00	0.999999999	999999999999999999999999999999999999.99	0.1	\N	\N	\N	\N	\N	\N	\N	\N	\N	99.995	2	-2147483648	-9223372036854775808	0.25
+edges	2	2	\N	99999999999999999999999999999999999999	9999999999.99	-0.05	999999999.999999999	-999999999999999999999999999999999999.99	1e300	\N	\N	\N	\N	\N	\N	\N	\N	\N	-99.999	99999	2147483647	9223372036854775807	1.5
+edges	3	3	\N	10000000000001	0.01	0.05	0.000000001	1250000000000.00	-0.5	\N	\N	\N	\N	\N	\N	\N	\N	\N	1.005	10	-7	5000000000	-0.25
+edges	4	4	\N	0	0.00	0.00	0.000000000	0.00	0	\N	\N	\N	\N	\N	\N	\N	\N	\N	0.000	0	0	0	0
+calendar	1	1	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-01-14	23:59:59	2024-01-14 23:59:59	2024-01-14 23:59:59 +05:30	2024-01-14 23:59:59 +00:00	\N	\N	\N	\N	\N	\N
+calendar	2	2	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-01-15	00:00:00	2024-01-15 00:00:00	2024-01-15 00:00:00 +05:30	2024-01-15 00:00:00 +00:00	\N	\N	\N	\N	\N	\N
+calendar	3	3	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-02-29	12:00:00	2024-02-29 12:00:00	2024-02-29 12:00:00 +05:30	2024-02-29 12:00:00 +00:00	\N	\N	\N	\N	\N	\N
+calendar	4	4	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-12-30	00:00:00	2024-12-30 00:00:00	2024-12-30 00:00:00 +05:30	2024-12-30 00:00:00 +00:00	\N	\N	\N	\N	\N	\N
+calendar	5	5	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-12-31	23:59:59.999999	2024-12-31 23:59:59.999999	2024-12-31 23:59:59.999999 +05:30	2024-12-31 23:59:59.999999 +00:00	\N	\N	\N	\N	\N	\N
+calendar	6	6	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2025-01-01	00:00:00	2025-01-01 00:00:00	2025-01-01 00:00:00 +05:30	2025-01-01 00:00:00 +00:00	\N	\N	\N	\N	\N	\N
+calendar	7	7	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2018-11-04	12:00:00	2018-11-04 12:00:00	2018-11-04 12:00:00 +05:30	2018-11-04 12:00:00 +00:00	\N	\N	\N	\N	\N	\N
+text	1	1	\N	\N	\N	\N	\N	\N	\N	2024-1-5	2024-1-5	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	2	2	\N	\N	\N	\N	\N	\N	\N	2024-02-30	2024-02-30	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	3	3	\N	\N	\N	\N	\N	\N	\N	 \tpadded\n	 \tpadded\n	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	4	4	\N	\N	\N	\N	\N	\N	\N	O'Neil	O'Neil	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	5	5	\N	\N	\N	\N	\N	\N	\N	a\\b	a\\b	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	6	6	\N	\N	\N	\N	\N	\N	\N	Ä日本	Ä日本	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	7	7	\N	\N	\N	\N	\N	\N	\N			\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	8	8	\N	\N	\N	\N	\N	\N	\N	tail\\	tail\\	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+text	9	9	\N	\N	\N	\N	\N	\N	\N	\v\f a\vb \f\v	\v\f a\vb \f\v	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+nanoseconds	1	1	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	2024-12-31	23:59:59.999999999	2024-12-31 23:59:59.999999999	2024-12-31 23:59:59.999999999 +05:30	2024-12-31 23:59:59.999999999 +00:00	\N	\N	\N	\N	\N	\N
+halves	1	1	\N	\N	\N	1.25	49999999.999999999	150.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	-1.235	\N	\N	\N	\N
+halves	2	2	\N	\N	\N	-1.25	-50000000.000000000	-150.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	1.005	\N	\N	\N	\N
+halves	3	3	\N	\N	\N	0.05	0.500000000	149.99	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	-0.005	\N	\N	\N	\N
+hundred	1	1	\N	\N	\N	1.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	2	2	\N	\N	\N	2.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	3	3	\N	\N	\N	3.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	4	4	\N	\N	\N	4.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	5	5	\N	\N	\N	5.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	6	6	\N	\N	\N	6.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	7	7	\N	\N	\N	7.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	8	8	\N	\N	\N	8.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	9	9	\N	\N	\N	9.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	10	10	\N	\N	\N	10.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	11	11	\N	\N	\N	11.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	12	12	\N	\N	\N	12.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	13	13	\N	\N	\N	13.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	14	14	\N	\N	\N	14.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	15	15	\N	\N	\N	15.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	16	16	\N	\N	\N	16.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	17	17	\N	\N	\N	17.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	18	18	\N	\N	\N	18.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	19	19	\N	\N	\N	19.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	20	20	\N	\N	\N	20.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	21	21	\N	\N	\N	21.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	22	22	\N	\N	\N	22.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	23	23	\N	\N	\N	23.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	24	24	\N	\N	\N	24.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	25	25	\N	\N	\N	25.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	26	26	\N	\N	\N	26.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	27	27	\N	\N	\N	27.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	28	28	\N	\N	\N	28.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	29	29	\N	\N	\N	29.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	30	30	\N	\N	\N	30.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	31	31	\N	\N	\N	31.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	32	32	\N	\N	\N	32.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	33	33	\N	\N	\N	33.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	34	34	\N	\N	\N	34.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	35	35	\N	\N	\N	35.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	36	36	\N	\N	\N	36.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	37	37	\N	\N	\N	37.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	38	38	\N	\N	\N	38.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	39	39	\N	\N	\N	39.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	40	40	\N	\N	\N	40.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	41	41	\N	\N	\N	41.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	42	42	\N	\N	\N	42.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	43	43	\N	\N	\N	43.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	44	44	\N	\N	\N	44.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	45	45	\N	\N	\N	45.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	46	46	\N	\N	\N	46.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	47	47	\N	\N	\N	47.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	48	48	\N	\N	\N	48.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	49	49	\N	\N	\N	49.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	50	50	\N	\N	\N	50.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	51	51	\N	\N	\N	51.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	52	52	\N	\N	\N	52.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	53	53	\N	\N	\N	53.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	54	54	\N	\N	\N	54.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	55	55	\N	\N	\N	55.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	56	56	\N	\N	\N	56.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	57	57	\N	\N	\N	57.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	58	58	\N	\N	\N	58.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	59	59	\N	\N	\N	59.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	60	60	\N	\N	\N	60.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	61	61	\N	\N	\N	61.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	62	62	\N	\N	\N	62.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	63	63	\N	\N	\N	63.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	64	64	\N	\N	\N	64.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	65	65	\N	\N	\N	65.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	66	66	\N	\N	\N	66.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	67	67	\N	\N	\N	67.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	68	68	\N	\N	\N	68.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	69	69	\N	\N	\N	69.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	70	70	\N	\N	\N	70.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	71	71	\N	\N	\N	71.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	72	72	\N	\N	\N	72.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	73	73	\N	\N	\N	73.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	74	74	\N	\N	\N	74.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	75	75	\N	\N	\N	75.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	76	76	\N	\N	\N	76.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	77	77	\N	\N	\N	77.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	78	78	\N	\N	\N	78.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	79	79	\N	\N	\N	79.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	80	80	\N	\N	\N	80.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	81	81	\N	\N	\N	81.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	82	82	\N	\N	\N	82.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	83	83	\N	\N	\N	83.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	84	84	\N	\N	\N	84.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	85	85	\N	\N	\N	85.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	86	86	\N	\N	\N	86.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	87	87	\N	\N	\N	87.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	88	88	\N	\N	\N	88.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	89	89	\N	\N	\N	89.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	90	90	\N	\N	\N	90.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	91	91	\N	\N	\N	91.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	92	92	\N	\N	\N	92.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	93	93	\N	\N	\N	93.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	94	94	\N	\N	\N	94.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	95	95	\N	\N	\N	95.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	96	96	\N	\N	\N	96.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	97	97	\N	\N	\N	97.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	98	98	\N	\N	\N	98.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	99	99	\N	\N	\N	99.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+hundred	100	100	\N	\N	\N	100.00	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N

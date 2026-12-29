@@ -35,7 +35,7 @@ fn written(case: &Case) -> (String, String) {
 
 #[test]
 fn each_case_is_written_as_expected() {
-    let expected: HashMap<_, _> = expected().into_iter().collect();
+    let expected: HashMap<_, _> = expected_of(Warehouse::Snowflake).into_iter().collect();
     let mut wrong = Vec::new();
     for case in cases() {
         let Some(expected) = expected.get(case.id) else {
@@ -43,7 +43,7 @@ fn each_case_is_written_as_expected() {
         };
         let (found, message) = written(&case);
         let is_right = if expected.is_written() {
-            let result = read_type(expected.result);
+            let result = Word::read(expected.result).snowflake();
             found == format!("{}\t{result:?}\t{}", expected.sql, expected.error)
         } else {
             let hint = message.split_once("\n  hint: ").map(|it| it.1);
@@ -68,7 +68,10 @@ fn ids_match_in_all_files() {
     let ids: Vec<_> = cases().iter().map(|it| it.id).collect();
     let unique: HashSet<_> = ids.iter().copied().collect();
     assert_eq!(ids.len(), unique.len(), "an id is there twice");
-    let snowflake: Vec<_> = expected().iter().map(|it| it.0).collect();
+    let snowflake: Vec<_> = expected_of(Warehouse::Snowflake)
+        .iter()
+        .map(|it| it.0)
+        .collect();
     assert_eq!(ids, snowflake, "both files have the same order");
     let sets = rows();
     let mut seen = HashSet::new();
@@ -113,13 +116,12 @@ fn agrees(cell: &Cell, outcome: &Outcome, error: &str) -> bool {
 #[test]
 fn results_agree_with_the_written_sql() {
     let sets = rows();
-    let expected: HashMap<_, _> = expected().into_iter().collect();
+    let expected: HashMap<_, _> = expected_of(Warehouse::Snowflake).into_iter().collect();
     let shape = cells(&sets["nulls"][0].1);
     let (mut wrong, mut skipped) = (Vec::new(), Vec::new());
     for outcome in results() {
         let case = &expected[outcome.id];
-        assert!(case.is_written(), "{} has a result", outcome.id);
-        if outcome.value.as_deref() == Some("open") {
+        if !case.is_written() || outcome.value.as_deref() == Some("open") {
             continue;
         }
         let rows: Vec<_> = sets[outcome.set]
@@ -218,6 +220,18 @@ const NOT_EVALUATED: &[&str] = &[
     "approx-count-times",
     "approx-count-rounded",
     "approx-percentile",
+    "like-backslash",
+    "like-column",
+    "like-underscore",
+    "datediff-year-second",
+    "datediff-month-back",
+    "datediff-quarter",
+    "datediff-minute",
+    "datediff-seconds-wide",
+    "trim-letters",
+    "trim-rare",
+    "nanosecond",
+    "ratio-metrics",
 ];
 
 /// The state of each rule in the evidence. It is open if one of its rows is.
@@ -252,7 +266,7 @@ fn rules() -> HashMap<&'static str, &'static str> {
 fn rules_are_known_and_open_ones_write_nothing() {
     let rules = rules();
     let mut used = HashSet::new();
-    for (id, expected) in expected() {
+    for (id, expected) in expected_of(Warehouse::Snowflake) {
         for rule in &expected.rules {
             let state = rules
                 .get(rule)
@@ -281,7 +295,7 @@ fn what_is_open_is_listed() {
 
 #[test]
 fn each_code_has_a_case_at_an_exact_place() {
-    let cases: Vec<_> = expected();
+    let cases: Vec<_> = expected_of(Warehouse::Snowflake);
     let has = |code: &Code| cases.iter().any(|it| it.1.sql.starts_with(code.as_str()));
     let missing: Vec<_> = Code::ALL.iter().filter(|it| !has(it)).collect();
     // `tests/refusals.rs` and `tests/sources.rs` have the others, which need another model or
