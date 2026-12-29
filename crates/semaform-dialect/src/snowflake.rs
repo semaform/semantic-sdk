@@ -1,8 +1,13 @@
 //! SQL for Snowflake Semantic Views.
 
+#[allow(dead_code, reason = "for `render`, which is not here yet")]
+mod number;
+
 use semaform_expr::Ident;
 
 use crate::name::{Name, NameError};
+
+pub use number::{Bound, Error};
 
 const MAX_NAME_CHARACTERS: usize = 255;
 
