@@ -283,3 +283,13 @@ first-value	DIA001 at FIRST_VALUE(price) OVER (ORDER BY id)	-	-	windows
 last-value	DIA001 at LAST_VALUE(price) OVER (ORDER BY id)	-	-	windows
 nth-value	DIA001 at NTH_VALUE(price, 2) OVER (ORDER BY id)	-	-	windows
 sum-over	DIA001 at SUM(amount) OVER ()	-	-	windows
+contains-column	DIA001 at note	-	-	empty-search
+sign-float	CAST(CASE WHEN "SCORE" IS NOT NULL THEN SIGN("SCORE") END AS NUMBER(1, 0)) + CAST('1' AS NUMBER(1, 0))	decimal(2,0)	none	sign null-guard add number-casts numbers
+sign-float-coalesce	DIA009 at COALESCE(1 / 3000000000000, SIGN(score))	-	-	divide
+nullif-date	CASE WHEN CAST("ORDERED" AS TIMESTAMP_NTZ) = "SHIPPED" THEN NULL ELSE "ORDERED" END	date	none	nullif case date-casts nulls
+nullif-text	CASE WHEN TO_DATE('2024-01-15', 'YYYY-MM-DD') = "ORDERED" THEN NULL ELSE '2024-01-15' END	text	none	nullif case date-literals strings nulls
+null-times-wide	CAST(CAST(NULL AS NUMBER(38, 0)) AS NUMBER(19, 0)) * CAST("QUANTITY" AS NUMBER(19, 0))	decimal(38,0)	none	multiply nulls number-casts
+left-negative	DIA001 at CAST(-1 AS INTEGER)	-	-	left-right
+regexp-other	DIA001 at REGEXP_LIKE(LOWER(raw), 'x') and DIA002 at raw	-	-	regexp
+null-drops-aggregate	DIA001 at GREATEST(SUM(amount), NULL)	-	-	nulls
+null-sum-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END	-	-	nulls

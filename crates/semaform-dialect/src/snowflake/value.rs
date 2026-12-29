@@ -21,6 +21,10 @@ pub(crate) struct Value {
     /// Whether it contains a cast to less room that the author did not write, which can
     /// fail.
     pub(crate) can_overflow: bool,
+    pub(crate) has_aggregate: bool,
+    /// Whether an aggregate of an operand is not in the SQL any more. Without it, a query
+    /// could give other rows.
+    pub(crate) has_lost_aggregate: bool,
     pub(crate) literal: Option<Literal>,
     /// What it is the quotient of, if it is not exact and this is known.
     pub(crate) quotient: Option<Box<Quotient>>,
@@ -49,6 +53,8 @@ impl Value {
             is_float_by_function: false,
             is_never_null: false,
             can_overflow: false,
+            has_aggregate: false,
+            has_lost_aggregate: false,
             literal: None,
             quotient: None,
         }
@@ -65,7 +71,25 @@ impl Value {
             is_float_by_function: operands.iter().any(|it| it.is_float_by_function),
             is_never_null: operands.iter().all(|it| it.is_never_null),
             can_overflow: operands.iter().any(|it| it.can_overflow),
+            has_aggregate: operands.iter().any(|it| it.has_aggregate),
             ..Self::new(sql, value_type)
+        }
+    }
+
+    /// One of several results, chosen by these conditions.
+    pub(crate) fn chosen_by(self, tests: &[Self]) -> Self {
+        Self {
+            can_overflow: self.can_overflow || tests.iter().any(|it| it.can_overflow),
+            has_aggregate: self.has_aggregate || tests.iter().any(|it| it.has_aggregate),
+            ..self
+        }
+    }
+
+    /// Instead of these operands, which are not in its SQL.
+    pub(crate) fn instead_of(self, operands: &[Self]) -> Self {
+        Self {
+            has_lost_aggregate: operands.iter().any(|it| it.has_aggregate),
+            ..self
         }
     }
 

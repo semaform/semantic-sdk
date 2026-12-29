@@ -282,3 +282,13 @@ first-value	field	FIRST_VALUE(price) OVER (ORDER BY id)
 last-value	field	LAST_VALUE(price) OVER (ORDER BY id)
 nth-value	field	NTH_VALUE(price, 2) OVER (ORDER BY id)
 sum-over	field	SUM(amount) OVER ()
+contains-column	field	CONTAINS(status, note)
+sign-float	field	SIGN(score) + 1
+sign-float-coalesce	field	COALESCE(1 / 3000000000000, SIGN(score)) > 0
+nullif-date	field	NULLIF(ordered, shipped)
+nullif-text	field	NULLIF('2024-01-15', ordered)
+null-times-wide	field	NULL * quantity
+left-negative	field	LEFT(status, CAST(-1 AS INTEGER))
+regexp-other	field	REGEXP_LIKE(LOWER(raw), 'x')
+null-drops-aggregate	dataset_metric	GREATEST(SUM(amount), NULL)
+null-sum-drops-aggregate	dataset_metric	NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END

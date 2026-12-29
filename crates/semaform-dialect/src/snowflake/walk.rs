@@ -230,6 +230,11 @@ impl<'a> Walk<'a> {
             }
         }?;
         self.within_limit(&value, at)?;
+        if value.has_lost_aggregate {
+            let text = self.short(at);
+            let message = format!("`{text}` is always null, whatever it aggregates");
+            return Err(self.no_equivalent(at, message));
+        }
         Ok(value)
     }
 
@@ -737,8 +742,7 @@ impl<'a> Walk<'a> {
             // Snowflake does not say which type the branches give together.
             is_type_certain: false,
             is_never_null: made.is_never_null && case.otherwise.is_some(),
-            can_overflow: made.can_overflow || tests.iter().any(|it| it.can_overflow),
-            ..made
+            ..made.chosen_by(&tests)
         })
     }
 

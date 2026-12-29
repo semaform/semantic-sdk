@@ -61,7 +61,7 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
         }
     }
     let (left, right) = match (is_null(&left), is_null(&right)) {
-        (true, true) => return Ok(left),
+        (true, true) => return Ok(left.instead_of(&[right])),
         (true, false) => (null_like(&left, &right), right),
         (false, true) => {
             let null = null_like(&right, &left);
@@ -148,9 +148,14 @@ fn exactly(op: ArithmeticOp, left: Value, right: Value) -> Calculated {
     };
     let plan = match op {
         ArithmeticOp::Add | ArithmeticOp::Subtract => number::sum(l, r)?,
-        ArithmeticOp::Multiply => {
-            number::product(l, r, (left.literal.is_some(), right.literal.is_some()))?
-        }
+        ArithmeticOp::Multiply => number::product(
+            l,
+            r,
+            (
+                left.number_literal().is_some(),
+                right.number_literal().is_some(),
+            ),
+        )?,
         ArithmeticOp::Divide => number::quotient(l, r)?,
         ArithmeticOp::Remainder => number::remainder(l, r)?,
         _ => return Err(Problem::Unknown),
