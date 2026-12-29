@@ -50,3 +50,20 @@ fn a_number_without_a_type_is_only_counted() {
         );
     }
 }
+
+#[test]
+fn numbers_without_a_type_are_not_compared_or_added() {
+    let rows = [flag(true), flag(false)];
+    for sql in [
+        r#"COUNT(DISTINCT CASE WHEN "FLAG" THEN 1 ELSE 0 END)"#,
+        r#"SUM(CASE WHEN "FLAG" THEN CAST('1' AS NUMBER(1, 0)) ELSE 0 END)"#,
+        r#"MAX(CASE WHEN "FLAG" THEN CAST('1' AS NUMBER(1, 0)) ELSE 0 END)"#,
+        "MAX(LEFT('abc', 1))",
+    ] {
+        let found = evaluate_rows(sql, &rows[0], &rows, Products::Rounded);
+        assert!(
+            matches!(found, Evaluation::Unsupported(_)),
+            "{sql}: {found:?}"
+        );
+    }
+}

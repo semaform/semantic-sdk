@@ -12,9 +12,9 @@ pub const MODEL: &str = include_str!("../cases/model.yaml");
 const COLUMNS: &str = include_str!("../cases/columns.tsv");
 const CASES: &str = include_str!("../cases/cases.tsv");
 const SNOWFLAKE: &str = include_str!("../cases/snowflake.tsv");
+const DATABRICKS: &str = include_str!("../cases/databricks.tsv");
 const RESULTS: &str = include_str!("../cases/results.tsv");
 const ORDERS: &str = include_str!("../cases/rows/orders.tsv");
-pub const EVIDENCE: &str = include_str!("../../docs/snowflake.md");
 
 /// The lines of a file, without comments, in cells.
 fn lines(text: &'static str) -> impl Iterator<Item = Vec<&'static str>> {
@@ -64,12 +64,36 @@ impl Expected {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Warehouse {
     Snowflake,
+    Databricks,
+}
+
+impl Warehouse {
+    pub const ALL: [Self; 2] = [Self::Snowflake, Self::Databricks];
+
+    /// The page that says what its SQL rests on.
+    pub fn evidence(self) -> &'static str {
+        match self {
+            Self::Snowflake => include_str!("../../docs/snowflake.md"),
+            Self::Databricks => include_str!("../../docs/databricks.md"),
+        }
+    }
+
+    /// The name of a session, a parameter and its value.
+    pub fn sessions(self) -> Vec<[&'static str; 3]> {
+        let file = match self {
+            Self::Snowflake => include_str!("../cases/snowflake-sessions.tsv"),
+            Self::Databricks => include_str!("../cases/databricks-sessions.tsv"),
+        };
+        let sessions = lines(file).map(|cells| cells.try_into().expect("three cells"));
+        sessions.collect()
+    }
 }
 
 /// By id, in the order of the file.
 pub fn expected_of(warehouse: Warehouse) -> Vec<(&'static str, Expected)> {
     let file = match warehouse {
         Warehouse::Snowflake => SNOWFLAKE,
+        Warehouse::Databricks => DATABRICKS,
     };
     let expected = lines(file).map(|cells| {
         let [id, sql, result, error, rules] = cells[..] else {
@@ -213,7 +237,7 @@ impl Word {
         match text {
             "int" => Self::Int,
             "bigint" => Self::Bigint,
-            "float" => Self::Float,
+            "float" | "double" => Self::Float,
             "float4" => Self::Float4,
             "text" => Self::Text,
             "boolean" => Self::Boolean,
@@ -342,14 +366,3 @@ impl Setting {
 }
 
 const SESSIONS: &str = include_str!("../cases/snowflake-sessions.tsv");
-
-/// A session, and a parameter with its value.
-pub fn sessions() -> Vec<[&'static str; 3]> {
-    let sessions = lines(SESSIONS).map(|cells| {
-        let [session, parameter, value] = cells[..] else {
-            panic!("a line of snowflake-sessions.tsv: {cells:?}");
-        };
-        [session, parameter, value]
-    });
-    sessions.collect()
-}

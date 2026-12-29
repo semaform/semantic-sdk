@@ -483,6 +483,9 @@ impl Evaluator<'_> {
             return self.rounding(name, items);
         }
         let cells = self.values(items)?;
+        if cells.contains(&Cell::Untyped) {
+            return unsupported(format!("{name} of a number without a type"));
+        }
         if let Some(cell) = text_function(name, &cells) {
             return Ok(cell);
         }
@@ -633,6 +636,9 @@ impl Evaluator<'_> {
         let cells = rows.iter().map(|it| of(it).value(item));
         let mut cells = cells.collect::<Made<Vec<_>>>()?;
         cells.retain(|it| !it.is_null());
+        if (is_distinct || name != "COUNT") && cells.contains(&Cell::Untyped) {
+            return unsupported(format!("{name} of a number without a type"));
+        }
         if is_distinct {
             let mut unique: Vec<Cell> = Vec::new();
             for cell in cells {

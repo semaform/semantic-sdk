@@ -1,0 +1,419 @@
+# What Databricks gets for each case, and the rules of `docs/databricks.md` that it rests on.
+# For a refusal, the second column is its code and the text at fault, and the fourth is what
+# its hint has to show, if it has one. In the tests, a field `x` is named `f_x` and a metric
+# `m_x`.
+# id	sql	type	error	rules
+name-column	`AMOUNT`	decimal(12,2)	none	names
+name-float	`SCORE`	double	floating	names
+name-quoted	`we"ird`	decimal(5,3)	none	names
+name-reserved	`order`	decimal(5,0)	none	names
+name-other	`RAW`	other	none	names
+string-escapes	'it\'s \\ a'	text	none	strings
+string-empty	''	text	none	strings
+string-comment	'--/*$$'	text	none	strings
+number-fraction	CAST('1.5' AS DECIMAL(2, 1))	decimal(2,1)	none	numbers strings
+number-exponent	CAST('1500' AS DECIMAL(4, 0))	decimal(4,0)	none	numbers strings
+number-negative	CAST('-5' AS DECIMAL(1, 0))	decimal(1,0)	none	numbers strings
+number-too-long	DIA007 at 123456789012345678901234567890123456789	-	-	numbers
+true	TRUE	boolean	none	booleans
+null	NULL	null	none	nulls
+minus	-`PRICE`	decimal(12,2)	none	signs
+plus	+`PRICE`	decimal(12,2)	none	names
+equal-same-type	`AMOUNT` = `PRICE`	boolean	none	comparisons
+not-equal-literal	`AMOUNT` <> CAST('5' AS DECIMAL(12, 2))	boolean	none	numbers strings comparisons
+greater-fraction	CAST(`QUANTITY` AS DECIMAL(38, 1)) > CAST('2.5' AS DECIMAL(38, 1))	boolean	none	number-casts numbers strings comparisons
+equal-scales	CAST(`PRICE` AS DECIMAL(19, 9)) = CAST(`RATE` AS DECIMAL(19, 9))	boolean	none	number-casts comparisons
+equal-wide	CAST(`AMOUNT` AS DECIMAL(38, 2)) = CAST(`QUANTITY` AS DECIMAL(38, 2))	boolean	none	number-casts comparisons
+equal-null	`AMOUNT` = NULL	boolean	none	comparisons nulls
+equal-boolean	(`AMOUNT` = CAST('1' AS DECIMAL(12, 2))) = `FLAG`	boolean	none	numbers strings comparisons
+not-or	NOT (`FLAG` OR (`STATUS` IS NULL))	boolean	none	logic is-null
+and-or	(`FLAG` AND (NOT `FLAG`)) OR (`STATUS` = 'x')	boolean	none	strings comparisons logic
+is-not-null	`AMOUNT` IS NOT NULL	boolean	none	is-null
+is-null-other	`RAW` IS NULL	boolean	none	is-null
+between	CAST(`PRICE` AS DECIMAL(13, 3)) BETWEEN CAST('1' AS DECIMAL(13, 3)) AND CAST('2.505' AS DECIMAL(13, 3))	boolean	none	number-casts numbers strings between
+not-between-dates	`ORDERED` NOT BETWEEN DATE'2024-01-01' AND DATE'2024-12-31'	boolean	none	strings date-literals between
+in-text	`STATUS` IN ('open', 'paid')	boolean	none	strings in
+not-in-numbers	`QUANTITY` NOT IN (CAST('1' AS DECIMAL(38, 0)), CAST('2' AS DECIMAL(38, 0)))	boolean	none	numbers strings in
+like	`STATUS` LIKE 'a%'	boolean	none	strings like
+not-ilike	`STATUS` NOT ILIKE CASE WHEN `NOTE` IS NOT NULL THEN REPLACE(`NOTE`, '\\', '\\\\') END	boolean	none	strings is-null ilike case replace
+date-text	`ORDERED` >= DATE'2024-01-01'	boolean	none	strings date-literals comparisons
+date-bad-text	DIA007 at '2024-1-5'	-	-	date-literals
+date-distinct	`ORDERED` IS DISTINCT FROM DATE'2024-01-15'	boolean	none	strings date-literals is-distinct
+not-distinct	`STATUS` IS NOT DISTINCT FROM `NOTE`	boolean	none	is-distinct
+timestamp-date-text	`SHIPPED` > TIMESTAMP_NTZ'2024-01-01 00:00:00'	boolean	none	strings date-literals comparisons
+timestamp-date	CAST(`ORDERED` AS TIMESTAMP_NTZ) = `SHIPPED`	boolean	none	date-casts comparisons
+time-text	DIA001 at at	-	-	time
+offset-timestamps	DIA002 at seen	-	-	mixed-types
+offset-and-plain	DIA002 at seen	-	-	mixed-types
+local-timestamps	DIA001 at synced	-	-	local-timestamps
+other-compared	DIA002 at raw	-	-	mixed-types
+other-and-number	DIA002 at raw	-	-	mixed-types
+float-number	`SCORE` > CAST(`AMOUNT` AS DOUBLE)	boolean	none	double-casts comparisons
+float-wide-number	DIA002 at quantity	-	CAST(quantity AS DOUBLE)	double-casts
+case-number	CASE WHEN `FLAG` THEN `AMOUNT` ELSE CAST('0' AS DECIMAL(12, 2)) END	decimal(12,2)	none	numbers strings case
+case-null	CASE WHEN `FLAG` THEN NULL ELSE `AMOUNT` END	decimal(12,2)	none	case nulls
+case-simple	CASE `STATUS` WHEN 'open' THEN CAST('1' AS DECIMAL(1, 0)) WHEN 'paid' THEN CAST('2' AS DECIMAL(1, 0)) END	decimal(1,0)	none	numbers strings case
+case-simple-number	CASE `QUANTITY` WHEN CAST('1' AS DECIMAL(38, 0)) THEN 'a' ELSE 'b' END	text	none	numbers strings case
+case-text-condition	DIA002 at status	-	-	mixed-types
+case-offsets	DIA002 at seen	-	-	mixed-types
+case-used	CAST(CASE WHEN `FLAG` THEN `AMOUNT` ELSE `PRICE` END AS DECIMAL(12, 2)) > CAST('1' AS DECIMAL(12, 2))	boolean	none	number-casts numbers strings comparisons case
+literal-date	DATE'2024-01-15'	date	none	strings date-literals
+literal-time	DIA001 at TIME '10:30:00'	-	-	time
+literal-timestamp	TIMESTAMP_NTZ'2024-01-15 10:30:00.123'	timestamp	none	strings date-literals
+literal-no-date	DIA007 at DATE '2024-02-30'	-	-	date-literals
+literal-short-date	DIA007 at DATE '2024-1-5'	-	-	date-literals
+current-date	DIA001 at CURRENT_DATE	-	-	current-time
+current-time	DIA001 at CURRENT_TIME	-	-	current-time
+current-timestamp	DIA001 at CURRENT_TIMESTAMP	-	-	current-time
+metric-name	MEASURE(`m_revenue`)	decimal(22,2)	none	measure
+metric-name-used	CAST(MEASURE(`m_revenue`) AS DECIMAL(22, 2)) > CAST('5' AS DECIMAL(22, 2))	boolean	none	number-casts numbers strings comparisons measure
+measure	DIA001 at AGG(source.total_sales)	-	-	measures
+divide-column	CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / `QUANTITY` AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts divide
+divide-literal	CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 4))	decimal(14,4)	none	digits number-casts numbers strings divide
+divide-scales	CAST(CAST(`RATE` AS DECIMAL(21, 12)) / `RATE` AS DECIMAL(30, 12))	decimal(30,12)	0.000000000001	digits number-casts divide
+divide-twice	CAST(CAST(CAST(`QUANTITY` AS DECIMAL(38, 12)) / `QUANTITY` AS DECIMAL(38, 12)) / `QUANTITY` AS DECIMAL(38, 12))	decimal(38,12)	0.000000000002	digits number-casts divide
+divide-by-quotient	DIA009 at price / quantity	-	-	divide
+divide-by-zero	CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / CAST('0' AS DECIMAL(1, 0)) AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide
+divide-no-room	DIA002 at total / 0.0000000000001	-	-	divide
+divide-large	CAST(CAST('9007199254740993' AS DECIMAL(28, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(28, 12)) - CAST('3002399751580331' AS DECIMAL(16, 0))	decimal(29,12)	0.000000000001	digits numbers strings add divide
+add-wide	CAST(`QUANTITY` AS DECIMAL(37, 0)) + CAST(`QUANTITY` AS DECIMAL(37, 0))	decimal(38,0)	none	digits number-casts add
+add-chain	(`AMOUNT` + `PRICE`) - CAST('1' AS DECIMAL(1, 0))	decimal(14,2)	none	digits numbers strings add
+add-null	`AMOUNT` + CAST(NULL AS DECIMAL(12, 2))	decimal(13,2)	none	digits number-casts nulls add
+null-plus-null	NULL	null	none	nulls
+subtract-nested	`PRICE` - (`AMOUNT` - CAST('1' AS DECIMAL(1, 0)))	decimal(14,2)	none	digits numbers strings add
+subtract-quotient	CAST('1' AS DECIMAL(1, 0)) - CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / `QUANTITY` AS DECIMAL(22, 12))	decimal(23,12)	0.000000000001	digits number-casts numbers strings add divide
+times-wide	`PRICE` * CAST(`QUANTITY` AS DECIMAL(25, 0))	decimal(38,2)	none	digits number-casts multiply
+times-wide-both	CAST(`TOTAL` AS DECIMAL(18, 2)) * CAST(`TOTAL` AS DECIMAL(18, 2))	decimal(37,4)	none	digits number-casts multiply
+times-scales	`PRICE` * `RATE`	decimal(31,11)	none	digits multiply
+times-rounded	`RATE` * `RATE`	decimal(37,18)	none	digits multiply
+quotient-times-literal	CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / `QUANTITY` AS DECIMAL(22, 12)) * CAST('100' AS DECIMAL(3, 0))	decimal(26,12)	0.0000000001	digits number-casts numbers strings multiply divide
+quotient-times-column	DIA009 at amount / quantity * total	-	amount * total / quantity	multiply
+quotient-times-quotient	DIA009 at price / quantity	-	-	multiply
+quotient-compared	DIA009 at amount / quantity	-	-	divide
+quotient-distinct	DIA009 at amount / quantity	-	-	divide
+remainder	`AMOUNT` % CAST('7' AS DECIMAL(12, 2))	decimal(12,2)	none	digits numbers strings remainder
+remainder-of-quotient	DIA009 at amount / quantity	-	-	divide
+remainder-of-float	DIA002 at score	-	-	remainder
+minus-minus	-(-`PRICE`)	decimal(12,2)	none	signs
+minus-sum	-(`PRICE` + CAST('1' AS DECIMAL(1, 0)))	decimal(13,2)	none	digits numbers strings signs add
+float-divided	`SCORE` / CAST(`AMOUNT` AS DOUBLE)	double	floating	double-casts divide
+float-divided-wide	DIA002 at quantity	-	CAST(quantity AS DOUBLE)	double-casts
+float-times-literal	`SCORE` * CAST(CAST('1.5' AS DECIMAL(2, 1)) AS DOUBLE)	double	floating	numbers double-casts strings multiply
+float-minus-float	`SCORE` - (`SCORE` - CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE))	double	floating	numbers double-casts strings add
+other-plus	DIA002 at raw	-	-	mixed-types
+text-times	DIA002 at status	-	-	mixed-types
+date-plus	DIA002 at ordered	-	-	mixed-types
+discount	`PRICE` * (CAST('1' AS DECIMAL(1, 0)) - CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 4)))	decimal(28,6)	none	digits number-casts numbers strings add multiply divide
+round-scale	CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1)) END	decimal(12,1)	none	digits numbers strings signs comparisons case add multiply floor
+round-more-digits	`PRICE`	decimal(12,2)	none	names
+round-negative	CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('0.001' AS DECIMAL(3, 3))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('1000' AS DECIMAL(4, 0))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('0.001' AS DECIMAL(3, 3))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('1000' AS DECIMAL(4, 0)) END	decimal(11,0)	none	digits numbers strings signs comparisons case add multiply floor
+round-used	CAST(CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1)) END AS DECIMAL(12, 1)) * CAST('2' AS DECIMAL(1, 0))	decimal(14,1)	none	digits numbers strings signs comparisons case add multiply floor
+round-column-digits	DIA001 at quantity	-	-	round
+round-float	CASE WHEN `SCORE` IS NOT NULL THEN ROUND(`SCORE`, 2) END	double	floating	is-null case round
+round-literal-divisor	CAST(CAST(((CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + (CAST(SIGN(CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))))) - ((CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + (CAST(SIGN(CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))))) % CAST((CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(17, 0)))) / ((CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(18, 0)) * CAST('0.01' AS DECIMAL(2, 2)) AS DECIMAL(13, 2))	decimal(13,2)	none	digits numbers strings add multiply divide remainder sign
+round-quotient	CASE WHEN `QUANTITY` <> CAST('0' AS DECIMAL(38, 0)) THEN CAST(CAST(CAST(CAST(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + CAST(CAST(SIGN(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) AS DECIMAL(37, 0)) AS DECIMAL(37, 0)) - CAST((CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + CAST(CAST(SIGN(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) AS DECIMAL(37, 0))) % (CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(37, 0)) AS DECIMAL(32, 0)) / (CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(32, 0)) * CAST('0.01' AS DECIMAL(2, 2)) AS DECIMAL(13, 2)) ELSE CAST(CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / `QUANTITY` AS DECIMAL(22, 12)) AS DECIMAL(13, 2)) END	decimal(13,2)	none	digits number-casts numbers strings comparisons case add multiply divide remainder sign abs
+round-refused-part	DIA002 at raw	-	-	mixed-types
+round-two-quotients	DIA009 at amount / quantity + price / quantity	-	-	round
+round-case	DIA009 at CASE WHEN flag THEN amount / quantity ELSE 0 END	-	-	round
+round-coalesce	DIA009 at COALESCE(amount / quantity, 0)	-	COALESCE(ROUND(amount / quantity, 2), 0)	round
+coalesce-round	COALESCE(CAST(CAST(((CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + (CAST(SIGN(CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))))) - ((CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + (CAST(SIGN(CAST(`AMOUNT` * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))))) % CAST((CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(17, 0)))) / ((CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(18, 0)) * CAST('0.01' AS DECIMAL(2, 2)) AS DECIMAL(13, 2)), CAST('0' AS DECIMAL(13, 2)))	decimal(13,2)	none	digits numbers strings add multiply divide remainder sign coalesce
+trunc	CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -FLOOR(-`PRICE`) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR(`PRICE`) END	decimal(10,0)	none	numbers strings signs comparisons case floor
+truncate-more	`PRICE`	decimal(12,2)	none	names
+floor	CASE WHEN `PRICE` IS NOT NULL THEN FLOOR(`PRICE`) END	decimal(11,0)	none	is-null case floor
+floor-whole	`QUANTITY`	decimal(38,0)	none	names
+ceil	CASE WHEN `PRICE` IS NOT NULL THEN CEIL(`PRICE`) END	decimal(11,0)	none	is-null case ceil
+ceiling	CASE WHEN `PRICE` IS NOT NULL THEN CEIL(`PRICE`) END	decimal(11,0)	none	is-null case ceil
+floor-literal-divisor	CAST(CAST((CAST(`AMOUNT` * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 0)) - (CAST(`AMOUNT` * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 0)) % CAST(CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 0)))) / (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) AS DECIMAL(15, 0)) - CAST(CASE WHEN (CAST(`AMOUNT` * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 0)) % CAST(CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 0))) < CAST('0' AS DECIMAL(14, 0)) THEN CAST('1' AS DECIMAL(1, 0)) ELSE CAST('0' AS DECIMAL(1, 0)) END AS DECIMAL(1, 0)) AS DECIMAL(11, 0))	decimal(11,0)	none	digits numbers strings comparisons case add multiply divide remainder
+trunc-literal-divisor	CAST(CAST((CAST(`AMOUNT` * CAST('1000' AS DECIMAL(4, 0)) AS DECIMAL(15, 0)) - (CAST(`AMOUNT` * CAST('1000' AS DECIMAL(4, 0)) AS DECIMAL(15, 0)) % CAST(CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(15, 0)))) / (CAST('3' AS DECIMAL(1, 0)) * CAST('100' AS DECIMAL(3, 0))) AS DECIMAL(16, 0)) * CAST('0.1' AS DECIMAL(1, 1)) AS DECIMAL(11, 1))	decimal(11,1)	none	digits numbers strings add multiply divide remainder
+cast-decimal	CAST(CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1)) END AS DECIMAL(10, 1))	decimal(10,1)	none	digits numbers strings signs comparisons case add multiply floor
+cast-decimal-wider	CAST(`PRICE` AS DECIMAL(20, 4))	decimal(20,4)	none	number-casts
+cast-decimal-literal	CAST('1.5' AS DECIMAL(5, 2))	decimal(5,2)	none	numbers strings
+cast-decimal-no-scale	DIA001 at CAST(price AS DECIMAL(10))	-	-	number-casts
+cast-decimal-plain	DIA001 at CAST(price AS DECIMAL)	-	-	number-casts
+cast-decimal-impossible	DIA001 at CAST(price AS DECIMAL(39, 2))	-	-	number-casts
+cast-float-decimal	DIA002 at score	-	-	number-casts
+cast-quotient	CAST(CASE WHEN `QUANTITY` <> CAST('0' AS DECIMAL(38, 0)) THEN CAST(CAST(CAST(CAST(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + CAST(CAST(SIGN(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) AS DECIMAL(37, 0)) AS DECIMAL(37, 0)) - CAST((CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0)) + CAST(CAST(SIGN(CAST(CAST(CASE WHEN `QUANTITY` < CAST('0' AS DECIMAL(38, 0)) THEN -`AMOUNT` ELSE `AMOUNT` END AS DECIMAL(12, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(16, 0))) AS DECIMAL(1, 0)) * CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) AS DECIMAL(37, 0))) % (CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(37, 0)) AS DECIMAL(32, 0)) / (CAST(CAST(ABS(`QUANTITY`) AS DECIMAL(34, 0)) * CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(36, 0)) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(32, 0)) * CAST('0.01' AS DECIMAL(2, 2)) AS DECIMAL(13, 2)) ELSE CAST(CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / `QUANTITY` AS DECIMAL(22, 12)) AS DECIMAL(13, 2)) END AS DECIMAL(10, 2))	decimal(10,2)	none	digits number-casts numbers strings comparisons case add multiply divide remainder sign abs
+cast-inexact	DIA009 at CASE WHEN flag THEN amount / quantity END	-	-	number-casts
+cast-integer	DIA002 at price	-	CAST(ROUND(price, 0) AS INTEGER)	number-casts
+cast-integer-rounded	CAST(CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -FLOOR((-`PRICE`) + CAST('0.5' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR(`PRICE` + CAST('0.5' AS DECIMAL(1, 1))) END AS DECIMAL(38, 0))	decimal(38,0)	none	digits numbers strings signs comparisons case add floor
+cast-double	CAST(`PRICE` AS DOUBLE)	double	floating	double-casts
+cast-double-wide	CAST(`QUANTITY` AS DOUBLE) * `SCORE`	double	floating	double-casts multiply
+cast-boolean	`FLAG`	boolean	none	names
+cast-text-boolean	DIA002 at status	-	-	mixed-types
+cast-text-number	DIA002 at status	-	-	mixed-types
+cast-text	`STATUS`	text	none	names
+cast-number-text	CAST(`QUANTITY` AS STRING)	text	none	text-casts
+cast-date-text	CAST(`ORDERED` AS STRING)	text	none	text-casts
+cast-price-text	DIA002 at price	-	-	text-casts
+cast-flag-text	DIA002 at flag	-	-	text-casts
+cast-note-date	DIA002 at note	-	-	date-literals
+try-note-date	DIA002 at note	-	-	date-literals
+to-date-note	DIA002 at note	-	-	date-literals
+cast-literal-date	DATE'2024-01-15'	date	none	strings date-literals
+try-literal-date	DIA007 at '2024-1-5'	-	-	date-literals
+to-date	DATE'2024-01-15'	date	none	strings date-literals
+to-date-format	DIA001 at TO_DATE('2024', 'YYYY')	-	-	date-formats
+to-timestamp	TIMESTAMP_NTZ'2024-01-15 10:30:00'	timestamp	none	strings date-literals
+to-char	DIA001 at TO_CHAR(ordered, 'YYYY')	-	-	date-formats
+cast-literal-time	DIA001 at CAST('10:30:00' AS TIME)	-	-	time
+literal-fraction	TIMESTAMP_NTZ'2024-01-15 10:30:00.123'	timestamp	none	strings date-literals
+cast-timestamp-date	CAST(`SHIPPED` AS DATE)	date	none	date-casts
+cast-date-timestamp	CAST(`ORDERED` AS TIMESTAMP_NTZ)	timestamp	none	date-casts
+cast-timestamp-time	DIA001 at CAST(shipped AS TIME)	-	-	time
+cast-offset-date	DIA002 at seen	-	-	mixed-types
+cast-date-time	DIA001 at CAST(ordered AS TIME)	-	-	time
+cast-null	CAST(NULL AS DATE)	date	none	date-casts nulls
+cast-null-decimal	CAST(NULL AS DECIMAL(5, 2))	decimal(5,2)	none	number-casts nulls
+try-narrow	TRY_CAST(`TOTAL` AS DECIMAL(5, 2))	decimal(5,2)	none	try-cast
+try-same	CAST(`PRICE` AS DECIMAL(12, 2))	decimal(12,2)	none	number-casts
+try-rounding-up	TRY_CAST(CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1)) END AS DECIMAL(11, 1))	decimal(11,1)	none	digits numbers strings try-cast signs comparisons case add multiply floor
+try-rounding	CAST(CASE WHEN `PRICE` < CAST('0' AS DECIMAL(12, 2)) THEN -(FLOOR(((-`PRICE`) * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1))) WHEN `PRICE` >= CAST('0' AS DECIMAL(12, 2)) THEN FLOOR((`PRICE` * CAST('10' AS DECIMAL(2, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.1' AS DECIMAL(1, 1)) END AS DECIMAL(12, 1))	decimal(12,1)	none	digits numbers strings signs comparisons case add multiply floor
+try-rounded	TRY_CAST(CASE WHEN `we"ird` < CAST('0' AS DECIMAL(5, 3)) THEN -(FLOOR(((-`we"ird`) * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2))) WHEN `we"ird` >= CAST('0' AS DECIMAL(5, 3)) THEN FLOOR((`we"ird` * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2)) END AS DECIMAL(4, 2))	decimal(4,2)	none	digits numbers strings try-cast signs comparisons case add multiply floor
+try-added-cast	DIA002 at quantity + quantity	-	-	try-cast
+concat	`STATUS` || CAST(`QUANTITY` AS STRING)	text	none	text-casts concat
+concat-date	`STATUS` || CAST(`ORDERED` AS STRING)	text	none	text-casts concat
+concat-chain	(`STATUS` || '-') || `NOTE`	text	none	strings concat
+concat-price	DIA002 at price	-	-	text-casts
+concat-timestamp	DIA002 at shipped	-	-	text-casts
+concat-function	((`STATUS` || `NOTE`) || 'x') = 'openx'	boolean	none	strings comparisons concat
+concat-null	`STATUS` || CAST(NULL AS STRING)	text	none	text-casts nulls concat
+year	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(YEAR FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+quarter	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(QUARTER FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+month	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(MONTH FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+day	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(DAY FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+dayofyear	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(DOY FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+hour	CASE WHEN CAST(`ORDERED` AS TIMESTAMP_NTZ) IS NOT NULL THEN EXTRACT(HOUR FROM CAST(`ORDERED` AS TIMESTAMP_NTZ)) END	decimal(10,0)	none	date-casts is-null case date-part
+hour-time	DIA001 at at	-	-	time
+minute	CASE WHEN `SHIPPED` IS NOT NULL THEN EXTRACT(MINUTE FROM `SHIPPED`) END	decimal(10,0)	none	is-null case date-part
+second	CASE WHEN `SHIPPED` IS NOT NULL THEN FLOOR(EXTRACT(SECOND FROM `SHIPPED`)) END	decimal(3,0)	none	is-null case floor date-part
+date-part	CASE WHEN `SHIPPED` IS NOT NULL THEN EXTRACT(MONTH FROM `SHIPPED`) END	decimal(10,0)	none	is-null case date-part
+extract	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(YEAR FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+extract-dayofweek	CASE WHEN `ORDERED` IS NOT NULL THEN EXTRACT(DAYOFWEEK_ISO FROM `ORDERED`) END	decimal(10,0)	none	is-null case date-part
+extract-week	DIA001 at EXTRACT(WEEK FROM ordered)	-	-	week-number
+extract-millisecond	DIA001 at EXTRACT(MILLISECOND FROM shipped)	-	-	date-part
+extract-offset	DIA002 at seen	-	-	mixed-types
+trunc-month	CASE WHEN `ORDERED` IS NOT NULL THEN TRUNC(`ORDERED`, 'MONTH') END	date	none	strings is-null case date-trunc
+trunc-hour	DIA001 at DATE_TRUNC('hour', shipped)	-	-	timestamp-hours
+trunc-hour-date	`ORDERED`	date	none	names
+trunc-week	CASE WHEN `ORDERED` IS NOT NULL THEN TRUNC(`ORDERED`, 'WEEK') END	date	none	strings is-null case date-trunc
+dateadd	CASE WHEN `ORDERED` IS NOT NULL THEN ADD_MONTHS(`ORDERED`, 1) END	date	none	is-null case date-add
+dateadd-column	DIA001 at DATEADD(day, quantity, shipped)	-	-	timestamp-add
+dateadd-hour	DIA001 at DATEADD(hour, 1, ordered)	-	-	timestamp-add
+dateadd-fraction	DIA002 at price	-	-	date-add
+datediff	CASE WHEN `ORDERED` IS NOT NULL AND `SHIPPED` IS NOT NULL THEN DATEDIFF(CAST(`SHIPPED` AS DATE), `ORDERED`) END	decimal(15,0)	none	date-casts is-null case date-diff
+datediff-hour	CASE WHEN `ORDERED` IS NOT NULL THEN CAST(CAST(DATEDIFF(`ORDERED`, `ORDERED`) AS DECIMAL(15, 0)) * CAST('24' AS DECIMAL(2, 0)) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits number-casts numbers strings is-null case multiply date-diff
+datediff-week	CASE WHEN `ORDERED` IS NOT NULL AND `SHIPPED` IS NOT NULL THEN CAST(CAST(DATEDIFF(TRUNC(CAST(`SHIPPED` AS DATE), 'WEEK'), TRUNC(`ORDERED`, 'WEEK')) AS DECIMAL(15, 0)) / CAST('7' AS DECIMAL(1, 0)) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits numbers strings date-casts is-null case divide date-trunc date-diff
+datediff-week-used	CAST(`QUANTITY` AS DECIMAL(37, 0)) - CAST(CASE WHEN `ORDERED` IS NOT NULL THEN CAST(CAST(DATEDIFF(TRUNC(`ORDERED`, 'WEEK'), TRUNC(`ORDERED`, 'WEEK')) AS DECIMAL(15, 0)) / CAST('7' AS DECIMAL(1, 0)) AS DECIMAL(15, 0)) END AS DECIMAL(15, 0))	decimal(38,0)	none	digits number-casts numbers strings is-null case add divide date-trunc date-diff
+length	CASE WHEN `STATUS` IS NOT NULL THEN LENGTH(`STATUS`) END	decimal(10,0)	none	is-null case length
+lower	CASE WHEN `STATUS` IS NOT NULL THEN LOWER(`STATUS`) END	text	none	is-null case lower-upper
+upper	CASE WHEN `STATUS` IS NOT NULL THEN UPPER(`STATUS`) END	text	none	is-null case lower-upper
+trim	CASE WHEN `STATUS` IS NOT NULL THEN TRIM(BOTH (' \t\n\r' || CHAR(11) || CHAR(12)) FROM `STATUS`) END	text	none	strings is-null case trim concat
+ltrim	CASE WHEN `STATUS` IS NOT NULL THEN TRIM(LEADING (' \t\n\r' || CHAR(11) || CHAR(12)) FROM `STATUS`) END	text	none	strings is-null case trim concat
+rtrim	CASE WHEN `STATUS` IS NOT NULL THEN TRIM(TRAILING (' \t\n\r' || CHAR(11) || CHAR(12)) FROM `STATUS`) END	text	none	strings is-null case trim concat
+trim-number	DIA002 at quantity	-	-	mixed-types
+left	CASE WHEN `STATUS` IS NOT NULL THEN LEFT(`STATUS`, 2) END	text	none	is-null case left-right
+right	CASE WHEN `STATUS` IS NOT NULL THEN RIGHT(`STATUS`, 2) END	text	none	is-null case left-right
+left-inexact	DIA009 at quantity / 3 * 3	-	-	divide
+substring	CASE WHEN `STATUS` IS NOT NULL THEN SUBSTR(`STATUS`, 2, 2) END	text	none	is-null case substr
+substring-zero	DIA001 at 0	-	-	substr
+substring-column	DIA001 at quantity	-	-	substr
+replace	CASE WHEN `STATUS` IS NOT NULL AND `NOTE` IS NOT NULL THEN REPLACE(`STATUS`, 'o', `NOTE`) END	text	none	strings is-null case replace
+replace-column	DIA001 at note	-	-	empty-search
+replace-empty	DIA001 at ''	-	-	empty-search
+split-part	CASE WHEN `STATUS` IS NOT NULL THEN SPLIT_PART(`STATUS`, '-', 2) END	text	none	strings is-null case split-part
+split-part-empty	DIA001 at ''	-	-	split-part
+split-part-zero	DIA001 at 0	-	-	split-part
+position	CASE WHEN `STATUS` IS NOT NULL THEN POSITION('e', `STATUS`) END	decimal(10,0)	none	strings is-null case position
+position-in	CASE WHEN `STATUS` IS NOT NULL THEN POSITION('e', `STATUS`) END	decimal(10,0)	none	strings is-null case position
+charindex	CASE WHEN `STATUS` IS NOT NULL THEN POSITION('e', `STATUS`) END	decimal(10,0)	none	strings is-null case position
+contains	CONTAINS(`STATUS`, 'e')	boolean	none	strings contains
+startswith	STARTSWITH(`STATUS`, 'e')	boolean	none	strings contains
+endswith	ENDSWITH(`STATUS`, 'e')	boolean	none	strings contains
+contains-empty	DIA001 at ''	-	-	empty-search
+regexp-like	DIA001 at REGEXP_LIKE(status, 'o.*')	-	-	regexp
+regexp-extract	DIA001 at REGEXP_EXTRACT(status, 'o.*')	-	-	regexp
+regexp-replace	DIA001 at REGEXP_REPLACE(status, 'o.*', 'x')	-	-	regexp
+regexp-count	DIA001 at REGEXP_COUNT(status, 'o.*')	-	-	regexp
+abs	CASE WHEN `PRICE` IS NOT NULL THEN ABS(`PRICE`) END	decimal(12,2)	none	is-null case abs
+abs-quotient	CASE WHEN CAST(CAST(`PRICE` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12)) IS NOT NULL THEN ABS(CAST(CAST(`PRICE` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12))) END	decimal(22,12)	0.000000000001	digits number-casts numbers strings is-null case divide abs
+sign	CASE WHEN `PRICE` IS NOT NULL THEN CAST(SIGN(`PRICE`) AS DECIMAL(1, 0)) END	decimal(1,0)	none	number-casts is-null case sign
+sign-quotient	DIA009 at price / 3	-	-	divide
+mod-function	`QUANTITY` % CAST('2' AS DECIMAL(38, 0))	decimal(38,0)	none	digits numbers strings remainder
+sqrt	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN CAST(`PRICE` AS DOUBLE) < CAST(CAST('0' AS DECIMAL(1, 0)) AS DOUBLE) THEN RAISE_ERROR('the number is outside the range of SQRT') ELSE SQRT(CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons is-null case nulls math raise-error
+exp	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN EXP(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+ln	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN CAST(`PRICE` AS DOUBLE) <= CAST(CAST('0' AS DECIMAL(1, 0)) AS DOUBLE) THEN RAISE_ERROR('the number is outside the range of LN') ELSE LN(CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons is-null case nulls math raise-error
+sin	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN SIN(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+cos	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN COS(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+tan	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN TAN(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+asin	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN (CAST(`PRICE` AS DOUBLE) < CAST(CAST('-1' AS DECIMAL(1, 0)) AS DOUBLE)) OR (CAST(`PRICE` AS DOUBLE) > CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE)) THEN RAISE_ERROR('the number is outside the range of ASIN') ELSE ASIN(CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons logic is-null case nulls math raise-error
+acos	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN (CAST(`PRICE` AS DOUBLE) < CAST(CAST('-1' AS DECIMAL(1, 0)) AS DOUBLE)) OR (CAST(`PRICE` AS DOUBLE) > CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE)) THEN RAISE_ERROR('the number is outside the range of ACOS') ELSE ACOS(CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons logic is-null case nulls math raise-error
+atan	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN ATAN(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+radians	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN RADIANS(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+degrees	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN DEGREES(CAST(`PRICE` AS DOUBLE)) END	double	floating	double-casts is-null case math
+power	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN POWER(CAST(`PRICE` AS DOUBLE), CAST(CAST('2' AS DECIMAL(1, 0)) AS DOUBLE)) END	double	floating	numbers double-casts strings is-null case math
+log	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN CAST(`PRICE` AS DOUBLE) <= CAST(CAST('0' AS DECIMAL(1, 0)) AS DOUBLE) THEN RAISE_ERROR('the number is outside the range of LOG') ELSE LOG(CAST(CAST('2' AS DECIMAL(1, 0)) AS DOUBLE), CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons is-null case nulls math raise-error
+log10	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NULL THEN NULL WHEN CAST(`PRICE` AS DOUBLE) <= CAST(CAST('0' AS DECIMAL(1, 0)) AS DOUBLE) THEN RAISE_ERROR('the number is outside the range of LOG10') ELSE LOG10(CAST(`PRICE` AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons is-null case nulls math raise-error
+log10-floor	DIA001 at FLOOR(LOG10(price))	-	-	floor-float
+log10-floor-double	DIA001 at FLOOR(CAST(LOG10(price) AS DOUBLE))	-	-	floor-float
+atan2	CASE WHEN CAST(`PRICE` AS DOUBLE) IS NOT NULL THEN ATAN2(CAST(`PRICE` AS DOUBLE), CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE)) END	double	floating	numbers double-casts strings is-null case math
+sqrt-wide	DIA002 at total	-	CAST(total AS DOUBLE)	double-casts
+pi	PI()	double	floating	math
+greatest	CASE WHEN `PRICE` IS NOT NULL THEN GREATEST(`PRICE`, CAST('0' AS DECIMAL(12, 2))) END	decimal(12,2)	none	numbers strings is-null case greatest-least
+least	CASE WHEN `PRICE` IS NOT NULL AND `AMOUNT` IS NOT NULL THEN LEAST(`PRICE`, `AMOUNT`, CAST('1' AS DECIMAL(12, 2))) END	decimal(12,2)	none	numbers strings is-null case greatest-least
+if	CASE WHEN `FLAG` THEN CAST('1' AS DECIMAL(1, 0)) ELSE CAST('0' AS DECIMAL(1, 0)) END	decimal(1,0)	none	numbers strings case
+iff	CASE WHEN `PRICE` > CAST('1' AS DECIMAL(12, 2)) THEN 'a' ELSE NULL END	text	none	numbers strings comparisons case nulls
+nullif	NULLIF(`QUANTITY`, CAST('0' AS DECIMAL(38, 0)))	decimal(38,0)	none	numbers strings nullif
+nullif-inexact	DIA009 at price / 3	-	-	nullif
+divide-nullif	CAST(CAST(`AMOUNT` AS DECIMAL(22, 12)) / CAST(NULLIF(`QUANTITY`, CAST('0' AS DECIMAL(38, 0))) AS DECIMAL(38, 0)) AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide nullif
+ifnull	COALESCE(`PRICE`, CAST('0' AS DECIMAL(12, 2)))	decimal(12,2)	none	numbers strings coalesce
+nvl	COALESCE(`STATUS`, 'none')	text	none	strings coalesce
+nvl2	CASE WHEN `NOTE` IS NOT NULL THEN CAST('1' AS DECIMAL(1, 0)) ELSE CAST('0' AS DECIMAL(1, 0)) END	decimal(1,0)	none	numbers strings is-null case
+zeroifnull	COALESCE(`PRICE`, CAST('0' AS DECIMAL(12, 2)))	decimal(12,2)	none	numbers strings coalesce
+nullifzero	NULLIF(`PRICE`, CAST('0' AS DECIMAL(12, 2)))	decimal(12,2)	none	numbers strings nullif
+null-argument	NULL	null	none	nulls
+null-text-argument	CAST(NULL AS STRING)	text	none	text-casts nulls
+row-number	DIA001 at ROW_NUMBER() OVER (ORDER BY id)	-	-	windows
+rank	DIA001 at RANK() OVER (ORDER BY id)	-	-	windows
+dense-rank	DIA001 at DENSE_RANK() OVER (ORDER BY id)	-	-	windows
+ntile	DIA001 at NTILE(4) OVER (ORDER BY id)	-	-	windows
+percent-rank	DIA001 at PERCENT_RANK() OVER (ORDER BY id)	-	-	windows
+cume-dist	DIA001 at CUME_DIST() OVER (ORDER BY id)	-	-	windows
+lag	DIA001 at LAG(price) OVER (ORDER BY id)	-	-	windows
+lead	DIA001 at LEAD(price) OVER (ORDER BY id)	-	-	windows
+first-value	DIA001 at FIRST_VALUE(price) OVER (ORDER BY id)	-	-	windows
+last-value	DIA001 at LAST_VALUE(price) OVER (ORDER BY id)	-	-	windows
+nth-value	DIA001 at NTH_VALUE(price, 2) OVER (ORDER BY id)	-	-	windows
+sum-over	DIA001 at SUM(amount) OVER ()	-	-	windows
+contains-column	DIA001 at note	-	-	empty-search
+sign-float	CAST(CASE WHEN `SCORE` IS NOT NULL THEN CAST(SIGN(`SCORE`) AS DECIMAL(1, 0)) END AS DECIMAL(1, 0)) + CAST('1' AS DECIMAL(1, 0))	decimal(2,0)	none	digits number-casts numbers strings is-null case add sign
+sign-float-coalesce	DIA009 at COALESCE(1 / 3000000000000, SIGN(score))	-	-	divide
+nullif-date	CASE WHEN CAST(`ORDERED` AS TIMESTAMP_NTZ) = `SHIPPED` THEN NULL ELSE `ORDERED` END	date	none	date-casts comparisons case nulls
+nullif-text	CASE WHEN DATE'2024-01-15' = `ORDERED` THEN NULL ELSE '2024-01-15' END	text	none	strings date-literals comparisons case nulls
+null-times-wide	CAST(NULL AS DECIMAL(37, 0))	decimal(37,0)	none	number-casts nulls
+left-negative	DIA001 at CAST(-1 AS INTEGER)	-	-	left-right
+regexp-other	DIA001 at REGEXP_LIKE(LOWER(raw), 'x') and DIA002 at raw	-	-	regexp
+null-drops-aggregate	DIA001 at GREATEST(SUM(amount), NULL)	-	-	nulls
+null-sum-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END	-	-	nulls
+sum	SUM(`f_amount`)	decimal(22,2)	none	sum
+sum-distinct	SUM(DISTINCT `f_amount`)	decimal(22,2)	none	sum
+sum-filter	SUM(CASE WHEN `f_flag` THEN `f_amount` END)	decimal(22,2)	none	case sum
+sum-filter-condition	SUM(CASE WHEN `f_status` = 'a' THEN `f_amount` END)	decimal(22,2)	none	strings comparisons case sum
+sum-float	SUM(`f_score`)	double	floating	sum
+sum-other	DIA002 at orders.raw	-	-	sum
+sum-null	DIA002 at NULL	-	-	sum
+sum-inexact	DIA009 at orders.price / orders.quantity	-	ROUND(orders.price / orders.quantity, 10)	sum
+sum-discount	SUM(`f_price` * (CAST('1' AS DECIMAL(1, 0)) - CAST(CAST(`f_amount` AS DECIMAL(22, 12)) / CAST('100' AS DECIMAL(3, 0)) AS DECIMAL(14, 4))))	decimal(31,6)	none	digits number-casts numbers strings add multiply divide sum
+count-rows	COUNT(*)	decimal(15,0)	none	count
+count-rows-filter	COUNT(CASE WHEN `f_flag` THEN 1 END)	decimal(15,0)	none	case count
+count	COUNT(`f_status`)	decimal(15,0)	none	count
+count-other	COUNT(`f_raw`)	decimal(15,0)	none	count
+count-inexact	COUNT(CAST(CAST(`f_price` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12)))	decimal(15,0)	none	digits number-casts numbers strings divide count
+count-distinct	COUNT(DISTINCT `f_status`)	decimal(15,0)	none	count
+count-distinct-filter	COUNT(DISTINCT CASE WHEN `f_flag` THEN `f_status` END)	decimal(15,0)	none	case count
+count-distinct-other	DIA002 at orders.raw	-	-	count
+count-distinct-inexact	DIA009 at orders.price / 3	-	-	count
+min	MIN(`f_amount`)	decimal(12,2)	none	min-max
+max	MAX(`f_price`)	decimal(12,2)	none	min-max
+max-date	MAX(`f_ordered`)	date	none	min-max
+max-inexact	MAX(CAST(CAST(`f_price` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12)))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide min-max
+min-offset	DIA002 at orders.seen	-	-	mixed-types
+min-other	DIA002 at orders.raw	-	-	min-max
+ratio	CAST(CAST(SUM(`f_amount`) AS DECIMAL(32, 12)) / CAST(COUNT(`f_id`) AS DECIMAL(15, 0)) AS DECIMAL(32, 12))	decimal(32,12)	0.000000000001	digits number-casts divide sum count
+ratio-rows	CAST(CAST(SUM(`f_amount`) AS DECIMAL(32, 12)) / CAST(COUNT(*) AS DECIMAL(15, 0)) AS DECIMAL(32, 12))	decimal(32,12)	0.000000000001	digits number-casts divide sum count
+ratio-float	SUM(`f_score`) / CAST(COUNT(*) AS DOUBLE)	double	floating	double-casts divide sum count
+average	CAST(CAST(SUM(`f_amount`) AS DECIMAL(32, 12)) / CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) AS DECIMAL(32, 12))	decimal(32,12)	0.000000000001	digits number-casts numbers strings divide nullif sum count
+average-filter	CAST(CAST(SUM(CASE WHEN `f_flag` THEN `f_amount` END) AS DECIMAL(32, 12)) / CAST(NULLIF(CAST(COUNT(CASE WHEN `f_flag` THEN `f_amount` END) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) AS DECIMAL(32, 12))	decimal(32,12)	0.000000000001	digits number-casts numbers strings case divide nullif sum count
+average-float	AVG(`f_score`)	double	floating	avg
+average-rounded	CASE WHEN CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) <> CAST('0' AS DECIMAL(15, 0)) THEN CAST(CAST(((CAST(CAST(CASE WHEN CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) < CAST('0' AS DECIMAL(15, 0)) THEN -CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) ELSE CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) END AS DECIMAL(22, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(26, 0)) + (CAST(SIGN(CAST(CAST(CASE WHEN CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) < CAST('0' AS DECIMAL(15, 0)) THEN -CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) ELSE CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) END AS DECIMAL(22, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(26, 0))) AS DECIMAL(1, 0)) * (ABS(CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0))) * CAST('100' AS DECIMAL(3, 0))))) - ((CAST(CAST(CASE WHEN CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) < CAST('0' AS DECIMAL(15, 0)) THEN -CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) ELSE CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) END AS DECIMAL(22, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(26, 0)) + (CAST(SIGN(CAST(CAST(CASE WHEN CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) < CAST('0' AS DECIMAL(15, 0)) THEN -CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) ELSE CAST(SUM(`f_amount`) AS DECIMAL(22, 2)) END AS DECIMAL(22, 2)) * CAST('20000' AS DECIMAL(5, 0)) AS DECIMAL(26, 0))) AS DECIMAL(1, 0)) * (ABS(CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0))) * CAST('100' AS DECIMAL(3, 0))))) % CAST((ABS(CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0))) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(27, 0)))) / ((ABS(CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0))) * CAST('100' AS DECIMAL(3, 0))) * CAST('2' AS DECIMAL(1, 0))) AS DECIMAL(28, 0)) * CAST('0.01' AS DECIMAL(2, 2)) AS DECIMAL(23, 2)) ELSE CAST(CAST(CAST(SUM(`f_amount`) AS DECIMAL(32, 12)) / CAST(NULLIF(CAST(COUNT(`f_amount`) AS DECIMAL(15, 0)), CAST('0' AS DECIMAL(15, 0))) AS DECIMAL(15, 0)) AS DECIMAL(32, 12)) AS DECIMAL(23, 2)) END	decimal(23,2)	none	digits number-casts numbers strings comparisons case add multiply divide remainder sign abs nullif sum count
+median	CASE WHEN COUNT(`f_price`) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) AS DECIMAL(23, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(23, 12)) END	decimal(23,12)	none	digits number-casts numbers strings comparisons case add divide count percentile percentile-row
+median-rounded	CASE WHEN CAST(CASE WHEN COUNT(`f_price`) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) AS DECIMAL(23, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(23, 12)) END AS DECIMAL(23, 12)) < CAST('0' AS DECIMAL(23, 12)) THEN -(FLOOR(((-CAST(CASE WHEN COUNT(`f_price`) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) AS DECIMAL(23, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(23, 12)) END AS DECIMAL(23, 12))) * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2))) WHEN CAST(CASE WHEN COUNT(`f_price`) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) AS DECIMAL(23, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(23, 12)) END AS DECIMAL(23, 12)) >= CAST('0' AS DECIMAL(23, 12)) THEN FLOOR((CAST(CASE WHEN COUNT(`f_price`) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) AS DECIMAL(23, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(23, 12)) END AS DECIMAL(23, 12)) * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2)) END	decimal(14,2)	none	digits number-casts numbers strings signs comparisons case add multiply divide floor count percentile percentile-row
+median-float	MEDIAN(`f_score`)	double	floating	median
+stddev	CASE WHEN COUNT(`f_score`) > 1 THEN STDDEV_SAMP(`f_score`) END	double	floating	comparisons case count stddev
+stddev-samp	CASE WHEN COUNT(`f_score`) > 1 THEN STDDEV_SAMP(`f_score`) END	double	floating	comparisons case count stddev
+stddev-pop	CASE WHEN COUNT(`f_score`) > 0 THEN STDDEV_POP(`f_score`) END	double	floating	comparisons case count stddev
+variance	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 1 THEN VAR_SAMP(CAST(`f_price` AS DOUBLE)) END	double	floating	double-casts comparisons case count stddev
+var-samp	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 1 THEN VAR_SAMP(CAST(`f_price` AS DOUBLE)) END	double	floating	double-casts comparisons case count stddev
+var-pop	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 0 THEN VAR_POP(CAST(`f_price` AS DOUBLE)) END	double	floating	double-casts comparisons case count stddev
+variance-divisor	SUM(`f_score`) / CASE WHEN COUNT(`f_score`) > 1 THEN VAR_SAMP(`f_score`) END	double	floating	comparisons case divide sum count stddev
+stddev-compared	DIA009 at VAR_POP(orders.score)	-	CAST(VAR_POP(orders.score) AS DOUBLE)	stddev
+stddev-wide	DIA002 at orders.total	-	CAST(orders.total AS DOUBLE)	double-casts
+percentile-disc	CASE WHEN COUNT(`f_price`) > 0 THEN CAST(PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) END	decimal(12,2)	none	number-casts comparisons case count percentile percentile-row
+percentile-disc-nulls	CASE WHEN COUNT(`f_price`) > 0 THEN CAST(PERCENTILE_DISC(0.25) WITHIN GROUP (ORDER BY `f_price`) AS DECIMAL(12, 2)) END	decimal(12,2)	none	number-casts comparisons case count percentile percentile-row
+percentile-disc-filter	CASE WHEN COUNT(CASE WHEN `f_flag` THEN `f_price` END) > 0 THEN CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CASE WHEN `f_flag` THEN `f_price` END) AS DECIMAL(12, 2)) END	decimal(12,2)	none	number-casts comparisons case count percentile percentile-row
+percentile-disc-descending	CASE WHEN COUNT(`f_price`) > 0 THEN CAST(PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY `f_price` DESC) AS DECIMAL(12, 2)) END	decimal(12,2)	none	number-casts comparisons case count percentile percentile-row
+percentile-cont	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 0 THEN PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CAST(`f_price` AS DOUBLE)) END	double	floating	double-casts comparisons case count percentile-cont
+approx-count	CASE WHEN COUNT(`f_status`) > 0 THEN APPROX_COUNT_DISTINCT(`f_status`) ELSE 0 END	decimal(15,0)	estimate	comparisons case count approx-count
+approx-count-times	CAST(CASE WHEN COUNT(`f_status`) > 0 THEN APPROX_COUNT_DISTINCT(`f_status`) ELSE 0 END AS DECIMAL(15, 0)) * CAST('2' AS DECIMAL(1, 0))	decimal(17,0)	estimate	digits number-casts numbers strings comparisons case multiply count approx-count
+approx-count-rounded	CASE WHEN COUNT(`f_status`) > 0 THEN APPROX_COUNT_DISTINCT(`f_status`) ELSE 0 END	decimal(15,0)	estimate	comparisons case count approx-count
+approx-count-compared	DIA009 at APPROX_COUNT_DISTINCT(orders.status)	-	COUNT(DISTINCT orders.status)	approx-count
+approx-percentile	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 0 THEN CAST(APPROX_PERCENTILE(CAST(`f_price` AS DOUBLE), 0.5) AS DOUBLE) END	double	estimate	double-casts comparisons case count approx-percentile
+approx-percentile-one	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 0 THEN CAST(APPROX_PERCENTILE(CAST(`f_price` AS DOUBLE), 1) AS DOUBLE) END	double	estimate	double-casts comparisons case count approx-percentile
+approx-percentile-filter	CASE WHEN COUNT(CAST(CASE WHEN `f_flag` THEN `f_price` END AS DOUBLE)) > 0 THEN CAST(APPROX_PERCENTILE(CAST(CASE WHEN `f_flag` THEN `f_price` END AS DOUBLE), 0.5) AS DOUBLE) END	double	estimate	double-casts comparisons case count approx-percentile
+nullif-float	CASE WHEN CAST(`PRICE` AS DOUBLE) = `SCORE` THEN NULL ELSE `PRICE` END	decimal(12,2)	none	double-casts comparisons case nulls
+null-chain-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END + 1	-	-	nulls
+contains-null	CAST(NULL AS BOOLEAN)	boolean	none	nulls
+count-distinct-inside	DIA002 at raw	-	-	count
+estimate-divided	DIA009 at 1 / 3000000000000	-	-	approx-count
+sum-distinct-function	DIA009 at POWER(2, 50) + orders.price	-	-	sum
+estimate-like	DIA009 at CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR)	-	-	approx-count
+estimate-contains	DIA009 at CONTAINS(CAST(APPROX_COUNT_DISTINCT(orders.status) AS VARCHAR), '5')	-	-	approx-count
+median-large-literal	DIA002 at 5e25	-	-	percentile
+average-large-literal	DIA002 at AVG(1e26)	-	-	sum
+count-null	COUNT(CAST(NULL AS STRING))	decimal(15,0)	none	text-casts nulls count
+count-distinct-null	COUNT(DISTINCT CASE WHEN `f_flag` THEN CAST(NULL AS STRING) END)	decimal(15,0)	none	text-casts case nulls count
+min-id	MIN(`f_id`)	decimal(38,0)	none	min-max
+approx-count-filter	CASE WHEN COUNT(CASE WHEN `f_flag` THEN `f_status` END) > 0 THEN APPROX_COUNT_DISTINCT(CASE WHEN `f_flag` THEN `f_status` END) ELSE 0 END	decimal(15,0)	estimate	comparisons case count approx-count
+null-cast-drops-aggregate	DIA001 at NULL + CASE WHEN SUM(amount) IS NULL THEN NULL END + CAST(1 AS INTEGER)	-	-	nulls
+estimate-rounded-divisor	DIA009 at COALESCE(1 / 3000000000000, APPROX_COUNT_DISTINCT(orders.status))	-	-	approx-count
+null-cast-times-wide	CAST(NULL AS DECIMAL(37, 0))	decimal(37,0)	none	number-casts nulls
+null-times-sum	CAST(NULL AS DECIMAL(37, 0))	decimal(37,0)	none	number-casts nulls
+average-large-filter	DIA002 at AVG(1e26) FILTER (WHERE flag)	-	-	sum
+median-large-filter	DIA002 at 5e25	-	-	percentile
+median-literal	DIA002 at 1e25	-	-	percentile
+nullif-scales	CAST(CASE WHEN CAST('1' AS DECIMAL(2, 1)) = CAST('0.5' AS DECIMAL(2, 1)) THEN NULL ELSE CAST('1' AS DECIMAL(1, 0)) END AS DECIMAL(38, 0))	decimal(38,0)	none	numbers strings comparisons case nulls
+null-cast-plus-count	CAST(CAST(NULL AS DECIMAL(38, 0)) AS DECIMAL(37, 0)) + CAST(COUNT(`f_id`) AS DECIMAL(15, 0))	decimal(38,0)	none	digits number-casts nulls add count
+null-cast-twice	CAST(NULL AS DECIMAL(37, 0))	decimal(37,0)	none	number-casts nulls
+null-cast-scale	CAST(NULL AS DECIMAL(37, 0))	decimal(37,0)	none	number-casts nulls
+greatest-null	CASE WHEN `PRICE` IS NOT NULL AND CAST(NULLIF(`PRICE`, `PRICE`) AS DECIMAL(12, 2)) IS NOT NULL THEN GREATEST(`PRICE`, CAST(NULLIF(`PRICE`, `PRICE`) AS DECIMAL(12, 2))) END	decimal(12,2)	none	number-casts is-null case greatest-least nullif
+like-backslash	`NOTE` LIKE '%\\\\%'	boolean	none	strings like
+like-column	`NOTE` LIKE CASE WHEN `STATUS` IS NOT NULL THEN REPLACE(`STATUS`, '\\', '\\\\') END	boolean	none	strings is-null like case replace
+like-underscore	`NOTE` LIKE 'a_b'	boolean	none	strings like
+round-half-negative	CASE WHEN (-`we"ird`) < CAST('0' AS DECIMAL(5, 3)) THEN -(FLOOR(((-(-`we"ird`)) * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2))) WHEN (-`we"ird`) >= CAST('0' AS DECIMAL(5, 3)) THEN FLOOR(((-`we"ird`) * CAST('100' AS DECIMAL(3, 0))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('0.01' AS DECIMAL(2, 2)) END	decimal(5,2)	none	digits numbers strings signs comparisons case add multiply floor
+round-hundreds	CASE WHEN CAST(`TOTAL` AS DECIMAL(33, 2)) < CAST('0' AS DECIMAL(33, 2)) THEN -(FLOOR(((-CAST(`TOTAL` AS DECIMAL(33, 2))) * CAST('0.01' AS DECIMAL(2, 2))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('100' AS DECIMAL(3, 0))) WHEN CAST(`TOTAL` AS DECIMAL(33, 2)) >= CAST('0' AS DECIMAL(33, 2)) THEN FLOOR((CAST(`TOTAL` AS DECIMAL(33, 2)) * CAST('0.01' AS DECIMAL(2, 2))) + CAST('0.5' AS DECIMAL(1, 1))) * CAST('100' AS DECIMAL(3, 0)) END	decimal(32,0)	none	digits number-casts numbers strings signs comparisons case add multiply floor
+round-eight-wide	DIA002 at ROUND(CAST(rate AS DECIMAL(30, 15)), -8)	-	-	round
+remainder-negative	(CAST('0' AS DECIMAL(1, 0)) - CAST('7' AS DECIMAL(1, 0))) % CAST('3' AS DECIMAL(2, 0))	decimal(2,0)	none	digits numbers strings add remainder
+remainder-negative-divisor	CAST('7' AS DECIMAL(2, 0)) % ABS(CAST('0' AS DECIMAL(1, 0)) - CAST('3' AS DECIMAL(1, 0)))	decimal(2,0)	none	digits numbers strings add remainder abs
+datediff-year-second	CAST(CAST(EXTRACT(YEAR FROM TIMESTAMP_NTZ'2024-01-01 00:00:00') AS DECIMAL(10, 0)) - CAST(EXTRACT(YEAR FROM TIMESTAMP_NTZ'2023-12-31 23:59:59') AS DECIMAL(10, 0)) AS DECIMAL(15, 0))	decimal(15,0)	none	digits strings date-literals add date-part
+datediff-month-back	CAST(((CAST(EXTRACT(YEAR FROM DATE'2015-12-31') AS DECIMAL(10, 0)) * CAST('12' AS DECIMAL(2, 0))) + CAST(EXTRACT(MONTH FROM DATE'2015-12-31') AS DECIMAL(10, 0))) - ((CAST(EXTRACT(YEAR FROM DATE'2016-01-01') AS DECIMAL(10, 0)) * CAST('12' AS DECIMAL(2, 0))) + CAST(EXTRACT(MONTH FROM DATE'2016-01-01') AS DECIMAL(10, 0))) AS DECIMAL(15, 0))	decimal(15,0)	none	digits numbers strings date-literals add multiply date-part
+datediff-quarter	CASE WHEN `SHIPPED` IS NOT NULL THEN CAST(((CAST(EXTRACT(YEAR FROM DATE'2025-01-01') AS DECIMAL(10, 0)) * CAST('4' AS DECIMAL(1, 0))) + CAST(EXTRACT(QUARTER FROM DATE'2025-01-01') AS DECIMAL(10, 0))) - ((CAST(EXTRACT(YEAR FROM `SHIPPED`) AS DECIMAL(10, 0)) * CAST('4' AS DECIMAL(1, 0))) + CAST(EXTRACT(QUARTER FROM `SHIPPED`) AS DECIMAL(10, 0))) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits number-casts numbers strings date-literals is-null case add multiply date-part
+datediff-minute	CASE WHEN `SHIPPED` IS NOT NULL THEN CAST(((CAST(DATEDIFF(CAST(TIMESTAMP_NTZ'2024-12-31 23:59:59' AS DATE), CAST(`SHIPPED` AS DATE)) AS DECIMAL(15, 0)) * CAST('1440' AS DECIMAL(4, 0))) + ((CAST(EXTRACT(HOUR FROM TIMESTAMP_NTZ'2024-12-31 23:59:59') AS DECIMAL(10, 0)) * CAST('60' AS DECIMAL(2, 0))) + CAST(EXTRACT(MINUTE FROM TIMESTAMP_NTZ'2024-12-31 23:59:59') AS DECIMAL(10, 0)))) - ((CAST(EXTRACT(HOUR FROM `SHIPPED`) AS DECIMAL(10, 0)) * CAST('60' AS DECIMAL(2, 0))) + CAST(EXTRACT(MINUTE FROM `SHIPPED`) AS DECIMAL(10, 0))) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits number-casts numbers strings date-literals date-casts is-null case add multiply date-part date-diff
+datediff-seconds-wide	CAST(CAST(DATEDIFF(DATE'2040-01-01', DATE'1970-01-01') AS DECIMAL(15, 0)) * CAST('86400' AS DECIMAL(5, 0)) AS DECIMAL(15, 0))	decimal(15,0)	none	digits numbers strings date-literals multiply date-diff
+integer-column	`UNITS`	decimal(10,0)	none	names
+integer-divide	CAST(CAST(CAST(`UNITS` AS DECIMAL(10, 0)) AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12))	decimal(22,12)	0.000000000001	digits number-casts numbers strings divide
+integer-product	CAST(`UNITS` AS DECIMAL(10, 0)) * CAST(`UNITS` AS DECIMAL(10, 0))	decimal(21,0)	none	digits number-casts multiply
+integer-compare	`UNITS` > 0	boolean	none	comparisons
+integer-in	`VIEWS` IN (5, 7)	boolean	none	in
+integer-remainder	CAST(`UNITS` AS DECIMAL(10, 0)) % CAST('4' AS DECIMAL(10, 0))	decimal(10,0)	none	digits number-casts numbers strings remainder
+integer-left	CASE WHEN `STATUS` IS NOT NULL AND `UNITS` IS NOT NULL THEN LEFT(`STATUS`, `UNITS`) END	text	none	is-null case left-right
+integer-lowest-abs	CASE WHEN CAST(`UNITS` AS DECIMAL(10, 0)) IS NOT NULL THEN ABS(CAST(`UNITS` AS DECIMAL(10, 0))) END	decimal(10,0)	none	number-casts is-null case abs
+integer-lowest-sign	-CAST(`UNITS` AS DECIMAL(10, 0))	decimal(10,0)	none	number-casts signs
+integer-sum	SUM(CAST(`f_units` AS DECIMAL(10, 0)))	decimal(20,0)	none	number-casts sum
+bigint-sum	SUM(CAST(`f_views` AS DECIMAL(19, 0)))	decimal(29,0)	none	number-casts sum
+float4-times	CAST(`WEIGHT` AS DOUBLE) * CAST(CAST('2' AS DECIMAL(1, 0)) AS DOUBLE)	double	floating	numbers double-casts strings multiply
+try-fails-greatest	CASE WHEN TRY_CAST(CAST('1000' AS DECIMAL(4, 0)) AS DECIMAL(3, 0)) IS NOT NULL THEN GREATEST(TRY_CAST(CAST('1000' AS DECIMAL(4, 0)) AS DECIMAL(3, 0)), CAST('7' AS DECIMAL(3, 0))) END	decimal(3,0)	none	numbers strings try-cast is-null case greatest-least
+median-15	CASE WHEN COUNT(CAST(`f_total` AS DECIMAL(15, 2))) > 0 THEN CAST(CAST(CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST(`f_total` AS DECIMAL(15, 2))) AS DECIMAL(15, 2)) + CAST(PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY CAST(`f_total` AS DECIMAL(15, 2)) DESC) AS DECIMAL(15, 2)) AS DECIMAL(26, 12)) / CAST('2' AS DECIMAL(1, 0)) AS DECIMAL(26, 12)) END	decimal(26,12)	none	digits number-casts numbers strings comparisons case add divide count percentile percentile-row
+median-16	DIA002 at CAST(orders.total AS DECIMAL(16, 2))	-	-	percentile
+percentile-seven	DIA001 at 0.07	-	-	percentile-fraction
+sum-scale-17	DIA002 at CAST(orders.quantity AS DECIMAL(31, 17))	-	-	sum
+log-base-one	CASE WHEN (CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE) <= CAST(CAST('0' AS DECIMAL(1, 0)) AS DOUBLE)) OR (CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE) = CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE)) THEN RAISE_ERROR('the number is outside the range of LOG') ELSE LOG(CAST(CAST('1' AS DECIMAL(1, 0)) AS DOUBLE), CAST(CAST('2' AS DECIMAL(1, 0)) AS DOUBLE)) END	double	floating	numbers double-casts strings comparisons logic case math raise-error
+trim-letters	TRIM(BOTH (' \t\n\r' || CHAR(11) || CHAR(12)) FROM 'bubble')	text	none	strings trim concat
+trim-rare	CASE WHEN `NOTE` IS NOT NULL THEN TRIM(BOTH (' \t\n\r' || CHAR(11) || CHAR(12)) FROM `NOTE`) END	text	none	strings is-null case trim concat
+string-quote-backslash	'\\\''	text	none	strings
+truncate-five	CASE WHEN CAST('123456.123456' AS DECIMAL(12, 6)) < CAST('0' AS DECIMAL(12, 6)) THEN -(FLOOR((-CAST('123456.123456' AS DECIMAL(12, 6))) * CAST('100000' AS DECIMAL(6, 0))) * CAST('0.00001' AS DECIMAL(5, 5))) WHEN CAST('123456.123456' AS DECIMAL(12, 6)) >= CAST('0' AS DECIMAL(12, 6)) THEN FLOOR(CAST('123456.123456' AS DECIMAL(12, 6)) * CAST('100000' AS DECIMAL(6, 0))) * CAST('0.00001' AS DECIMAL(5, 5)) END	decimal(11,5)	none	digits numbers strings signs comparisons case multiply floor
+truncate-quotient	CAST(CAST(((CAST('2' AS DECIMAL(1, 0)) * CAST('1000000000000' AS DECIMAL(13, 0))) - ((CAST('2' AS DECIMAL(1, 0)) * CAST('1000000000000' AS DECIMAL(13, 0))) % CAST('3' AS DECIMAL(15, 0)))) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(16, 0)) * CAST('0.000000000001' AS DECIMAL(12, 12)) AS DECIMAL(13, 12))	decimal(13,12)	none	digits numbers strings add multiply divide remainder
+stddev-one	CASE WHEN COUNT(CAST(`f_price` AS DOUBLE)) > 1 THEN STDDEV_SAMP(CAST(`f_price` AS DOUBLE)) END	double	floating	double-casts comparisons case count stddev
+sum-case	SUM(CASE WHEN `f_status` = 'open' THEN `f_amount` ELSE CAST('0' AS DECIMAL(12, 2)) END)	decimal(22,2)	none	numbers strings comparisons case sum
+nanosecond	`SHIPPED` > TIMESTAMP_NTZ'2024-12-31 23:59:59.999999'	boolean	none	strings date-literals comparisons
+emoji	`NOTE` || '🙂'	text	none	strings concat
+nullif-empty	NULLIF(`NOTE`, '')	text	none	strings nullif
+ratio-metrics	CAST(CAST(MEASURE(`m_revenue`) AS DECIMAL(32, 12)) / CAST(MEASURE(`m_order_count`) AS DECIMAL(15, 0)) AS DECIMAL(32, 12))	decimal(32,12)	0.000000000001	digits number-casts divide measure

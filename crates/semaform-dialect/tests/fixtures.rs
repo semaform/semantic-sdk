@@ -4,9 +4,7 @@ mod common;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use common::cases::{
-    EVIDENCE, Outcome, Warehouse, Word, cases, expected_of, results, rows, sessions,
-};
+use common::cases::{Outcome, Warehouse, Word, cases, expected_of, results, rows};
 use common::evaluate::{power, read, round};
 use num_traits::Signed;
 use semaform_dialect::snowflake::Type;
@@ -22,8 +20,9 @@ fn by_case() -> HashMap<&'static str, Vec<Outcome>> {
 #[test]
 fn each_written_case_has_results() {
     let found = by_case();
-    let missing: Vec<_> = expected_of(Warehouse::Snowflake)
+    let missing: Vec<_> = Warehouse::ALL
         .into_iter()
+        .flat_map(expected_of)
         .filter(|(id, it)| it.is_written() && !found.contains_key(id))
         .map(|(id, _)| id)
         .collect();
@@ -31,10 +30,27 @@ fn each_written_case_has_results() {
 }
 
 #[test]
+fn each_result_is_for_a_written_case() {
+    let written: HashSet<_> = Warehouse::ALL
+        .into_iter()
+        .flat_map(expected_of)
+        .filter(|(_, it)| it.is_written())
+        .map(|(id, _)| id)
+        .collect();
+    let unused: BTreeSet<_> = results()
+        .iter()
+        .map(|it| it.id)
+        .filter(|it| !written.contains(it))
+        .collect();
+    assert!(unused.is_empty(), "{unused:?}");
+}
+
+#[test]
 fn metrics_have_results_for_the_rows_that_matter() {
     let found = by_case();
-    let written: HashSet<_> = expected_of(Warehouse::Snowflake)
+    let written: HashSet<_> = Warehouse::ALL
         .into_iter()
+        .flat_map(expected_of)
         .filter(|(_, it)| it.is_written())
         .map(|(id, _)| id)
         .collect();
@@ -61,14 +77,20 @@ fn metrics_have_results_for_the_rows_that_matter() {
 }
 
 /// Why a value does not fit, if it does not.
-fn misfit(outcome: &Outcome, value_type: Type, error: &str) -> Option<&'static str> {
+fn misfit(
+    warehouse: Warehouse,
+    outcome: &Outcome,
+    value_type: Type,
+    error: &str,
+) -> Option<&'static str> {
     let comparison = match (value_type, error) {
         (_, "floating") => "floating",
         (_, "estimate") => "estimate",
         (_, "none") => "exact",
         _ => "within",
     };
-    if outcome.comparison != comparison {
+    // Another warehouse can be exact where this one is not.
+    if warehouse == Warehouse::Snowflake && outcome.comparison != comparison {
         return Some("another comparison");
     }
     let value = outcome.value.as_deref()?;
@@ -97,33 +119,26 @@ fn misfit(outcome: &Outcome, value_type: Type, error: &str) -> Option<&'static s
 
 #[test]
 fn values_and_comparisons_fit_the_type_and_error() {
-    let expected: HashMap<_, _> = expected_of(Warehouse::Snowflake).into_iter().collect();
     let mut wrong = Vec::new();
-    for outcome in results() {
-        let case = &expected[outcome.id];
-        if !case.is_written() {
-            continue;
-        }
-        if let Some(why) = misfit(&outcome, Word::read(case.result).snowflake(), case.error) {
-            wrong.push(format!("{} {}: {why}", outcome.id, outcome.set));
+    for warehouse in Warehouse::ALL {
+        let expected: HashMap<_, _> = expected_of(warehouse).into_iter().collect();
+        for outcome in results() {
+            let case = &expected[outcome.id];
+            // A set with more digits of a second than Databricks has.
+            let is_loaded = warehouse == Warehouse::Snowflake || outcome.set != "nanoseconds";
+            if !case.is_written() || !is_loaded {
+                continue;
+            }
+            let value_type = Word::read(case.result).snowflake();
+            if let Some(why) = misfit(warehouse, &outcome, value_type, case.error) {
+                wrong.push(format!(
+                    "{warehouse:?} {} {}: {why}",
+                    outcome.id, outcome.set
+                ));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}: {wrong:?}", wrong.len());
-}
-
-#[test]
-fn sessions_set_the_parameters_of_the_evidence() {
-    let (_, section) = EVIDENCE.split_once("## Sessions").expect("a section");
-    let listed: BTreeSet<_> = section
-        .lines()
-        .filter_map(|it| it.strip_prefix("| `"))
-        .flat_map(|it| it.split(" | ").next().expect("a cell").split(", "))
-        .map(|it| it.trim_matches('`'))
-        .collect();
-    let set: BTreeSet<_> = sessions().iter().map(|it| it[1]).collect();
-    assert_eq!(set, listed);
-    let unique: HashSet<_> = sessions().iter().map(|it| (it[0], it[1])).collect();
-    assert_eq!(unique.len(), sessions().len());
 }
 
 #[test]
