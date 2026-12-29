@@ -107,6 +107,7 @@ pub(super) fn round(value: Value, digits: i8, how: Rounding) -> Calculated {
     };
     Ok(Value {
         is_type_certain: false,
+        literal: value.known_null(),
         ..Value::of(function(&value), Type::number(result), &[&value])
     })
 }
@@ -196,7 +197,9 @@ fn round_quotient(
         None => digits.before.min(ROOM),
     };
     let more = u8::from(how != Rounding::Truncate);
-    let of_quotient = needed(numerator, n).saturating_add(d.after);
+    let of_quotient = needed(numerator, n)
+        .saturating_add(d.after)
+        .min(given.before);
     let of_whole = of_quotient
         .saturating_add(up)
         .saturating_sub(down)
@@ -212,9 +215,15 @@ fn round_quotient(
         .saturating_add(up)
         .saturating_add(u8::from(is_half));
     let of_b = needed(denominator, d).saturating_add(down);
-    // `a` is divided with six digits after the point, and a sum needs one digit more.
+    // `a` is divided with six digits after the point. Half of `b` is only added to round to the
+    // nearest, and that sum has one digit more and room for 37.
+    let for_b = if is_half {
+        MAX_DIGITS.saturating_sub(2)
+    } else {
+        MAX_DIGITS
+    };
     if of_a > MAX_DIGITS.saturating_sub(6)
-        || of_b > MAX_DIGITS.saturating_sub(1)
+        || of_b > for_b
         || of_whole > for_whole
         || of_quotient.saturating_add(more) > result.before
     {

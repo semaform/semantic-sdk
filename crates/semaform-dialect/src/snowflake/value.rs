@@ -91,6 +91,13 @@ impl Value {
         self.value_type == Type::Null || matches!(self.literal, Some(Literal::Null))
     }
 
+    /// That it is null, for what is made of it.
+    pub(crate) fn known_null(&self) -> Option<Literal> {
+        self.literal
+            .clone()
+            .filter(|it| matches!(it, Literal::Null))
+    }
+
     /// One of several results, chosen by these conditions.
     pub(crate) fn chosen_by(self, tests: &[Self]) -> Self {
         Self {
@@ -210,10 +217,7 @@ impl Value {
                 is_operator: false,
                 value_type: Type::number(digits),
                 is_type_certain: true,
-                literal: self
-                    .literal
-                    .clone()
-                    .filter(|it| matches!(it, Literal::Null)),
+                literal: self.known_null(),
                 ..self
             },
         };
