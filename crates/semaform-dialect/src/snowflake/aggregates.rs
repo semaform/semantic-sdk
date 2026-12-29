@@ -9,6 +9,7 @@ use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::Value;
 use super::walk::{At, Made, Walk};
+use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS, Number};
 

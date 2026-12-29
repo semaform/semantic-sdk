@@ -10,6 +10,7 @@ use super::number::{self, Plan};
 use super::quotient::Quotient;
 use super::types::Type;
 use super::value::{Literal, Value, cast};
+use crate::shared::dialect::Kind;
 use crate::shared::error::{Bound, Error};
 use crate::shared::exact::{Number, Size, TooWide};
 
