@@ -478,3 +478,8 @@ median-literal	none	-	\N	exact
 median-literal	nulls	-	10000000000000000000000000	exact
 median-literal	duplicates	-	10000000000000000000000000	exact
 nullif-scales	one	1	1	exact
+null-cast-plus-count	none	-	\N	exact
+null-cast-plus-count	nulls	-	\N	exact
+null-cast-plus-count	duplicates	-	\N	exact
+null-cast-twice	one	1	\N	exact
+null-cast-twice	edges	2	\N	exact

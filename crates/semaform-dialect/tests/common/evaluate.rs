@@ -651,7 +651,13 @@ impl Evaluator<'_> {
         }
         // Without a match, `CASE` gives null, but it has the type of its only branch.
         let typed = match item.kind() {
-            ExprKind::Case(case) => &case.branches[0].result,
+            ExprKind::Case(case) => {
+                let results = case.branches.iter().map(|it| &it.result);
+                let mut typed = results
+                    .chain(&case.otherwise)
+                    .filter(|it| !matches!(it.kind(), ExprKind::Literal(Literal::Null)));
+                typed.next().unwrap_or(item)
+            }
             _ => item,
         };
         // Only for its type, so nothing is calculated with a value of a row.
@@ -672,7 +678,11 @@ impl Evaluator<'_> {
             }
             let place = match (name, &call.arguments) {
                 (_, _) if sorted.is_empty() => {
-                    return shape().map(|it| Some(it.into_null()));
+                    // Nothing is calculated without rows, so nothing can fail.
+                    return match shape() {
+                        Err(Stop::Fails(_)) => Ok(Some(Cell::Null)),
+                        made => made.map(|it| Some(it.into_null())),
+                    };
                 }
                 ("MIN", _) => 0,
                 ("MAX", _) => sorted.len() - 1,

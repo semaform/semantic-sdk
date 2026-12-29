@@ -8,12 +8,15 @@
 //!
 //! [`Rendered::error`] says how far a number can be from the exact one. [`Error::None`] is
 //! exact. [`Error::AtMost`] is for quotients and long products, which Snowflake rounds, and is
-//! never over 0.000001. Such a number cannot be compared, summed or divided by, unless the
-//! expression rounds it with `ROUND` or `TRUNC` first. That is calculated exactly, and not from
-//! the rounded number.
+//! never over 0.000001. Such a number cannot be compared, summed or divided by. A quotient can,
+//! if the expression first rounds it with `ROUND`, `TRUNC`, `FLOOR` or `CEIL`. That is
+//! calculated exactly, and not from the rounded number, or refused if there are too few digits
+//! for it. A long product cannot be rounded so, because Snowflake does not say whether it
+//! rounds or cuts the last digits.
 //!
-//! A number out of range ends the query with an error, and never gives another value. Casts
-//! leave room for at least 15 digits before the point, or for all that the operand can have.
+//! A number out of range ends the query with an error, and never gives another value. The casts
+//! that this crate adds leave room for at least 15 digits before the point, or for all that the
+//! operand can have. A cast in the expression has just the digits that its author wrote.
 //!
 //! # What the caller has to do
 //!
@@ -28,7 +31,8 @@
 //! - Do not group by a field, or use it as a key, if its error is not [`Error::None`]. Equal
 //!   numbers could then differ.
 //! - Check what `semaform-expr` lists as requirements about values, keys and joins. This
-//!   covers only those about columns and their types.
+//!   covers only those that columns exist and that their types fit where they are used. Also
+//!   compare a declared `datatype` with [`Rendered::result`].
 //!
 //! # Where Ossie leaves it open
 //!
@@ -36,7 +40,7 @@
 //!
 //! - Dividing by zero is an error.
 //! - The remainder has the sign of the dividend.
-//! - `CONCAT`, `GREATEST` and `LEAST` are null if an argument is.
+//! - `CONCAT` is null if an argument is.
 //! - `TRIM` removes the six whitespace characters of ASCII.
 //! - Text is compared by its Unicode codes.
 

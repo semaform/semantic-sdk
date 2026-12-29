@@ -210,7 +210,10 @@ impl Value {
                 is_operator: false,
                 value_type: Type::number(digits),
                 is_type_certain: true,
-                literal: None,
+                literal: self
+                    .literal
+                    .clone()
+                    .filter(|it| matches!(it, Literal::Null)),
                 ..self
             },
         };
@@ -249,7 +252,7 @@ impl Value {
             is_operator: false,
             value_type: Type::number(digits),
             is_type_certain: true,
-            can_overflow: self.can_overflow || !fits,
+            can_overflow: self.can_overflow || !(fits || self.is_null()),
             ..self
         }
     }

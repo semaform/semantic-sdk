@@ -143,6 +143,17 @@ fn hints_for_casts_can_be_written() {
 }
 
 #[test]
+fn hints_do_not_cut_a_literal() {
+    for expression in ["amount / 1e-30", "1e37 * 10", "amount * 1e-30 * 1e-30"] {
+        let refused = Setting::new("field", expression).expect("valid").render();
+        let refused = refused.expect_err(expression);
+        for hint in refused.refusals.iter().filter_map(|it| it.hint.as_deref()) {
+            assert!(!hint.contains("CAST(1e"), "{expression}: {hint}");
+        }
+    }
+}
+
+#[test]
 fn a_cast_that_is_tried_cannot_fail() {
     let mut runner = TestRunner::new(ProptestConfig {
         cases: 10_000,

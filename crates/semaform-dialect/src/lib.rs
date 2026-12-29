@@ -70,7 +70,8 @@
 //! # What is refused
 //!
 //! An expression is written only if its meaning in the warehouse is established. Everything
-//! else is a [`Refusal`] with a [`Code`], the place in the document, and often a hint. That
+//! else is a [`Refusal`] with a [`Code`], often a hint, and the place in the document, if the
+//! field or metric is from this model. That
 //! includes functions that warehouses read differently, such as regular expressions, and
 //! whatever depends on the session, such as the current date. A new function of
 //! `semaform-expr` is refused until somebody adds a rule for it.

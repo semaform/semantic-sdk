@@ -375,13 +375,7 @@ impl Walk<'_> {
         let unit = self.unit(unit, at);
         let count = self.whole(count);
         let value = self.moment(item, false);
-        let (unit, count, mut value) = (unit?, count?, value?);
-        if is_time(unit) && value.value_type == Type::Date {
-            value = as_timestamp(&value);
-        }
-        let sql = format!("DATEADD({unit}, {}, {})", count.sql, value.sql);
-        let value_type = value.value_type;
-        Ok(of_arguments(sql, value_type, &[count, value], true))
+        Ok(added(unit?, count?, value?))
     }
 
     fn date_diff(&mut self, unit: &Expr, from: &Expr, to: &Expr, at: At<'_>) -> Made {
@@ -389,6 +383,11 @@ impl Walk<'_> {
         let (from_value, to_value) = (self.moment(from, false), self.moment(to, false));
         let (unit, from_value, to_value) = (unit?, from_value?, to_value?);
         let operands = vec![(from_value, from.into()), (to_value, to.into())];
+        self.difference(unit, operands, at)
+    }
+
+    /// Not in `date_diff`, so that nested ones need less of the stack.
+    fn difference(&mut self, unit: &str, operands: Vec<Operand<'_>>, at: At<'_>) -> Made {
         let (mut values, value_type) = self.one_type(operands, false)?;
         if values.iter().any(|it| it.value_type == Type::Null) {
             return Ok(null(Type::COUNT).instead_of(&values));
@@ -535,6 +534,16 @@ fn text_of(item: &Expr) -> Option<&str> {
         ExprKind::Literal(Literal::String(it)) => Some(it),
         _ => None,
     }
+}
+
+/// `DATEADD`. Not in `Walk::date_add`, so that nested ones need less of the stack.
+fn added(unit: &str, count: Value, mut value: Value) -> Value {
+    if is_time(unit) && value.value_type == Type::Date {
+        value = as_timestamp(&value);
+    }
+    let sql = format!("DATEADD({unit}, {}, {})", count.sql, value.sql);
+    let value_type = value.value_type;
+    of_arguments(sql, value_type, &[count, value], true)
 }
 
 fn is_time(unit: &str) -> bool {
