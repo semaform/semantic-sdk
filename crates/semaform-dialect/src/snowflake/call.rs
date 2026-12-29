@@ -3,7 +3,7 @@
 use semaform_expr::{Arguments, Call, Expr, ExprKind, Function, Literal, MetricId, Owner, Target};
 
 use super::arithmetic::Problem;
-use super::number::{Digits, Error};
+use super::number::{Digits, Error, Number};
 use super::quotient::{Rounding, round};
 use super::types::Type;
 use super::value::Value;
@@ -32,6 +32,8 @@ impl Walk<'_> {
                 let Some(digits) = value.value_type.digits() else {
                     return Err(self.wrong_type(*at, value.value_type, "a number"));
                 };
+                // Each row would add to the error.
+                self.exact(value, *at)?;
                 let before = super::number::MAX_DIGITS.saturating_sub(digits.after);
                 let digits = Digits { before, ..digits };
                 Ok(Value {
@@ -57,11 +59,30 @@ impl Walk<'_> {
                 self.rounding(items, Rounding::Ceiling, at)
             }
             (Function::Coalesce, Arguments::Ordinary(items)) => self.coalesce(items),
+            (Function::Concat, Arguments::Ordinary(items)) => self.concat_all(items),
+            (Function::ToDate, Arguments::Ordinary(items)) if items.len() == 1 => {
+                self.read(items, Type::Date, at)
+            }
+            (Function::ToTimestamp, Arguments::Ordinary(items)) if items.len() == 1 => {
+                self.read(items, Type::Timestamp, at)
+            }
             (_, Arguments::Ordinary(items) | Arguments::Distinct { items, .. }) => {
                 self.values(items)?;
                 Err(self.not_written(call, at))
             }
             _ => Err(self.not_written(call, at)),
+        }
+    }
+
+    /// `TO_DATE` and `TO_TIMESTAMP` without a format, of a literal.
+    fn read(&mut self, items: &[Expr], target: Type, at: At<'_>) -> Made {
+        let Some(item) = items.first() else {
+            return Err(self.no_equivalent(at, "there is nothing to read"));
+        };
+        let value = self.value(item)?;
+        match value.value_type {
+            Type::Text | Type::Null => self.convert_to(value, target, false, item),
+            other => Err(self.wrong_type(item.into(), other, "text")),
         }
     }
 
@@ -86,12 +107,16 @@ impl Walk<'_> {
 
     /// Reads digits for rounding, which are not a value in the SQL.
     fn digits(&mut self, part: &Expr) -> Made<i8> {
-        let (part_of_sign, is_negative) = match part.kind() {
-            ExprKind::Sign(it) => (&it.operand, it.negative),
-            _ => (part, false),
-        };
-        let read = match part_of_sign.kind() {
-            ExprKind::Literal(Literal::Number(text)) => text.parse::<i8>().ok(),
+        let (mut unsigned, mut is_negative) = (part, false);
+        while let ExprKind::Sign(it) = unsigned.kind() {
+            unsigned = &it.operand;
+            is_negative ^= it.negative;
+        }
+        let read = match unsigned.kind() {
+            // It leaves out zeros after the point.
+            ExprKind::Literal(Literal::Number(text)) => {
+                Number::parse(text).and_then(|it| it.to_string().parse::<i8>().ok())
+            }
             _ => None,
         };
         // Snowflake takes from -38 to 38.
@@ -106,7 +131,12 @@ impl Walk<'_> {
     }
 
     /// How to round the arguments of `COALESCE` instead of its result, if that works.
-    fn round_inside(&mut self, operand: &Expr, digits: i8, how: Rounding) -> Option<String> {
+    pub(super) fn round_inside(
+        &mut self,
+        operand: &Expr,
+        digits: i8,
+        how: Rounding,
+    ) -> Option<String> {
         let ExprKind::Call(call) = operand.kind() else {
             return None;
         };
@@ -120,11 +150,15 @@ impl Walk<'_> {
         let mut texts = Vec::new();
         for (value, at) in self.values(items).ok()? {
             let text = self.text(at);
-            if value.error == Error::None {
+            let is_same = value.error == Error::None
+                && value
+                    .room()
+                    .is_none_or(|it| i8::try_from(it.after).is_ok_and(|it| it <= digits));
+            round(value, digits, how).ok()?;
+            if is_same {
                 texts.push(text);
                 continue;
             }
-            round(value, digits, how).ok()?;
             texts.push(match how {
                 Rounding::HalfAway => format!("ROUND({text}, {digits})"),
                 Rounding::Truncate => format!("TRUNC({text}, {digits})"),

@@ -95,3 +95,14 @@ fn sql_has_a_limit() {
     assert_eq!(refused.refusals[0].code, Code::TooLong);
     assert!(refused.refusals[0].part.is_some());
 }
+
+#[test]
+fn an_inexact_number_is_not_summed() {
+    for argument in ["amount / 3", "COALESCE(amount / 3, 0)"] {
+        let setting = Setting::new("dataset_metric", &format!("SUM({argument})")).expect("valid");
+        let refused = refused(&setting);
+        assert_eq!(refused.refusals[0].code, Code::TooInexact);
+    }
+    let setting = Setting::new("dataset_metric", "SUM(ROUND(amount / 3, 2))").expect("valid");
+    assert!(setting.render().is_ok());
+}

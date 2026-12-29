@@ -124,3 +124,55 @@ ceil	CEIL("PRICE", 0)	decimal(11,0)	none	ceil
 ceiling	CEIL("PRICE", 0)	decimal(11,0)	none	ceil
 floor-literal-divisor	CAST(CAST((CAST("AMOUNT" * CAST('100' AS NUMBER(3, 0)) AS NUMBER(13, 0)) - MOD(CAST("AMOUNT" * CAST('100' AS NUMBER(3, 0)) AS NUMBER(13, 0)), CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0)))) / (CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(14, 0)) - CAST(CASE WHEN CAST(SIGN(MOD(CAST("AMOUNT" * CAST('100' AS NUMBER(3, 0)) AS NUMBER(13, 0)), CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0)))) AS NUMBER(1, 0)) = (-CAST(SIGN(CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(1, 0))) THEN CAST('1' AS NUMBER(1, 0)) ELSE CAST('0' AS NUMBER(1, 0)) END AS NUMBER(1, 0)) AS NUMBER(11, 0))	decimal(11,0)	none	divide remainder sign case comparisons number-casts numbers
 trunc-literal-divisor	CAST(CAST((CAST("AMOUNT" * CAST('1000' AS NUMBER(4, 0)) AS NUMBER(14, 0)) - MOD(CAST("AMOUNT" * CAST('1000' AS NUMBER(4, 0)) AS NUMBER(14, 0)), CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0)))) / (CAST('3' AS NUMBER(1, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(15, 0)) * CAST('0.1' AS NUMBER(1, 1)) AS NUMBER(11, 1))	decimal(11,1)	none	divide remainder number-casts numbers
+cast-decimal	CAST(ROUND("PRICE", 1) AS NUMBER(10, 1))	decimal(10,1)	none	round number-casts
+cast-decimal-wider	CAST("PRICE" AS NUMBER(20, 4))	decimal(20,4)	none	number-casts
+cast-decimal-literal	CAST('1.5' AS NUMBER(5, 2))	decimal(5,2)	none	number-casts numbers
+cast-decimal-no-scale	DIA001 at CAST(price AS DECIMAL(10))	-	-	number-casts
+cast-decimal-plain	DIA001 at CAST(price AS DECIMAL)	-	-	number-casts
+cast-decimal-impossible	DIA001 at CAST(price AS DECIMAL(39, 2))	-	-	number-casts
+cast-float-decimal	DIA002 at score	-	-	number-casts
+cast-quotient	CAST(CASE WHEN "QUANTITY" <> CAST('0' AS NUMBER(38, 0)) THEN CAST(CAST(CAST(CAST(CAST("AMOUNT" * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(15, 0)) + CAST(CAST(SIGN(CAST("AMOUNT" * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(15, 0))) AS NUMBER(1, 0)) * CAST(ABS(CAST("QUANTITY" AS NUMBER(35, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(37, 0)) AS NUMBER(37, 0)) AS NUMBER(37, 0)) - CAST(MOD(CAST("AMOUNT" * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(15, 0)) + CAST(CAST(SIGN(CAST("AMOUNT" * CAST('20000' AS NUMBER(5, 0)) AS NUMBER(15, 0))) AS NUMBER(1, 0)) * CAST(ABS(CAST("QUANTITY" AS NUMBER(35, 0)) * CAST('100' AS NUMBER(3, 0))) AS NUMBER(37, 0)) AS NUMBER(37, 0)), CAST(CAST("QUANTITY" AS NUMBER(35, 0)) * CAST('100' AS NUMBER(3, 0)) AS NUMBER(37, 0)) * CAST('2' AS NUMBER(1, 0))) AS NUMBER(37, 0)) AS NUMBER(32, 0)) / (CAST(CAST("QUANTITY" AS NUMBER(35, 0)) * CAST('100' AS NUMBER(3, 0)) AS NUMBER(37, 0)) * CAST('2' AS NUMBER(1, 0))) AS NUMBER(32, 0)) * CAST('0.01' AS NUMBER(2, 2)) AS NUMBER(13, 2)) ELSE CAST(CAST("AMOUNT" AS NUMBER(22, 12)) / "QUANTITY" AS NUMBER(13, 2)) END AS NUMBER(10, 2))	decimal(10,2)	none	divide remainder sign abs case comparisons number-casts numbers
+cast-inexact	DIA009 at CASE WHEN flag THEN amount / quantity END	-	-	round
+cast-integer	DIA002 at price	-	CAST(ROUND(price, 0) AS INTEGER)	number-casts
+cast-integer-rounded	CAST(ROUND("PRICE", 0) AS NUMBER(38, 0))	decimal(38,0)	none	round number-casts
+cast-double	CAST("PRICE" AS DOUBLE)	float	floating	double-casts
+cast-double-wide	CAST("QUANTITY" AS DOUBLE) * "SCORE"	float	floating	double-casts double-arithmetic
+cast-boolean	"FLAG"	boolean	none	names
+cast-text-boolean	DIA002 at status	-	-	mixed-types
+cast-text-number	DIA002 at status	-	-	mixed-types
+cast-text	"STATUS"	text	none	names
+cast-number-text	TO_CHAR("QUANTITY", 'TM9')	text	none	number-text
+cast-date-text	TO_CHAR("ORDERED", 'YYYY-MM-DD')	text	none	date-text
+cast-price-text	DIA002 at price	-	-	number-text
+cast-flag-text	DIA002 at flag	-	-	mixed-types
+cast-note-date	DIA002 at note	-	-	date-literals
+try-note-date	DIA002 at note	-	-	date-literals
+to-date-note	DIA002 at note	-	-	date-literals
+cast-literal-date	TO_DATE('2024-01-15', 'YYYY-MM-DD')	date	none	date-literals
+try-literal-date	DIA007 at '2024-1-5'	-	-	date-literals
+to-date	TO_DATE('2024-01-15', 'YYYY-MM-DD')	date	none	date-literals
+to-date-format	DIA001 at TO_DATE('2024', 'YYYY')	-	-	date-formats
+to-timestamp	TO_TIMESTAMP_NTZ('2024-01-15 10:30:00', 'YYYY-MM-DD HH24:MI:SS')	timestamp	none	date-literals
+to-char	DIA001 at TO_CHAR(ordered, 'YYYY')	-	-	date-formats
+cast-literal-time	TO_TIME('10:30:00', 'HH24:MI:SS')	time	none	date-literals
+literal-fraction	TO_TIMESTAMP_NTZ('2024-01-15 10:30:00.123', 'YYYY-MM-DD HH24:MI:SS.FF9')	timestamp	none	date-literals
+cast-timestamp-date	CAST("SHIPPED" AS DATE)	date	none	timestamp-parts
+cast-date-timestamp	CAST("ORDERED" AS TIMESTAMP_NTZ)	timestamp	none	date-casts
+cast-timestamp-time	CAST("SHIPPED" AS TIME)	time	none	timestamp-parts
+cast-offset-date	DIA002 at seen	-	-	offset-timestamps
+cast-date-time	DIA002 at ordered	-	-	mixed-types
+cast-null	CAST(NULL AS DATE)	date	none	nulls
+cast-null-decimal	CAST(NULL AS NUMBER(5, 2))	decimal(5,2)	none	nulls number-casts
+try-narrow	DIA002 at total	-	-	try-cast
+try-same	CAST("PRICE" AS NUMBER(12, 2))	decimal(12,2)	none	number-casts
+try-rounding-up	DIA002 at price	-	-	try-cast
+try-rounding	CAST(ROUND("PRICE", 1) AS NUMBER(12, 1))	decimal(12,1)	none	round number-casts
+try-rounded	DIA002 at ROUND("we""ird", 2)	-	-	try-cast
+try-added-cast	DIA002 at quantity + quantity	-	-	try-cast
+concat	"STATUS" || TO_CHAR("QUANTITY", 'TM9')	text	none	concat number-text
+concat-date	"STATUS" || TO_CHAR("ORDERED", 'YYYY-MM-DD')	text	none	concat date-text
+concat-chain	("STATUS" || '-') || "NOTE"	text	none	concat strings
+concat-price	DIA002 at price	-	-	number-text
+concat-timestamp	DIA002 at shipped	-	-	date-text
+concat-function	(("STATUS" || "NOTE") || 'x') = 'openx'	boolean	none	concat comparisons strings
+concat-null	"STATUS" || CAST(NULL AS VARCHAR)	text	none	concat nulls

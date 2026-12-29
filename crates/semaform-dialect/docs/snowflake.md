@@ -55,3 +55,10 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `sign` | documented | <https://docs.snowflake.com/en/sql-reference/functions/sign> | "-1 if the argument is negative." "1 if it is positive." "0 if it is 0." What it gives for null is not documented | 2026-12-29 |
 | `abs` | documented | <https://docs.snowflake.com/en/sql-reference/functions/abs> | "Returns the absolute value of a numeric expression." The type is not documented, so it is cast | 2026-12-29 |
 | `coalesce` | documented | <https://docs.snowflake.com/en/sql-reference/functions/coalesce> | "Returns the first non-NULL expression among its arguments, or NULL if all its arguments are NULL." | 2026-12-29 |
+| `number-text` | documented | <https://docs.snowflake.com/en/sql-reference/sql-format-models> | `TM9` "prints the number as an integer or decimal fraction, based on the value of the number." Only whole numbers are written so, because warehouses differ in the zeros of a fraction | 2026-12-29 |
+| `date-text` | documented | <https://docs.snowflake.com/en/sql-reference/functions/to_char> | "For NULL input, the output is NULL." The format is always given, because the default is a session parameter | 2026-12-29 |
+| `timestamp-parts` | documented | <https://docs.snowflake.com/en/sql-reference/functions/to_date> | "The DATE portion of the TIMESTAMP value is extracted." | 2026-12-29 |
+| `timestamp-parts` | documented | <https://docs.snowflake.com/en/sql-reference/functions/to_time> | "The function returns the time portion of the input value." | 2026-12-29 |
+| `try-cast` | documented | <https://docs.snowflake.com/en/sql-reference/functions/try_cast> | "Only works for string expressions." So it is written as `CAST`, and only where that cannot fail | 2026-12-29 |
+| `concat` | documented | <https://docs.snowflake.com/en/sql-reference/functions/concat> | "If any input value is NULL, the function returns NULL." `||` is its other form | 2026-12-29 |
+| `date-formats` | open | - | Whether the words of a format mean the same. The portable language calls them experimental | - |

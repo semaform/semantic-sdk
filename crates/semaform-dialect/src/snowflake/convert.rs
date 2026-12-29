@@ -18,7 +18,7 @@ pub(crate) fn text_literal(text: &str) -> Option<String> {
     Some(sql)
 }
 
-const DATE: &str = "YYYY-MM-DD";
+pub(crate) const DATE: &str = "YYYY-MM-DD";
 const TIME: &str = "HH24:MI:SS";
 /// For fractions of a second, up to nine digits.
 const FRACTION: &str = ".FF9";

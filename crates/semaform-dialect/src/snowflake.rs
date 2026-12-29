@@ -2,6 +2,7 @@
 
 mod arithmetic;
 mod call;
+mod cast;
 mod convert;
 mod number;
 mod quotient;

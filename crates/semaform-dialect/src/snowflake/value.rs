@@ -124,6 +124,35 @@ impl Value {
         }
     }
 
+    /// The digits that its values have. A literal can have a type with more.
+    pub(crate) fn room(&self) -> Option<Digits> {
+        match self.number_literal() {
+            Some((number, _)) => Some(number.digits()),
+            None => self.value_type.digits(),
+        }
+    }
+
+    /// `CAST` as the author wrote it, which can fail just like theirs.
+    pub(crate) fn cast_by_author(self, digits: Digits) -> Self {
+        let can_overflow = self.can_overflow;
+        let is_kept = self.room().is_some_and(|it| it.fits(digits));
+        let made = match self.number_literal() {
+            Some(_) if is_kept => self.with_digits(digits),
+            _ => Self {
+                sql: cast(&self.sql, digits),
+                is_operator: false,
+                value_type: Type::number(digits),
+                is_type_certain: true,
+                literal: None,
+                ..self
+            },
+        };
+        Self {
+            can_overflow,
+            ..made
+        }
+    }
+
     /// As an exact number with these digits. A literal that does not fit is refused, since
     /// casting it would fail for every row.
     pub(crate) fn within(self, digits: Digits) -> Result<Self, TooWide> {
@@ -143,7 +172,7 @@ impl Value {
         if given == digits && self.is_type_certain {
             return self;
         }
-        let fits = given.fits(digits);
+        let fits = self.room().is_some_and(|it| it.fits(digits));
         let sql = match self.number_literal() {
             Some((number, is_negative)) if fits => written(number, is_negative, digits),
             _ => cast(&self.sql, digits),

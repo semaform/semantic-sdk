@@ -166,6 +166,12 @@ const NOT_EVALUATED: &[&str] = &[
     "literal-date",
     "literal-time",
     "literal-timestamp",
+    "cast-date-text",
+    "cast-literal-date",
+    "cast-timestamp-date",
+    "cast-date-timestamp",
+    "cast-timestamp-time",
+    "concat-date",
 ];
 
 /// The state of each rule in the evidence. It is open if one of its rows is.
