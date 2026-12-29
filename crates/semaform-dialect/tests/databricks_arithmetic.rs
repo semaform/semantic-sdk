@@ -266,13 +266,20 @@ fn small_numbers_never_run_out_of_digits() {
 
 #[test]
 fn a_quotient_can_be_rounded_twice() {
-    // Rounded to more digits first, 0.49504950495049… ends in …4950 and then in …951.
-    let a = [("a", decimal(2, 0))];
-    let rendered = render("a / 101", &a).expect("written");
+    // 0.4950495049504950… has 13 digits after the point first, …9505, and then …951.
+    let column = (decimal(25, 0), read("50"));
+    let rendered = render("a / 101", &[("a", column.0)]).expect("written");
+    let Evaluation::Value(found) = evaluate(&rendered.sql, &cells(&[column]), &[], MODES[0]) else {
+        panic!("{}", rendered.sql);
+    };
+    let found = found.number().expect("a number");
+    assert_eq!(found, read("0.495049504951"));
+    let off = (found - read("50") / read("101")).abs();
+    assert!(off > read("0.0000000000005"));
     let Error::AtMost(bound) = rendered.error else {
         panic!("{:?}", rendered.error);
     };
-    assert_eq!(bound.to_string(), "0.000000000001");
+    assert!(off <= read(&bound.to_string()));
 }
 
 #[test]
@@ -309,6 +316,30 @@ fn a_literal_keeps_all_of_its_digits() {
 }
 
 #[test]
+fn zero_needs_no_digit_before_the_point() {
+    let of = |expression, scale| made(expression, &[("a", decimal(scale, scale))]);
+    assert_eq!(
+        of("a + 0", 37).as_deref(),
+        Ok("`A` + CAST('0' AS DECIMAL(37, 37))")
+    );
+    let divisor = "CAST(CASE WHEN `A` IS NOT NULL THEN ABS(`A`) END AS DECIMAL(38, 38))";
+    assert_eq!(
+        of("0 % a", 38),
+        Ok(format!("CAST('0' AS DECIMAL(38, 38)) % {divisor}"))
+    );
+    assert_eq!(of("a + 1", 37), Err(Code::WrongType));
+}
+
+#[test]
+fn a_sign_keeps_the_type_of_a_literal() {
+    let rendered = render("-CAST(1 AS DECIMAL(5, 2))", &[]).expect("written");
+    assert_eq!(rendered.sql, "CAST('-1' AS DECIMAL(5, 2))");
+    assert_eq!(rendered.result, decimal(5, 2));
+    let text = made("'x' || -CAST(1 AS DECIMAL(5, 2))", &[]);
+    assert_eq!(text, Err(Code::WrongType));
+}
+
+#[test]
 fn hints_can_be_written() {
     let wide = decimal(38, 4);
     let columns = [
@@ -317,10 +348,15 @@ fn hints_can_be_written() {
         ("c", decimal(38, 2)),
         ("s", Type::Double),
         ("p", decimal(9, 2)),
+        ("x", decimal(38, 9)),
     ];
     for (expression, expected) in [
         ("c / c * c", "c * c / c"),
         ("a * b", "a * CAST(b AS DECIMAL(18, 4))"),
+        (
+            "x * x",
+            "CAST(x AS DECIMAL(18, 6)) * CAST(x AS DECIMAL(18, 6))",
+        ),
         ("a * s", "CAST(a AS DOUBLE)"),
         ("a > s", "CAST(a AS DOUBLE)"),
     ] {
@@ -442,6 +478,8 @@ fn a_tried_cast_can_make_a_null() {
         Err(Code::WrongType)
     );
     assert!(made("TRY_CAST(a AS DOUBLE)", &wide).is_ok());
+    let null = "TRY_CAST(CASE WHEN a + a > 0 THEN NULL END AS DOUBLE)";
+    assert_eq!(made(null, &wide), Err(Code::WrongType));
 }
 
 #[test]

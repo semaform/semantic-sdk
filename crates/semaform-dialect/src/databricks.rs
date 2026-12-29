@@ -54,6 +54,7 @@ mod cast;
 mod dialect;
 mod literals;
 mod number;
+mod quotient;
 mod rounding;
 mod types;
 mod value;

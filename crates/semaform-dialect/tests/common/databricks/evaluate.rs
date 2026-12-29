@@ -446,6 +446,11 @@ impl Evaluator<'_> {
                 made => made.map(|_| ()),
             };
         }
+        if let Sql::Call { name, .. } = sql
+            && name.starts_with("APPROX_")
+        {
+            return unsupported(name.as_str());
+        }
         let parts: Vec<&Sql> = match sql {
             Sql::Null | Sql::Name(_) | Sql::Text(_) | Sql::Number(_) => vec![],
             Sql::Boolean(_) | Sql::Typed(..) => vec![],
