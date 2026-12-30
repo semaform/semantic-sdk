@@ -4,7 +4,7 @@
 //! zone of the session, where an hour can be missing. The second counts the time that went by,
 //! and the portable language counts the boundaries between both.
 
-use semaform_expr::{ArithmeticOp, DatePart, Expr, Extract, Target};
+use semaform_expr::{ArithmeticOp, Expr, Extract};
 
 use super::arithmetic::{Calculated, calculate};
 use super::functions::{null_of, of_arguments};
@@ -95,24 +95,6 @@ impl Walk<'_> {
         }
         let value_type = value.value_type;
         Ok(of_arguments(sql, value_type, &[value]))
-    }
-
-    fn unit(&mut self, item: &Expr, at: At<'_>) -> Made<&'static str> {
-        let unit = match self.names.target(item) {
-            Some(Target::DatePart(it)) => match it {
-                DatePart::Year => Some("year"),
-                DatePart::Quarter => Some("quarter"),
-                DatePart::Month => Some("month"),
-                DatePart::Week => Some("week"),
-                DatePart::Day => Some("day"),
-                DatePart::Hour => Some("hour"),
-                DatePart::Minute => Some("minute"),
-                DatePart::Second => Some("second"),
-                _ => None,
-            },
-            _ => None,
-        };
-        unit.ok_or_else(|| self.no_equivalent(at, "a unit of time that is not known here"))
     }
 
     pub(super) fn date_add(&mut self, unit: &Expr, count: &Expr, item: &Expr, at: At<'_>) -> Made {
