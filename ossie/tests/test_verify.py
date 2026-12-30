@@ -1,5 +1,6 @@
 """Tests of verify.sh."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -111,6 +112,95 @@ class Verify(make.Case):
                 make.git(self.sdk, "reset", "-q", "--hard", "HEAD~1")
                 self.assertEqual(done.returncode, status, done.stderr)
                 self.assertEqual(name in done.stderr, status == 1)
+
+    def test_recordings(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        commit = make.pin(self.sdk)
+        # These print what is in a folder instead of recording it.
+        new = self.folder / "new"
+        python = f"""# {commit}
+import subprocess, sys
+from pathlib import Path
+name, checkout = NAME, CHECKOUT
+if checkout:
+    head = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True)
+    assert head.stdout.strip() == "{commit}"
+    assert (Path(checkout) / "examples/minimal.yaml").is_file()
+sys.stdout.write((Path({str(new)!r}) / name).read_text())
+"""
+
+        def tool(name: str, checkout: str) -> str:
+            return python.replace("NAME", name).replace("CHECKOUT", checkout)
+
+        by_word = 'dict(scalars="yaml11_scalars.tsv", verdicts="cases.json")[sys.argv[1]]'
+        list_functions = 'sys.argv[1].removesuffix("core-spec/expression_language.md")'
+        reference = f"# {commit}\ngit -C \"$1\" rev-parse HEAD | grep -qx {commit}\ncat '{new}/reference.tsv'\n"
+        make.write(
+            self.sdk,
+            {
+                f"{MODEL}/tools/record_upstream.py": tool(by_word, '(sys.argv + [""])[2]'),
+                f"{EXPR}/tools/record_names.py": tool('"names.json"', "sys.argv[1]"),
+                f"{EXPR}/tools/list_functions.py": tool('"functions.txt"', list_functions),
+                f"{EXPR}/tools/record_reference.sh": reference,
+            },
+        )
+        recorded = {
+            "cases.json": f"{MODEL}/cases/upstream.json",
+            "yaml11_scalars.tsv": f"{MODEL}/fixtures/yaml11_scalars.tsv",
+            "names.json": f"{EXPR}/names/upstream.json",
+            "reference.tsv": f"{EXPR}/reference.tsv",
+            "functions.txt": f"{EXPR}/fixtures/functions.txt",
+        }
+        same = {name: (self.sdk / path).read_text() for name, path in recorded.items()}
+        cases, names = same["cases.json"], same["names.json"]
+        first_line = same["yaml11_scalars.tsv"].split("\n")[0]
+        java = next(it for it in same["reference.tsv"].split("\n") if it.startswith("# java: "))
+
+        def version(text: str, name: str, value: str = '"0.1"') -> str:
+            return re.sub(rf'"{name}": "[^"]*"', f'"{name}": {value}', text, count=1)
+
+        others = version(version(version(version(cases, "python"), "pyyaml"), "jsonschema"), "unicode")
+        other_versions = {
+            "cases.json": others,
+            "names.json": version(version(version(names, "python"), "pyyaml"), "sqlglot"),
+            "yaml11_scalars.tsv": same["yaml11_scalars.tsv"].replace(first_line, "# Python 9, PyYAML 9"),
+            "reference.tsv": same["reference.tsv"].replace(java, "# java: 99"),
+        }
+        self.assertTrue(all(other_versions[name] != same[name] for name in other_versions))
+        for what, changes, name in [
+            ("the same", {}, None),
+            ("other versions", other_versions, None),
+            ("another limit", {"cases.json": cases.replace(": 4300", ": 640")}, "cases.json"),
+            ("another function", {"cases.json": cases.replace('"validate_schema"', '"other"')}, "cases.json"),
+            ("a verdict", {"cases.json": cases.replace('"valid"', '"invalid"', 1)}, "cases.json"),
+            ("a verdict", {"names.json": names.replace('"valid"', '"invalid"', 1)}, "names.json"),
+            ("a new field", {"names.json": names.replace("{\n", '{\n    "new": "1",\n', 1)}, "names.json"),
+            ("a field gone", {"cases.json": cases.replace('    "max_integer_digits": 4300,\n', "")}, "cases.json"),
+            ("a version gone", {"names.json": re.sub(' *"pyyaml": "[^"]*",\n', "", names)}, "names.json"),
+            ("a tag", {"yaml11_scalars.tsv": same["yaml11_scalars.tsv"].replace("int", "str", 1)}, "yaml11_scalars.tsv"),
+            ("a tree", {"reference.tsv": same["reference.tsv"].replace("(call", "(cell", 1)}, "reference.tsv"),
+            ("antlr", {"reference.tsv": same["reference.tsv"].replace("# antlr: ", "# antlr: 9")}, "reference.tsv"),
+            ("a function", {"functions.txt": "NEW\n" + same["functions.txt"]}, "functions.txt"),
+            ("no output", {"functions.txt": ""}, "functions.txt"),
+            ("a tool that fails", {"functions.txt": None}, "functions.txt"),
+        ]:
+            with self.subTest(what, name=name):
+                make.write(new, same)
+                self.assertTrue(name is None or changes[name] != same[name])
+                make.write(new, changes)
+                done = self.verify("--recordings", clone)
+                self.assertEqual(done.returncode, 0 if name is None else 1, done.stderr)
+                for other, path in recorded.items():
+                    self.assertEqual(path in done.stderr, other == name, done.stderr)
+        self.assertEqual(make.git(clone, "status", "--porcelain", "--ignored"), "")
+
+    def test_wrong_options(self):
+        for arguments in [["--recordings"], ["--other"], ["a", "b"]]:
+            with self.subTest(arguments):
+                done = self.verify(*arguments)
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("usage", done.stderr)
 
     def test_copies_are_compared_with_a_clone(self):
         clone = self.upstream()
