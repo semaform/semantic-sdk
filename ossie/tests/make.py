@@ -143,8 +143,8 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
             "crates/semaform-expr/tests/reference.tsv": "# ours\nBAD\tKNOWN x\t\nBAD\tKNOWN '\\\\'\t\nOK\ta - b\t(- a b)\n",
             **{
                 str(path.relative_to(ROOT)): path.read_bytes()
-                for path in [*(ROOT / "ossie/py").glob("*.py"), *(ROOT / "ossie").glob("*.*")]
-                if path.is_file()
+                for pattern in ["py/*.py", "*.sh", "requirements.txt"]
+                for path in (ROOT / "ossie").glob(pattern)
             },
         },
     )
