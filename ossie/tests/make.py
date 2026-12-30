@@ -131,7 +131,8 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
     git(folder, "init", "-q", "-b", "main")
     commit(
         folder,
-        {
+        SDK_FILES
+        | {
             ".gitignore": "target/\n",
             "crates/semaform-model/src/lib.rs": f'pub const SPEC_COMMIT: &str = "{commit_of_ossie}";\n',
             f"{CASES}/one.yaml": MODEL + "# one\n",
@@ -145,3 +146,140 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
     )
     git(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
     return folder
+
+
+def validator(refused: tuple[str, ...] = (), more: str = "", needs: str = "") -> str:
+    """A validator that prints and answers as Ossie's does. `refused` are words."""
+    return f'''# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "pyyaml>=6.0.3",{needs}
+# ]
+# ///
+import json
+import os
+import sys
+from pathlib import Path
+
+SQLGLOT_AVAILABLE, SQLGLOT_TOO_OLD = True, False
+
+
+class ValidationWarning(str):
+    pass
+
+
+def problem(text):
+    if "CRASHES" in text:
+        raise KeyError("CRASHES")
+    if "ENDS" in text:
+        os._exit(9)
+    if "ENVIRONMENT" in text:
+        return "home " + os.environ["HOME"] + " and " + " ".join(sorted(os.environ))
+    return next((f"has {{word}}" for word in {tuple(refused)!r} if word in text), None)
+
+
+def validate_sql_expression(expr, dialect, context):
+    print("noise")
+    if "WARNS" in expr:
+        return ValidationWarning("[SQL] a warning")
+    found = "unbalanced" if expr.count("(") != expr.count(")") else problem(expr)
+    return f"[SQL] {{context}}: {{found}}" if found else None
+
+
+def main():
+    path = Path(sys.argv[1])
+    text = path.read_text()
+    schema = json.loads((Path(__file__).parents[1] / "core-spec/ossie-schema.json").read_text())
+    if "UNREADABLE" in text:
+        print("Error: Invalid YAML: while parsing", path)
+        sys.exit(1)
+    if "MISSING" in text:
+        print("Missing dependencies. Install with:")
+        sys.exit(1)
+    if "SILENT" in text:
+        sys.exit(0)
+    if "WARNS" in text:
+        print("  [SQL] Warning: Validation FAILED with 1 error(s):")
+    try:
+        found = problem(text)
+    except KeyError as error:
+        print(f"Error: KeyError while validating {{path}}: {{error}}")
+        sys.exit(1)
+    if schema["properties"]["version"]["const"] not in text or '"datasets": "' in text:
+        found = "[Schema] not as the schema says"
+    if found:
+        print("\\nValidation FAILED with 1 error(s):\\n")
+        print("  " + found)
+        sys.exit(1)
+    print("Validation PASSED:", path.name)
+
+{more}
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+BASE_FILES["validation/validate.py"] = validator()
+
+
+def judge(refused: tuple[str, ...] = ()) -> str:
+    """A program without dependencies that answers as `ossie-judge` does."""
+    words = ", ".join(f'"{word}"' for word in refused)
+    return (
+        "const REFUSED: &[&str] = &[" + words + "];"
+        + r"""
+use std::io::{BufRead, Write};
+
+fn after<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let start = line.find(name)? + name.len();
+    Some(&line[start..start + line[start..].find('"')?])
+}
+
+fn main() {
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let id = after(&line, "\"id\": \"").unwrap();
+        let text = match after(&line, "\"path\": \"") {
+            Some(path) => std::fs::read_to_string(path).unwrap(),
+            None => line.clone(),
+        };
+        let mut found = Vec::new();
+        for code in ["W1", "W2"] {
+            if text.contains(&format!("WARNS-{code}")) {
+                found.push(format!("[\"{code}\", \"warning\", 1]"));
+            }
+        }
+        if text.contains("OURS-ENDS") {
+            std::process::exit(3);
+        }
+        let mut verdict = "accepted";
+        let is_unbalanced = text.matches('(').count() != text.matches(')').count();
+        if is_unbalanced || text.contains("\"datasets\": \"") || REFUSED.iter().any(|it| text.contains(it)) {
+            verdict = "refused";
+            let code = if text.contains("OTHER-CODE") { "E2" } else { "E1" };
+            found.insert(0, format!("[\"{code}\", \"error\", 1]"));
+        }
+        if text.contains("OURS-UNKNOWN") {
+            verdict = "not judged";
+            found.clear();
+        }
+        let message = if verdict == "accepted" { "" } else { "ours says so" };
+        println!(
+            "{{\"id\": \"{id}\", \"verdict\": \"{verdict}\", \"diagnostics\": [{}], \"message\": \"{message}\"}}",
+            found.join(", ")
+        );
+        std::io::stdout().flush().unwrap();
+    }
+}
+"""
+    )
+
+
+JUDGE = "ossie/judge/src/main.rs"
+SDK_FILES = {
+    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["ossie/judge"]\n',
+    "Cargo.lock": 'version = 4\n\n[[package]]\nname = "ossie-judge"\nversion = "0.1.0"\n',
+    "ossie/judge/Cargo.toml": '[package]\nname = "ossie-judge"\nversion = "0.1.0"\nedition = "2024"\n',
+    JUDGE: judge(),
+}
