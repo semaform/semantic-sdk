@@ -6,6 +6,7 @@ use super::Databricks;
 use super::arithmetic::{self, calculate};
 use super::literals;
 use super::number::{self, MAX_SCALE};
+use super::rounding::{Rounding, round};
 use super::types::Type;
 use super::value::{self, Value};
 use crate::refusal::Code;
@@ -128,10 +129,18 @@ impl Walk<'_> {
     ) -> Option<String> {
         const PRECISION: u8 = 18;
         const SCALE: u8 = 6;
+        /// With fewer, the hint would lose too much.
+        const LEAST_SCALE: u8 = 2;
         // The operand as a cast, or as it is.
         let cast = |(value, at): &Operand<'_>| {
             let digits = value.value_type.digits()?;
-            let scale = digits.after.min(SCALE);
+            // The cast has to round, which needs room for its steps.
+            let can_be_cast = |scale: &u8| {
+                let places = i8::try_from(*scale).unwrap_or(i8::MAX);
+                *scale == digits.after || round(value.clone(), places, Rounding::HalfAway).is_ok()
+            };
+            let scales = digits.after.min(LEAST_SCALE)..=digits.after.min(SCALE);
+            let scale = scales.rev().find(can_be_cast)?;
             // Without a name, which always has backticks, it is the same number in every row, and
             // could lose its digits in all of them.
             let is_wide = digits.precision() > PRECISION

@@ -91,8 +91,9 @@ pub use types::{CatalogError, Type};
 #[non_exhaustive]
 pub struct Rendered {
     pub sql: String,
-    /// The type of its values. Whole numbers are a [`Type::Decimal`] that has room for them,
-    /// also where the SQL gives an integer.
+    /// A type that has room for its values. The type of the SQL itself can be another one:
+    /// an integer for whole numbers, or a `DECIMAL` with more digits for `SUM` and for a rounded
+    /// number. To declare a column with this type, cast to it.
     pub result: Type,
     /// How far a number can be from the exact result. Only group by this field, or use it as a
     /// key, if this is [`Error::None`].
