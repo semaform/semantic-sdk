@@ -114,9 +114,20 @@ class Clones(make.Case):
             clone.top(hashes[0]), ["README.md", "compliance", "core-spec", "examples", "validation"]
         )
 
+    def test_names_that_move(self):
+        clone, base, commit = self.two(**{"README.md": "Ossie 2\n"})
+        make.git(clone.path, "branch", "same", base)
+        self.assert_stops("does not come after", clone.check, base, "same")
+        self.assertEqual(clone.read("main", "README.md"), b"Ossie 2\n")
+        make.commit(clone.path, {"README.md": "Ossie 3\n"})
+        self.assertEqual(clone.read("main", "README.md"), b"Ossie 3\n")
+        self.assertEqual(clone.read(commit, "README.md"), b"Ossie 2\n")
+
     def test_settings_of_the_user_do_not_matter(self):
         clone, base, commit = self.two(**{"README.md": "Ossie 2\n"})
         before = clone.diff(base, commit, "README.md")
+        self.assertIn("+Ossie 2", before)
+        make.write(clone.path, {".gitattributes": "* -diff\n", ".git/info/attributes": "* -diff\n"})
         for name, value in [
             ("diff.noprefix", "true"),
             ("diff.context", "0"),
@@ -128,6 +139,7 @@ class Clones(make.Case):
         ]:
             make.git(clone.path, "config", name, value)
         self.assertEqual(clone.diff(base, commit, "README.md"), before)
+        self.assertEqual(clone.counts(base, commit, "README.md"), (1, 1))
         self.assertEqual(clone.commits(base, commit)[0][2], "Change 1")
 
     def test_the_working_tree(self):

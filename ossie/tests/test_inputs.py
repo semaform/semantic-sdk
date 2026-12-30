@@ -80,8 +80,8 @@ class Inputs(make.Case):
 
     def test_only_models(self):
         inputs, left_out = self.collect(
+            first={"examples/other.yaml": "concepts: []\n"},
             second={
-                "examples/other.yaml": "concepts: []\n",
                 "examples/list.json": "[1]",
                 "examples/broken.yaml": "a: [\n",
                 "examples/broken.json": "{",
@@ -93,14 +93,27 @@ class Inputs(make.Case):
         self.assertEqual(
             left_out,
             [
-                ("examples/broken.json", "cannot be read as JSON"),
-                ("examples/broken.yaml", "cannot be read as YAML"),
-                ("examples/list.json", "has no `datasets`"),
-                ("examples/other.yaml", "has no `datasets`"),
+                ("examples/broken.json", "cannot be read as JSON", "commit"),
+                ("examples/broken.yaml", "cannot be read as YAML", "commit"),
+                ("examples/list.json", "has no `datasets`", "commit"),
+                ("examples/other.yaml", "has no `datasets`", "base and commit"),
             ],
         )
         self.assertIn([("commit", "examples/tag.yaml")], self.paths(inputs))
         self.assertIn([("ours", f"{make.CASES}/broken.yaml")], self.paths(inputs))
+
+    def test_models_that_only_some_readers_take(self):
+        """Whether they are good is for the judges to say."""
+        for name, content in {
+            "a.json": '\ufeff{"datasets": []}',
+            "b.json": '{"datasets": [' + "1" * 5000 + "]}",
+            "c.yaml": "\ufeffdatasets: []\n",
+        }.items():
+            with self.subTest(name):
+                self.setUp()
+                inputs, left_out = self.collect(second={f"examples/{name}": content})
+                self.assertEqual(left_out, [])
+                self.assertIn(content.encode(), [it.content for it in inputs])
 
     def test_expression_lists(self):
         inputs, _ = self.collect(

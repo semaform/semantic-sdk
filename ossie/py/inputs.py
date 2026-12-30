@@ -65,7 +65,10 @@ def why_no_model(content: bytes, format: str) -> str | None:
     try:
         text = content.decode()
         # Without types, so that no value is refused.
-        data = json.loads(text) if format == "json" else yaml.load(text, Loader=yaml.BaseLoader)
+        if format == "json":
+            data = json.loads(text.removeprefix("\ufeff"), parse_int=str, parse_float=str)
+        else:
+            data = yaml.load(text, Loader=yaml.BaseLoader)
     except (ValueError, yaml.YAMLError, RecursionError):
         return f"cannot be read as {format.upper()}"
     return None if isinstance(data, dict) and "datasets" in data else "has no `datasets`"
@@ -114,10 +117,13 @@ def _of_ours(sdk: Repository, at: str | None) -> list[tuple[str, str, bytes, str
 
 def collect(
     clone: Repository, base: str, commit: str, sdk: Repository, sdk_commit: str | None
-) -> tuple[list[Input], list[tuple[str, str]]]:
-    """All inputs in the order of their keys, and the files that are none, with the reason."""
+) -> tuple[list[Input], list[tuple[str, str, str]]]:
+    """All inputs in the order of their keys.
+
+    Then the files that are none: the path, the reason, and the origins as `base and commit`.
+    """
     inputs: dict[tuple[str, str, str], Input] = {}
-    left_out = set()
+    left_out: dict[tuple[str, str], list[str]] = {}
 
     def add(origin: str, found: list[tuple[str, str, bytes, str]]) -> None:
         for kind, format, content, path in found:
@@ -129,8 +135,9 @@ def collect(
     for origin, at in [("base", base), ("commit", commit)]:
         found, others = _of_ossie(clone, at)
         add(origin, found)
-        left_out.update(others)
+        for it in others:
+            left_out.setdefault(it, []).append(origin)
     add("ours", _of_ours(sdk, sdk_commit))
     for it in inputs.values():
         it.paths.sort()
-    return [inputs[key] for key in sorted(inputs)], sorted(left_out)
+    return [inputs[key] for key in sorted(inputs)], sorted((*it, " and ".join(at)) for it, at in left_out.items())

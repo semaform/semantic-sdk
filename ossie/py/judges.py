@@ -71,6 +71,7 @@ def _converse(command: list[str], requests: list[dict], environment: dict[str, s
     """Sends the requests, and starts the program again after one that ended it."""
     verdicts: list[Verdict] = []
     while len(verdicts) < len(requests):
+        before = len(verdicts)
         rest = requests[len(verdicts) :]
         given = "".join(json.dumps(it) + "\n" for it in rest).encode()
         try:
@@ -90,7 +91,9 @@ def _converse(command: list[str], requests: list[dict], environment: dict[str, s
                 raise Stop(f"{command[0]} answers {answer['id']} and was asked {request['id']}")
             diagnostics = tuple(tuple(it) for it in answer.get("diagnostics", []))
             verdicts.append(Verdict(answer["verdict"], answer["message"], diagnostics))
-        if len(verdicts) < len(requests):
+        # Without time left, the next one gets all of it again.
+        is_slow = done is None and len(verdicts) > before
+        if len(verdicts) < len(requests) and not is_slow:
             last = errors.decode(errors="replace").strip().splitlines()[-1:]
             verdicts.append(Verdict(NOT_JUDGED, ": ".join([why, *last])))
     return verdicts
@@ -113,7 +116,13 @@ class _Judge:
         """Stops if it does not accept what is right and refuse what is wrong."""
         import yaml
 
-        broken = yaml.load(self.minimal, Loader=yaml.BaseLoader) | {"datasets": "x"}
+        try:
+            minimal = yaml.load(self.minimal, Loader=yaml.BaseLoader)
+        except yaml.YAMLError:
+            minimal = None
+        if not isinstance(minimal, dict):
+            raise Stop(f"{self.name} cannot be tried: examples/minimal.yaml is no model")
+        broken = minimal | {"datasets": "x"}
         trials = [
             ("examples/minimal.yaml", Input("document", "yaml", self.minimal), ACCEPTED),
             (
@@ -141,7 +150,10 @@ class Upstream(_Judge):
     """
 
     def __init__(self, folder: Path, name: str = "Ossie's validator") -> None:
-        self.folder, self.name = folder, name
+        self.folder, self.name = folder.resolve(), name
+        for needed in ["examples/minimal.yaml", "validation/validate.py"]:
+            if not (folder / needed).is_file():
+                raise Stop(f"{name} cannot be used: its revision has no {needed}")
         self.minimal = (folder / "examples/minimal.yaml").read_bytes()
 
     def try_out(self) -> None:
