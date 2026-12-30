@@ -1,6 +1,6 @@
 //! Aggregates.
 
-use semaform_expr::{Arguments, ArithmeticOp, Call, Direction, Expr, ExprKind, Function, Literal};
+use semaform_expr::{Arguments, ArithmeticOp, Call, Expr, ExprKind, Function, Literal};
 
 use super::arithmetic::{calculate, double, with_plan};
 use super::cast::typed_null;
@@ -10,7 +10,7 @@ use super::types::Type;
 use super::value::{Value, cast};
 use super::write::{At, Made, Walk};
 use crate::refusal::Code;
-use crate::shared::dialect::{Kind, Use};
+use crate::shared::dialect::Kind;
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, KEPT, Number, ROOM};
 use crate::shared::problems::{DOUBLE_DIGITS, Problem, Side};
@@ -49,23 +49,6 @@ impl Walk<'_> {
         })
     }
 
-    /// The arguments, and whether they are `DISTINCT`.
-    fn arguments<'c>(&mut self, call: &'c Call, at: At<'_>) -> Made<(&'c [Expr], bool)> {
-        match &call.arguments {
-            Arguments::Ordinary(items) => Ok((items.as_slice(), false)),
-            Arguments::Distinct { items, .. } => Ok((items.as_slice(), true)),
-            _ => Err(self.not_written(call, at)),
-        }
-    }
-
-    /// The only argument, which is not `DISTINCT`, for the rows of the filter.
-    fn argument<'c>(&mut self, call: &'c Call, at: At<'_>) -> Made<(Value, &'c Expr)> {
-        match self.arguments(call, at)? {
-            ([item], false) => Ok((self.filtered(call, item)?, item)),
-            _ => Err(self.not_written(call, at)),
-        }
-    }
-
     /// The only argument, which is a number, and also the literal that it is.
     fn numbers<'c>(
         &mut self,
@@ -85,39 +68,6 @@ impl Walk<'_> {
             return Ok(());
         }
         Err(self.wrong_type(item.into(), value.value_type, "a number"))
-    }
-
-    /// A value for each row that the filter lets through, and null for the others. Databricks has
-    /// no `FILTER` for `PERCENTILE_DISC`, and all aggregates here ignore nulls.
-    fn filtered(&mut self, call: &Call, item: &Expr) -> Made {
-        self.of_rows_kept(call, item).map(|it| it.0)
-    }
-
-    /// The same, and also the number that is given for each row, if it is a literal.
-    fn of_rows_kept(&mut self, call: &Call, item: &Expr) -> Made<(Value, Option<Number>)> {
-        let value = self.value(item).and_then(|it| match it.value_type {
-            Type::Null => Err(self.wrong_type(item.into(), Type::Null, "a value with a type")),
-            _ => Ok(it),
-        });
-        let literal = value.as_ref().ok().and_then(Value::number_literal);
-        let value = self.filter(call, value)?;
-        Ok((value, literal.map(|it| it.0)))
-    }
-
-    fn filter(&mut self, call: &Call, value: Made) -> Made {
-        let filter = call.filter.as_ref();
-        let filter = filter.map(|it| self.condition(&it.predicate)).transpose();
-        let (value, filter) = (value?, filter?);
-        let Some(filter) = filter else {
-            return Ok(value);
-        };
-        let sql = format!("CASE WHEN {} THEN {} END", filter.sql, value.sql);
-        Ok(Value {
-            // The only branch gives the type.
-            is_type_certain: value.is_type_certain,
-            is_never_null: false,
-            ..Value::of(sql, value.value_type, &[&value]).chosen_by(&[filter])
-        })
     }
 
     fn sum(&mut self, call: &Call, at: At<'_>) -> Made {
@@ -194,19 +144,6 @@ impl Walk<'_> {
         Ok(count_of(&format!("DISTINCT {}", value.sql), &[&value]))
     }
 
-    /// A value that is compared with those of other rows.
-    fn ordered(&mut self, value: Value, item: &Expr) -> Made {
-        self.exact(&value, item.into())?;
-        self.comparable_rows(value, item)
-    }
-
-    /// A value whose type has a documented order. Of timestamps with an offset, two can be
-    /// equal and still differ.
-    fn comparable_rows(&mut self, value: Value, item: &Expr) -> Made {
-        self.one_type(vec![(value.clone(), item.into())], Use::Result)?;
-        Ok(value)
-    }
-
     fn extreme_of_rows(&mut self, name: &str, call: &Call, at: At<'_>) -> Made {
         let (value, item) = self.argument(call, at)?;
         let value = self.comparable_rows(value, item)?;
@@ -270,16 +207,6 @@ impl Walk<'_> {
         }
     }
 
-    /// Refuses the aggregate of a literal with so many digits that it would always fail.
-    fn with_room(&mut self, made: Value, number: Option<Number>, at: At<'_>) -> Made {
-        let size = number.map(|it| it.digits().before);
-        let room = made.value_type.digits().map(|it| it.before);
-        match (size, room) {
-            (Some(size), Some(room)) if size > room => Err(self.too_wide(at, None)),
-            _ => Ok(made),
-        }
-    }
-
     fn calculated(
         &mut self,
         op: ArithmeticOp,
@@ -302,19 +229,6 @@ impl Walk<'_> {
             is_float_by_function: true,
             ..made
         })
-    }
-
-    /// What `WITHIN GROUP` sorts by, for the rows of the filter, and whether it goes down.
-    fn sorted<'c>(&mut self, call: &'c Call, at: At<'_>) -> Made<(Value, &'c Expr, bool)> {
-        let items = call.within_group.as_ref().map(|it| it.items.as_slice());
-        let Some([item]) = items else {
-            return Err(self.not_written(call, at));
-        };
-        let is_down = match item.direction.as_ref().map(|it| it.value) {
-            None | Some(Direction::Ascending) => false,
-            Some(Direction::Descending) => true,
-        };
-        Ok((self.filtered(call, &item.expr)?, &item.expr, is_down))
     }
 
     /// A literal from 0 to 1, as it is written.
