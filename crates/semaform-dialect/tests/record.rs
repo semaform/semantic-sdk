@@ -4,20 +4,23 @@
 //! ```sh
 //! SEMAFORM_RECORDING=/tmp/before.txt cargo test --test record -- --ignored write_recording
 //! ```
+//!
+//! It is of Snowflake, or of the dialect in `SEMAFORM_DIALECT`.
 
 mod common;
 
 use std::fmt::Write;
 
-use common::cases::{Setting, cases};
+use common::cases::{Setting, Warehouse, cases};
 use common::generate::{Patience, each};
 use semaform_expr::Owner;
 
 /// Kinds, expressions and what was made of them.
-fn recorded(seed: u64, count: usize) -> Vec<[String; 3]> {
+fn recorded(seed: u64, count: usize, warehouse: Warehouse) -> Vec<[String; 3]> {
     let mut lines = Vec::new();
     each(seed, count, |kind, expression, setting| {
-        lines.push([kind.to_owned(), expression.to_owned(), record(&setting)]);
+        let line = record(&setting, warehouse);
+        lines.push([kind.to_owned(), expression.to_owned(), line]);
     });
     lines
 }
@@ -27,14 +30,24 @@ const COUNT: usize = 10_000;
 
 /// Everything that `render` returns, in one line. Ids are different in each process, so a
 /// part is shown by its place.
-fn record(setting: &Setting) -> String {
+fn record(setting: &Setting, warehouse: Warehouse) -> String {
     let resolved = setting.shop.model.resolved();
     let name = |owner| match owner {
         Owner::Field(id) => &resolved.field(id).expect("a field").name().value,
         Owner::Metric(id) => &resolved.metric(id).expect("a metric").name().value,
     };
-    match setting.render() {
-        Ok(it) => format!("written\t{:?}\t{:?}\t{:?}", it.sql, it.result, it.error),
+    let made = match warehouse {
+        Warehouse::Snowflake => {
+            let made = setting.render();
+            made.map(|it| (it.sql, format!("{:?}\t{:?}", it.result, it.error)))
+        }
+        Warehouse::Databricks => {
+            let made = setting.render_databricks();
+            made.map(|it| (it.sql, format!("{:?}\t{:?}", it.result, it.error)))
+        }
+    };
+    match made {
+        Ok((sql, rest)) => format!("written\t{sql:?}\t{rest}"),
         Err(refused) => {
             let mut line = format!("refused\tomitted={}", refused.omitted);
             for it in &refused.refusals {
@@ -53,13 +66,16 @@ fn record(setting: &Setting) -> String {
 
 #[test]
 fn the_same_seed_gives_the_same() {
-    assert_eq!(recorded(1, 200), recorded(1, 200));
-    assert_ne!(recorded(1, 200), recorded(2, 200));
+    for warehouse in Warehouse::ALL {
+        let of = |seed| recorded(seed, 200, warehouse);
+        assert_eq!(of(1), of(1));
+        assert_ne!(of(1), of(2));
+    }
 }
 
 #[test]
 fn the_generator_reaches_what_is_hard() {
-    let lines = recorded(SEED, 1_000);
+    let lines = recorded(SEED, 1_000, Warehouse::Snowflake);
     let lines: Vec<_> = lines.iter().map(|[_, _, it]| it).collect();
     let written = lines.iter().filter(|it| it.starts_with("written"));
     let written = written.count();
@@ -76,17 +92,22 @@ fn the_generator_reaches_what_is_hard() {
 #[ignore = "writes a file, for a comparison by hand"]
 fn write_recording() {
     let path = std::env::var("SEMAFORM_RECORDING").expect("a path in SEMAFORM_RECORDING");
+    let warehouse = match std::env::var("SEMAFORM_DIALECT").as_deref() {
+        Err(_) | Ok("snowflake") => Warehouse::Snowflake,
+        Ok("databricks") => Warehouse::Databricks,
+        Ok(other) => panic!("the dialect {other}"),
+    };
     let cases = cases().into_iter().map(|it| {
         let setting = Setting::new(it.kind, it.expression)
             .unwrap_or_else(|error| panic!("{}: {}\n{error}", it.id, it.expression));
         [
             it.kind.to_owned(),
             it.expression.to_owned(),
-            record(&setting),
+            record(&setting, warehouse),
         ]
     });
     let mut text = String::new();
-    for [kind, expression, line] in cases.chain(recorded(SEED, COUNT)) {
+    for [kind, expression, line] in cases.chain(recorded(SEED, COUNT, warehouse)) {
         writeln!(text, "{kind}\t{expression:?}\t{line}").expect("text");
     }
     std::fs::write(path, text).expect("a file");
