@@ -121,9 +121,12 @@ class Repository:
         numbers = [[0 if it == "-" else int(it) for it in line.split("\t")[:2]] for line in lines]
         return sum(it[0] for it in numbers), sum(it[1] for it in numbers)
 
-    def commits(self, before: str, after: str, path: str | None = None) -> list[tuple[str, str, str]]:
+    def date(self, commit: str) -> str:
+        return self._git("log", "-1", "--no-show-signature", "--no-color", "--format=%cs", commit).decode().strip()
+
+    def commits(self, before: str, after: str, *paths: str) -> list[tuple[str, str, str]]:
         """The hash, date and title of each commit after `before`, oldest first."""
-        what = [f"{before}..{after}"] + (["--", path] if path else [])
+        what = [f"{before}..{after}"] + (["--", *paths] if paths else [])
         output = self._git(
             "log", "--reverse", "--topo-order", "--no-show-signature", "--no-color", "-z",
             "--format=%H%x09%cs%x09%s", *what,

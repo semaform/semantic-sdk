@@ -111,7 +111,7 @@ class Clones(make.Case):
         self.assertIsNone(clone.read(hashes[0], "a é.md"))
         self.assertIn("a é.md", clone.files(hashes[1]))
         self.assertEqual(
-            clone.top(hashes[0]), ["README.md", "compliance", "core-spec", "examples"]
+            clone.top(hashes[0]), ["README.md", "compliance", "core-spec", "examples", "validation"]
         )
 
     def test_settings_of_the_user_do_not_matter(self):
