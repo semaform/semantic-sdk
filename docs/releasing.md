@@ -6,6 +6,7 @@ that publishes and no token for crates.io. The commands that upload are run by a
 ## Before the first release
 
 - [ ] **Open: this repository is not public.** The packages link to it. The owner sets the date.
+- [ ] The owner has decided about the quotes from Snowflake and Databricks, which `docs/provenance.md` lists as open.
 - [ ] A test message to <security@semaform.dev> has arrived.
 - [ ] The GitHub account `msmullins`, which will own the crates, has a verified mail address on crates.io.
       A team that can publish but cannot change owners can be added later with `cargo owner --add`.
@@ -33,8 +34,8 @@ no later commit.
 Then, like any other change, by a pull request:
 
 1. `version` in the root `Cargo.toml`.
-2. The version of `semaform-model` in `crates/semaform-expr/Cargo.toml`.
-3. The three versions in `release/consumer/Cargo.toml`.
+2. The versions of the crates that `crates/semaform-expr/Cargo.toml` and `crates/semaform-dialect/Cargo.toml` need.
+3. The four versions in `release/consumer/Cargo.toml`.
 4. `cargo metadata --format-version 1 >/dev/null`, which changes `Cargo.lock`.
 5. `sh release/check.sh --update-consumer-lock --allow-dirty`.
 6. The entry in `CHANGELOG.md`, with the supported version of Apache Ossie.
@@ -122,8 +123,8 @@ rm -rf "$evidence/dry"
 sh release/published.sh "$version" "$evidence/SHA256SUMS"
 ```
 
-The dry run of `semaform-expr` works only when `semaform-model` is public, because it takes it from
-crates.io. So a rehearsal can go no further than the dry run of the first crate.
+The dry run of a crate works only when those that it needs are public, because it takes them from
+crates.io. `semaform-expr` needs `semaform-model`, and `semaform-dialect` needs both. So a rehearsal can go no further than the dry run of the first crate.
 
 ### What remains uncertain
 

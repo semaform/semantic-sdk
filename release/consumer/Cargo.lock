@@ -576,6 +576,7 @@ name = "outside-program"
 version = "0.0.0"
 dependencies = [
  "semaform-adbc",
+ "semaform-dialect",
  "semaform-expr",
  "semaform-model",
 ]
@@ -685,6 +686,14 @@ dependencies = [
  "libloading",
  "sha2",
  "toml",
+]
+
+[[package]]
+name = "semaform-dialect"
+version = "0.1.0"
+dependencies = [
+ "semaform-expr",
+ "semaform-model",
 ]
 
 [[package]]

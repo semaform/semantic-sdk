@@ -52,7 +52,7 @@ test_scaffolds_forbid_publishing_themselves() {
     packages_of "$mine/copy" >"$mine/packages"
     jq -r 'select(.publish == ["crates-io"]) | .name' "$mine/packages" | sort >"$mine/open"
     approved | sort | diff - "$mine/open" || fail "not the approved crates"
-    test "$(jq -s '[.[] | select(.publish == [])] | length' "$mine/packages")" -eq 3
+    test "$(jq -s '[.[] | select(.publish == [])] | length' "$mine/packages")" -eq 2
 }
 
 test_manifests_are_complete() {
@@ -156,13 +156,15 @@ raise() {
     replace Cargo.toml "
 version = \"$version\"" "
 version = \"$1\""
-    replace crates/semaform-expr/Cargo.toml "version = \"$version\"" "version = \"$1\""
+    for other in expr dialect; do
+        replace "crates/semaform-$other/Cargo.toml" "version = \"$version\"" "version = \"$1\""
+    done
 }
 
 # Leaves only `semaform-model` to check, which is quicker.
 only_the_model() {
     echo semaform-model >"$copy/release/crates.txt"
-    for other in expr adbc; do
+    for other in expr dialect adbc; do
         replace "crates/semaform-$other/Cargo.toml" 'publish.workspace = true' 'publish = false'
     done
 }
@@ -187,7 +189,7 @@ test_check_passes() {
         expect "$step" "NOT RUN	not asked for"
     done
     expect "private words" "NOT RUN"
-    (cd "$mine/out/packages" && ls *.crate | wc -l | grep -q 3)
+    (cd "$mine/out/packages" && ls *.crate | wc -l | grep -q 4)
 }
 
 test_dirty_is_refused() {
@@ -245,7 +247,9 @@ version = \"$patch\""
     (cd "$copy" && cargo metadata --offline --format-version 1 >/dev/null)
     check --allow-dirty --steps 1-3
     expect list failed "semaform-expr asks for semaform-model ^$version, and not for ^$patch"
-    replace crates/semaform-expr/Cargo.toml "version = \"$version\"" "version = \"$patch\""
+    for other in expr dialect; do
+        replace "crates/semaform-$other/Cargo.toml" "version = \"$version\"" "version = \"$patch\""
+    done
     check --allow-dirty --steps 1-3,6
     expect "outside program" failed "the outside program does not ask for semaform-model ^$patch"
     printf '\n[dev-dependencies]\nsemaform-model = "%s"\n' "$patch" >"$mine/dev"
@@ -678,7 +682,7 @@ test_consumer_passes() {
 
 test_consumer_other_source() {
     repository
-    replace release/lib.sh 'overrides "$1" $crates' 'overrides "$1" semaform-expr semaform-adbc'
+    replace release/lib.sh 'overrides "$1" $crates' 'overrides "$1" semaform-expr semaform-dialect semaform-adbc'
     # Without a network, so that it does not matter what crates.io has.
     CARGO_NET_OFFLINE=true check --allow-dirty --steps 1-3,6
     expect "outside program" failed
@@ -801,7 +805,7 @@ test_evidence() {
 
     # The same packages in both, and in what Cargo says.
     (cd "$copy" && cargo tree --locked --target all -e normal,build --prefix none -f '{p}' \
-        -p semaform-model -p semaform-expr -p semaform-adbc) | awk 'NF { print $1, substr($2, 2) }' |
+        -p semaform-model -p semaform-expr -p semaform-dialect -p semaform-adbc) | awk 'NF { print $1, substr($2, 2) }' |
         LC_ALL=C sort -u >"$mine/tree"
     jq -r '.components[] | "\(.name) \(.version)"' "$folder/sbom.cdx.json" | LC_ALL=C sort |
         diff "$mine/tree" - || fail "the SBOM differs"
@@ -1073,7 +1077,7 @@ PY
         sleep 0.1
     done
     export SEMAFORM_INDEX="http://127.0.0.1:$(cat "$mine/port")"
-    for crate in model expr adbc; do
+    for crate in model expr dialect adbc; do
         echo "$(sum_of $crate)  packages/semaform-$crate-0.1.0.crate"
     done >"$mine/SHA256SUMS"
 }
@@ -1090,86 +1094,88 @@ public() {
         "$@" >>"$mine/index/se/ma/semaform-$1"
 }
 
-# states EXIT MODEL EXPR ADBC [TEXT]
+# states EXIT MODEL EXPR DIALECT ADBC [TEXT]
 states() {
     status=0
     sh "$here/published.sh" 0.1.0 "$mine/SHA256SUMS" >"$mine/output" 2>"$mine/error" || status=$?
-    test "$(cut -f 1 "$mine/output" | tr '\n' ' ')" = "semaform-model semaform-expr semaform-adbc " ||
+    test "$(cut -f 1 "$mine/output" | tr '\n' ' ')" = "semaform-model semaform-expr semaform-dialect semaform-adbc " ||
         fail "$(cat "$mine/output" "$mine/error")"
     found="$status $(cut -f 2 "$mine/output" | paste -sd ' ' -)"
-    test "$found" = "$1 $2 $3 $4" || fail "it says $found. $(cat "$mine/error")"
-    grep -qF -- "${5:-}" "$mine/error" || test -z "${5:-}" || fail "$(cat "$mine/error")"
+    test "$found" = "$1 $2 $3 $4 $5" || fail "it says $found. $(cat "$mine/error")"
+    grep -qF -- "${6:-}" "$mine/error" || test -z "${6:-}" || fail "$(cat "$mine/error")"
 }
 
 test_nothing_public() {
     index
-    states 3 absent absent absent
+    states 3 absent absent absent absent
 }
 
 test_all_public() {
     index
-    for crate in model expr adbc; do
+    for crate in model expr dialect adbc; do
         public $crate 0.0.9 "$(sum_of other)" false
         public $crate 0.1.0 "$(sum_of $crate)" false
     done
-    states 0 same same same
+    states 0 same same same same
 }
 
 test_stopped_after_the_first() {
     index
     public model 0.1.0 "$(sum_of model)" false
-    states 3 same absent absent
+    states 3 same absent absent absent
 }
 
 test_another_checksum() {
     index
     public model 0.1.0 "$(sum_of other)" false
-    states 1 different absent absent "Stop. Upload nothing more."
+    states 1 different absent absent absent "Stop. Upload nothing more."
 }
 
 test_withdrawn() {
     index
     public model 0.1.0 "$(sum_of model)" true
-    states 4 withdrawn absent absent "Stop. The owner has to decide."
+    states 4 withdrawn absent absent absent "Stop. The owner has to decide."
 }
 
 test_withdrawn_and_different() {
     index
     public model 0.1.0 "$(sum_of other)" true
-    states 1 different absent absent "Stop. Upload nothing more."
+    states 1 different absent absent absent "Stop. Upload nothing more."
 }
 
 test_other_version_only() {
     index
     public model 0.0.9 "$(sum_of model)" false
-    states 3 absent absent absent
+    states 3 absent absent absent absent
 }
 
 test_no_index() {
     index
     address=$SEMAFORM_INDEX
     SEMAFORM_INDEX=$address/broken
-    states 2 unknown unknown unknown "Ask again"
+    states 2 unknown unknown unknown unknown "Ask again"
     kill "$server"
     wait "$server" || true
     SEMAFORM_INDEX=$address
-    states 2 unknown unknown unknown "Ask again"
+    states 2 unknown unknown unknown unknown "Ask again"
 }
 
 test_broken_answer() {
     index
     echo '<html>Sign in</html>' >"$mine/index/se/ma/semaform-model"
     echo '{"name":"another","vers":"0.1.0","cksum":"0","yanked":false}' >"$mine/index/se/ma/semaform-expr"
+    : >"$mine/index/se/ma/semaform-dialect"
     : >"$mine/index/se/ma/semaform-adbc"
-    states 2 unknown unknown unknown "the answer cannot be read"
+    states 2 unknown unknown unknown unknown "the answer cannot be read"
     rm "$mine"/index/se/ma/*
     public model 0.1.0+build+extra "$(sum_of model)" false
-    states 2 unknown absent absent "the answer cannot be read"
+    states 2 unknown absent absent absent "the answer cannot be read"
     rm "$mine"/index/se/ma/*
     public model "" "$(sum_of model)" false
     public expr 0.1.0 "" false
+    public dialect 0.1.0 "$(sum_of dialect)" false
     public adbc 0.1.0 "$(sum_of adbc)" false
-    states 2 unknown unknown same "the answer cannot be read"
+    states 2 unknown unknown same same "the answer cannot be read"
 }
 
 test_wrong_sums() {

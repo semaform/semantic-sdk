@@ -52,12 +52,11 @@ It reads the `dbc.lock` files of the tool `dbc`, and has none of its code.
 
 ## semaform-dialect
 
-This crate is not released yet, so `release/check.sh` does not look at it.
-
 | Files | Origin | Version | Licence | Decision |
 |---|---|---|---|---|
-| `docs/snowflake.md` | Written by hand. It quotes single sentences from Snowflake's documentation, with the address of each page | Read on 29 December 2026 | Ours, apart from the quotes, which are Snowflake's | Look at the quotes again before a release |
-| `tests/cases/*.tsv`, `tests/cases/rows/*.tsv`, `tests/cases/model.yaml` | Written for our tests. The expected SQL and results are worked out by hand from the rules in `docs/snowflake.md` and from Ossie's `core-spec/expression_language.md` | Ossie at `f04ba81` | Ours. Names of functions from Ossie, Apache-2.0 | Include |
+| `docs/snowflake.md` | Written by hand. It quotes single sentences from Snowflake's documentation, with the address of each page: 89 quotes, the longest of 22 words | Read on 29 December 2026 | Ours, apart from the quotes, which are Snowflake's | Include, see the open question |
+| `docs/databricks.md` | The same from the documentation of Databricks: 109 quotes, the longest of 22 words. A few are lines from the source of Apache Spark | Read on 29 December 2026. Spark 3.5.2 and 4.1.1 | Ours, apart from the quotes, which are those of Databricks, and of Apache Spark, Apache-2.0 | Include, see the open question |
+| `tests/cases/*.tsv`, `tests/cases/rows/*.tsv`, `tests/cases/model.yaml` | Written for our tests. The expected SQL and results are worked out by hand from the rules in both files above and from Ossie's `core-spec/expression_language.md` | Ossie at `f04ba81` | Ours. Names of functions from Ossie, Apache-2.0 | Include |
 
 ## Dependencies
 
@@ -78,4 +77,5 @@ here and in `release/deny.toml`.
 
 ## Open questions
 
-None.
+- The owner has not yet decided whether the quotes in the two documents of `semaform-dialect` can be published. They are short and
+  name their source. If not, each becomes a sentence of our own before the first release.
