@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 # `python3 -I` leaves this folder out.
 sys.path.insert(0, str(HERE))
 
+import record as records  # noqa: E402
 from clone import Clone, Repository, Stop  # noqa: E402
 from groups import Row  # noqa: E402
 from inputs import Input, collect  # noqa: E402
@@ -44,14 +45,30 @@ def judge(clone: Clone, base: str, commit: str, inputs: list[Input]) -> list[Row
     return [Row(it, *(verdicts[it.key] for verdicts in found)) for it in inputs]
 
 
+def check_target(file: Path, sdk: Repository) -> None:
+    """Whether a record can be written. It names our commit, so that has to be what is judged."""
+    if file.exists():
+        raise Stop(f"{file} is there already, and a record is never overwritten")
+    if not file.parent.is_dir():
+        raise Stop(f"there is no folder {file.parent}")
+    if sdk.has_changes():
+        raise Stop(
+            f"{sdk.path} has changes, and a record needs a commit. "
+            "Write the report and the record outside of it, and move them in afterwards"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="compare.sh", allow_abbrev=False)
     parser.add_argument("clone", metavar="CLONE", type=Path)
     parser.add_argument("commit", metavar="COMMIT")
+    parser.add_argument("--record", metavar="FILE", type=Path)
     options = parser.parse_args()
 
     packages = check_packages(ROOT / "ossie/requirements.txt")
     sdk, clone = Repository(ROOT), Clone(options.clone)
+    if options.record:
+        check_target(options.record, sdk)
     base, commit = pin(sdk, None), clone.resolve(options.commit)
     clone.check(base, commit)
     head = Head(
@@ -66,7 +83,15 @@ def main() -> None:
     inputs, left_out = collect(clone, base, commit, sdk, None)
     rows = judge(clone, base, commit, inputs)
     # Only now, so that there is a whole report or none.
-    sys.stdout.buffer.write(write(head, clone, sdk, rows, left_out).encode())
+    report = write(head, clone, sdk, rows, left_out).encode()
+    if options.record:
+        check_target(options.record, sdk)
+        if sdk.resolve("HEAD") != head.sdk:
+            raise Stop("another commit was checked out while this ran")
+        lines = [records.line_of(it) for it in rows]
+        with options.record.open("xb") as file:
+            file.write(records.write(records.Record(base, commit, head.sdk, packages, lines)))
+    sys.stdout.buffer.write(report)
 
 
 if __name__ == "__main__":

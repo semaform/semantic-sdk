@@ -103,10 +103,8 @@ datasets:
   - name: orders
     source: a.b.orders
 """
-LISTS = {
-    "compliance/expressions/valid.txt": "# Sums\nSUM(a)\n",
-    "compliance/expressions/invalid.txt": "SUM(\n",
-}
+VALID, INVALID = "compliance/expressions/valid.txt", "compliance/expressions/invalid.txt"
+LISTS = {VALID: "# Sums\nSUM(a)\n", INVALID: "SUM(\n"}
 # What every revision of Ossie has to have.
 BASE_FILES = {
     "README.md": "Ossie\n",
