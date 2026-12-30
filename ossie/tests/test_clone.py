@@ -128,6 +128,14 @@ class Clones(make.Case):
         self.assertIn("+Ossie 3", clone.diff(base, "main", "README.md"))
         self.assertEqual(clone.counts(base, "main", "README.md"), (1, 1))
 
+    def test_a_file_that_became_a_link(self):
+        clone, _, commit = self.two(**{"core-spec/alias.md": "spec.md"})
+        make.git(clone.path, "switch", "-q", "main")
+        (clone.path / "core-spec/alias.md").unlink()
+        (clone.path / "core-spec/alias.md").symlink_to("spec.md")
+        after = make.commit(clone.path, {})
+        self.assertEqual(clone.changed(commit, after, "core-spec/"), ["core-spec/alias.md"])
+
     def test_settings_of_the_user_do_not_matter(self):
         clone, base, commit = self.two(**{"README.md": "Ossie 2\n"})
         before = clone.diff(base, commit, "README.md")

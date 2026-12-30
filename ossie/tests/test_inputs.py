@@ -97,6 +97,7 @@ class Inputs(make.Case):
                 ("examples/broken.yaml", "cannot be read as YAML", "commit"),
                 ("examples/list.json", "has no `datasets`", "commit"),
                 ("examples/other.yaml", "has no `datasets`", "base and commit"),
+                ("examples/readme.md", "is neither YAML nor JSON", "commit"),
             ],
         )
         self.assertIn([("commit", "examples/tag.yaml")], self.paths(inputs))

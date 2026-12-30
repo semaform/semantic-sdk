@@ -59,7 +59,7 @@ def version_of(clone: Clone, commit: str) -> str:
 def code(text: str) -> str:
     """A code span on one line, whatever is in the text."""
     text = "".join(
-        f"\\u{ord(it):04x}" if unicodedata.category(it) in ("Cc", "Cf", "Zl", "Zp") else it for it in text
+        f"\\u{ord(it):04x}" if unicodedata.category(it) in ("Cc", "Cf", "Cs", "Zl", "Zp") else it for it in text
     )
     fence = "`" * (_longest_run(text) + 1)
     pad = " " if "`" in text or text != text.strip() else ""
@@ -208,7 +208,7 @@ def write(
         f"- Agreed: {_count(len(groups[AGREED]), 'input')}, {new_agreed} of them new at COMMIT",
         total("Other changes to read", len(to_read), _count(len(to_read), "commit")),
         f"- Not compared: {_count(touched, 'other place')} with commits, "
-        f"{_count(len(left_out), 'file')} in `compliance` and `examples`",
+        f"{_count(len({path for path, _, _ in left_out}), 'file')} in `compliance` and `examples`",
         total("Known differences", len(groups[KNOWN]), _count(len(groups[KNOWN]), "known difference")),
         "",
         "## Changes in the format",

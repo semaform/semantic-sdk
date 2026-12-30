@@ -157,6 +157,7 @@ Start the branch from `main` after the record is merged.
    python3 -I -B $expr/tools/list_functions.py ~/ossie-new/core-spec/expression_language.md >~/new &&
        cp ~/new $expr/fixtures/functions.txt
    sh $expr/tools/record_reference.sh ~/ossie-new >~/new && cp ~/new $expr/reference.tsv
+   rm -rf ~/ossie-new ~/new
    ```
 
 4. Read the changes in the four documents above. Bring `signatures.tsv` and the dialects in line.
