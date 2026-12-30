@@ -7,6 +7,7 @@ pub(crate) mod datetime;
 pub(crate) mod dialect;
 pub(crate) mod error;
 pub(crate) mod exact;
+pub(crate) mod functions;
 pub(crate) mod problems;
 pub(crate) mod value;
 pub(crate) mod walk;

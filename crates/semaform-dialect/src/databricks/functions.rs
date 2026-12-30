@@ -8,10 +8,11 @@ use super::mathematics::by_function;
 use super::rounding::Rounding;
 use super::types::Type;
 use super::value::{Value, guarded};
-use super::write::{At, Made, Operand, Walk};
+use super::write::{At, Made, Walk};
 use crate::refusal::Code;
 use crate::shared::dialect::Use;
 use crate::shared::exact::Number;
+use crate::shared::functions::chosen;
 
 /// How many digits every `INT` has room for.
 const INT_DIGITS: u8 = 9;
@@ -115,12 +116,6 @@ impl Walk<'_> {
                 Err(self.not_written(call, at))
             }
         }
-    }
-
-    /// Refuses a call, and reports what is wrong inside too.
-    fn not_portable(&mut self, items: &[Expr], at: At<'_>, message: &str) -> Made {
-        let _ = self.values(items);
-        Err(self.no_equivalent(at, message))
     }
 
     // Arguments.
@@ -258,27 +253,6 @@ impl Walk<'_> {
         self.null_if(vec![(value, x.into()), (zero(), x.into())])
     }
 
-    fn null_if(&mut self, operands: Vec<Operand<'_>>) -> Made {
-        let result = operands.first().map(|it| it.0.clone());
-        let values = self.comparable(operands)?;
-        let (Some(result), [first, second]) = (result, values.as_slice()) else {
-            return Ok(Value::null());
-        };
-        let (sql, kept) = if result.value_type == first.value_type {
-            (format!("NULLIF({}, {})", first.sql, second.sql), first)
-        } else {
-            // It gives the first one as it is, and not as it is compared.
-            let (a, b) = (first.operand(), second.operand());
-            let sql = format!("CASE WHEN {a} = {b} THEN NULL ELSE {} END", result.sql);
-            (sql, &result)
-        };
-        Ok(Value {
-            is_type_certain: false,
-            is_never_null: false,
-            ..Value::of(sql, kept.value_type, &[kept]).chosen_by(&values)
-        })
-    }
-
     fn first_known(&mut self, items: &[Expr]) -> Made {
         let operands = self.values(items)?;
         self.coalesce(operands)
@@ -287,22 +261,6 @@ impl Walk<'_> {
     fn zero_if_null(&mut self, x: &Expr) -> Made {
         let value = self.number(x)?;
         self.coalesce(vec![(value, x.into()), (zero(), x.into())])
-    }
-
-    pub(super) fn coalesce(&mut self, operands: Vec<Operand<'_>>) -> Made {
-        let (mut values, value_type) = self.one_type(operands, Use::Result)?;
-        if values.len() == 1
-            && let Some(value) = values.pop()
-        {
-            return Ok(value);
-        }
-        let sql: Vec<_> = values.iter().map(|it| it.sql.as_str()).collect();
-        let sql = format!("COALESCE({})", sql.join(", "));
-        Ok(Value {
-            is_type_certain: false,
-            is_never_null: values.iter().any(|it| it.is_never_null),
-            ..Value::of(sql, value_type, &values.iter().collect::<Vec<_>>())
-        })
     }
 }
 
@@ -315,14 +273,6 @@ fn text_of(item: &Expr) -> Option<&str> {
     match item.kind() {
         ExprKind::Literal(Literal::String(it)) => Some(it),
         _ => None,
-    }
-}
-
-/// One of two results.
-fn chosen(sql: String, value_type: Type, results: &[Value], test: Value) -> Value {
-    Value {
-        is_type_certain: false,
-        ..Value::of(sql, value_type, &results.iter().collect::<Vec<_>>()).chosen_by(&[test])
     }
 }
 
