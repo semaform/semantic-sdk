@@ -6,7 +6,7 @@ use super::Snowflake;
 use super::number::MAX_SCALE;
 use super::quotient::{Rounding, round};
 use super::value::Value;
-use super::write::{At, Made, Stop, Walk};
+use super::write::{At, Made, Walk};
 use crate::shared::dialect::Dialect;
 use crate::shared::error::Error;
 use crate::shared::exact::Number;
@@ -130,11 +130,6 @@ impl Walk<'_> {
             "round inside, as in `COALESCE({})`",
             texts.join(", ")
         ))
-    }
-
-    pub(super) fn not_written(&mut self, call: &Call, at: At<'_>) -> Stop {
-        let name = semaform_expr::excerpt(&call.name.value).to_string();
-        self.no_equivalent(at, format!("`{name}` cannot be written for Snowflake"))
     }
 
     /// `AGG` of a metric, which in a view is its name.
