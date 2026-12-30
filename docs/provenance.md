@@ -54,8 +54,8 @@ It reads the `dbc.lock` files of the tool `dbc`, and has none of its code.
 
 | Files | Origin | Version | Licence | Decision |
 |---|---|---|---|---|
-| `docs/snowflake.md` | Written by hand. It quotes single sentences from Snowflake's documentation, with the address of each page: 89 quotes, the longest of 22 words | Read on 29 December 2026 | Ours, apart from the quotes, which are Snowflake's | Include, see the open question |
-| `docs/databricks.md` | The same from the documentation of Databricks: 109 quotes, the longest of 22 words. A few are lines from the source of Apache Spark | Read on 29 December 2026. Spark 3.5.2 and 4.1.1 | Ours, apart from the quotes, which are those of Databricks, and of Apache Spark, Apache-2.0 | Include, see the open question |
+| `docs/snowflake.md` | Written by hand. It quotes single sentences from Snowflake's documentation, with the address of each page: 89 quotes, the longest of 22 words | Read on 29 December 2026 | Ours, apart from the quotes, which are Snowflake's | Include, as decided below |
+| `docs/databricks.md` | The same from the documentation of Databricks: 109 quotes, the longest of 22 words. It also has a few lines from the source of Apache Spark | Read on 29 December 2026. Spark 3.5.2 and 4.1.1 | Ours, apart from the quotes, which are those of Databricks, and of Apache Spark, Apache-2.0 | Include, as decided below |
 | `tests/cases/*.tsv`, `tests/cases/rows/*.tsv`, `tests/cases/model.yaml` | Written for our tests. The expected SQL and results are worked out by hand from the rules in both files above and from Ossie's `core-spec/expression_language.md` | Ossie at `f04ba81` | Ours. Names of functions from Ossie, Apache-2.0 | Include |
 
 ## Dependencies
@@ -75,7 +75,7 @@ licences. These are accepted for what a program needs to build and to run:
 A dependency under any other licence fails the check until somebody has looked at it and added it
 here and in `release/deny.toml`.
 
-## Open questions
+## Decisions of the owner
 
-- The owner has not yet decided whether the quotes in the two documents of `semaform-dialect` can be published. They are short and
-  name their source. If not, each becomes a sentence of our own before the first release.
+- 30 December 2026: the quotes in the two documents of `semaform-dialect` are published with it. They are short and
+  name their source.
