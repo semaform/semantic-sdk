@@ -142,6 +142,11 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
             f"{NAMES}/upstream.json": "{}\n",
             f"{TOOLS}/edge_cases.txt": "# ours\na - b\n",
             f"{TOOLS}/examples.txt": "order_id\n",
+            "crates/semaform-expr/tests/reference.tsv": "# ours\nBAD\tKNOWN x\t\nBAD\tKNOWN '\\\\'\t\nOK\ta - b\t(- a b)\n",
+            **{
+                str(path.relative_to(ROOT)): path.read_bytes()
+                for path in [*(ROOT / "ossie/py").glob("*.py"), *(ROOT / "ossie").glob("*.*")]
+            },
         },
     )
     git(folder, "update-ref", "refs/remotes/origin/main", "HEAD")
