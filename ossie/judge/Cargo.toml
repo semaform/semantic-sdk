@@ -1,0 +1,13 @@
+[package]
+name = "ossie-judge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Not taken from the workspace, so that a release does not include it.
+publish = false
+
+[dependencies]
+semaform-expr = { path = "../../crates/semaform-expr" }
+semaform-model = { path = "../../crates/semaform-model" }
+serde_json = "1"

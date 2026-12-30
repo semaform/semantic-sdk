@@ -41,7 +41,7 @@ packages_of() {
 
 test_main_forbids_publishing() {
     packages_of "$root" >"$mine/packages"
-    test "$(wc -l <"$mine/packages")" -eq 5 || fail "expected 5 packages"
+    test "$(wc -l <"$mine/packages")" -eq 6 || fail "expected 6 packages"
     open=$(jq -r 'select(.publish != []) | .name' "$mine/packages")
     test -z "$open" || fail "these can be published: $open"
 }
@@ -52,7 +52,7 @@ test_scaffolds_forbid_publishing_themselves() {
     packages_of "$mine/copy" >"$mine/packages"
     jq -r 'select(.publish == ["crates-io"]) | .name' "$mine/packages" | sort >"$mine/open"
     approved | sort | diff - "$mine/open" || fail "not the approved crates"
-    test "$(jq -s '[.[] | select(.publish == [])] | length' "$mine/packages")" -eq 2
+    test "$(jq -s '[.[] | select(.publish == [])] | length' "$mine/packages")" -eq 3
 }
 
 test_manifests_are_complete() {

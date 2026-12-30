@@ -6,6 +6,7 @@ members = [
     "crates/semaform-expr",
     "crates/semaform-dialect",
     "crates/semaform-adbc",
+    "ossie/judge",
 ]
 exclude = ["release/consumer"]
 
