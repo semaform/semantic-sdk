@@ -1,6 +1,7 @@
 """Tests of judges.py."""
 
 import os
+from pathlib import Path
 from unittest import mock
 
 import make
@@ -91,6 +92,35 @@ class Judges(make.Case):
         found = self.expression(judge, "CRASHES", "a", "ENDS", "SUM(")
         self.assertEqual([it.says for it in found], ["not judged", "accepted", "not judged", "refused"])
         self.assertEqual(found[0].message, "KeyError: 'CRASHES'")
+
+    def test_the_time_is_for_each_expression(self):
+        slow = """
+def validate_sql_expression(expr, dialect, context):
+    import time
+    time.sleep(60 if expr == "HANGS" else 0.5)
+"""
+        judge = self.upstream(**{"validation/validate.py": make.validator(more=slow)})
+        with mock.patch("judges.SECONDS", 2):
+            found = self.expression(judge, "a", "b", "c", "d", "e", "HANGS", "f")
+        self.assertEqual([it.says for it in found], ["accepted"] * 5 + ["not judged", "accepted"])
+        self.assertIn("2 seconds", found[5].message)
+
+    def test_a_relative_folder(self):
+        folder = self.upstream().folder
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder.parent)
+        Upstream(Path(folder.name)).try_out()
+
+    def test_a_revision_without_what_is_needed(self):
+        for name in ["examples/minimal.yaml", "validation/validate.py"]:
+            with self.subTest(name):
+                folder = self.upstream().folder
+                (folder / name).unlink()
+                self.assert_stops(f"has no {name}", Upstream, folder)
+        for content in ["a: [\n", "[]\n"]:
+            with self.subTest(content):
+                judge = self.upstream(**{"examples/minimal.yaml": content})
+                self.assert_stops("examples/minimal.yaml", judge.try_out)
 
     def test_our_program(self):
         judge = self.ours(("NOT-FOR-US",))

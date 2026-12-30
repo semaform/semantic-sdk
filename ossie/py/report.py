@@ -2,6 +2,7 @@
 
 import json
 import re
+import shlex
 import unicodedata
 from dataclasses import dataclass
 
@@ -137,7 +138,7 @@ class Reasons:
                 text = text.replace(it, escaped)
             verdict = self.grammar.get(text)
             says = {"OK": "accepts", "BAD": "refuses"}.get(verdict)
-            return f"Ossie's grammar {says} it" if says else NO_REASON
+            return f"Ossie's grammar at BASE {says} it" if says else NO_REASON
         found = [self._of_case(path) for origin, path in row.input.paths if origin == "ours"]
         return "; ".join(code(it) for it in found if it) or NO_REASON
 
@@ -150,7 +151,7 @@ class Reasons:
 
 
 def write(
-    head: Head, clone: Clone, sdk: Repository, rows: list[Row], left_out: list[tuple[str, str]]
+    head: Head, clone: Clone, sdk: Repository, rows: list[Row], left_out: list[tuple[str, str, str]]
 ) -> str:
     base, commit = head.base, head.commit
     rows = sorted(rows, key=_order)
@@ -243,7 +244,8 @@ def _format(clone: Clone, base: str, commit: str, changed: list[str]) -> list[st
         lines += [f"- {code(name)}: {added} added, {removed} removed"]
         lines += [f"  - {_short(it)} {code(title)}" for it, _, title in clone.commits(base, commit, name)]
         if name not in SHOWN:
-            lines += [f"  - {code(f'git diff {base[:7]} {commit[:7]} -- {name}')}"]
+            command = ["git", "diff", base[:7], commit[:7], "--", name]
+            lines += [f"  - {code(shlex.join(command))}"]
     lines.append("")
     for name in SHOWN:
         if name in changed:
@@ -251,8 +253,9 @@ def _format(clone: Clone, base: str, commit: str, changed: list[str]) -> list[st
     return lines
 
 
-def _not_compared(clone: Clone, base: str, commit: str, left_out: list[tuple[str, str]]) -> list[str]:
+def _not_compared(clone: Clone, base: str, commit: str, left_out: list[tuple[str, str, str]]) -> list[str]:
     covered = {"core-spec", *TO_READ}
+    origins = {"base": "BASE", "commit": "COMMIT", "base and commit": "BASE and COMMIT"}
     others = sorted({*clone.top(base), *clone.top(commit)} - covered, key=lambda it: (it != "extensions", it))
     return [
         "The meaning of expressions, and the results of compliance queries. A meaning can change",
@@ -263,5 +266,5 @@ def _not_compared(clone: Clone, base: str, commit: str, left_out: list[tuple[str
         *_or_nothing([f"- {code(it)}: {len(clone.commits(base, commit, it))}" for it in others]),
         "Files in `compliance` and `examples` that are no models:",
         "",
-        *_or_nothing([f"- {code(path)}: {why}" for path, why in left_out]),
+        *_or_nothing([f"- {code(path)}: {why} ({origins[at]})" for path, why, at in left_out]),
     ]

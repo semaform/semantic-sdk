@@ -149,13 +149,14 @@ class Compare(make.Case):
         self.assert_stops("does not say the version")
 
     def test_documents_about_meaning(self):
-        self.prepare(change={"core-spec/spec.md": "Models\nMore\n", "core-spec/new.md": "New\n"})
+        self.prepare(change={"core-spec/spec.md": "Models\nMore\n", "core-spec/new one.md": "New\n"})
         changes = self.section(self.report(), "Changes in the format")
         for name in ["expression_language", "relational_semantics", "wide_table_semantics"]:
             self.assertRegex(changes, rf"`core-spec/{name}\.md`: unchanged")
         self.assertRegex(changes, r"`core-spec/spec\.md`: 1 added, 0 removed")
-        self.assertRegex(changes, r"`core-spec/new\.md`: 1 added, 0 removed")
+        self.assertRegex(changes, r"`core-spec/new one\.md`: 1 added, 0 removed")
         self.assertIn(f"git diff {self.base[:7]} {self.commit[:7]} -- core-spec/spec.md", changes)
+        self.assertIn("-- 'core-spec/new one.md'`", changes)
         self.assertIn(f"`{self.commit[:7]}` `Change 1`", changes)
         self.assertNotIn("+More", changes)
 
@@ -174,7 +175,7 @@ class Compare(make.Case):
         folders = re.findall(r"^- `([^`]*)`: (\d+)", found, re.MULTILINE)
         self.assertEqual(folders, [("extensions", "1"), ("README.md", "0"), ("brand-new", "1")])
         self.assertIn("meaning of expressions", found)
-        self.assertIn("`examples/c.yaml`: has no `datasets`", found)
+        self.assertIn("`examples/c.yaml`: has no `datasets` (COMMIT)", found)
 
     def test_a_folder_that_is_gone_is_named_too(self):
         self.prepare(first={"old/a.md": "x\n"}, change={"old/a.md": None})
@@ -185,7 +186,7 @@ class Compare(make.Case):
         self.prepare(
             first={"validation/validate.py": make.validator(("KNOWN", "DOCUMENT"))},
             ours={
-                f"{make.TOOLS}/edge_cases.txt": "KNOWN x\nKNOWN y\nKNOWN '\\\\'\n",
+                f"{make.TOOLS}/edge_cases.txt": "KNOWN x\nKNOWN y\nKNOWN '\\'\n",
                 f"{make.CASES}/why.yaml": make.MODEL + "# DOCUMENT 1\n",
                 f"{make.CASES}/why.expect.json": '{"reason": "Ossie has a bug"}\n',
                 f"{make.CASES}/none.yaml": make.MODEL + "# DOCUMENT 2\n",
@@ -196,11 +197,11 @@ class Compare(make.Case):
         found = self.section(self.report(), "Known differences")
         lines = {line.split("`")[1].rsplit("/", 1)[-1]: line for line in found.splitlines() if line.startswith("- ")}
         expressions = [it for it in lines if it.startswith("KNOWN")]
-        self.assertEqual(expressions, ["KNOWN '\\\\'", "KNOWN x", "KNOWN y"])
+        self.assertEqual(expressions, ["KNOWN '\\'", "KNOWN x", "KNOWN y"])
         blocks = dict(zip(lines, re.split(r"^- ", found, flags=re.MULTILINE)[1:]))
-        self.assertIn("Ossie's grammar refuses it", blocks["KNOWN x"])
+        self.assertIn("Ossie's grammar at BASE refuses it", blocks["KNOWN x"])
         self.assertIn("no reason is written", blocks["KNOWN y"])
-        self.assertIn("Ossie's grammar refuses it", blocks["KNOWN '\\\\'"])
+        self.assertIn("Ossie's grammar at BASE refuses it", blocks["KNOWN '\\'"])
         self.assertIn("Ossie has a bug", blocks["why.yaml"])
         self.assertIn("no reason is written", blocks["none.yaml"])
         self.assertIn("names have quotes", blocks["name.yaml"])
@@ -251,5 +252,6 @@ class Compare(make.Case):
 
     def test_the_checkout_stays_clean(self):
         self.prepare()
-        self.report()
+        environment = {name: value for name, value in os.environ.items() if name != "CARGO_TARGET_DIR"}
+        self.assertEqual(self.compare(env=environment).returncode, 0)
         self.assertEqual(make.git(self.sdk, "status", "--porcelain", "--ignored"), "!! target/")

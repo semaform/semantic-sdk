@@ -3,9 +3,11 @@
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 ADDRESS = re.compile(r"(https://github\.com/|git@github\.com:)apache/ossie(\.git)?/?")
+HASH = re.compile("[0-9a-f]{40}")
 ENVIRONMENT = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -15,7 +17,7 @@ ENVIRONMENT = {
     "GIT_TERMINAL_PROMPT": "0",
     "LC_ALL": "C",
 }
-# Set for each command, since a repository can have settings of its own.
+# Some defaults of these differ between versions of Git.
 DIFF = [
     "-c",
     "core.quotePath=true",
@@ -45,6 +47,7 @@ class Repository:
     def __init__(self, path: Path) -> None:
         self.path = Path(path).resolve()
         self._trees: dict[str, dict[str, str]] = {}
+        self._bare: tempfile.TemporaryDirectory | None = None
         if not self.path.is_dir() or self._run("rev-parse", "--git-dir").returncode:
             raise Stop(f"{path} is not a Git repository")
 
@@ -60,8 +63,20 @@ class Repository:
             raise Stop(f"git {arguments[0]} failed in {self.path}: {problem}")
         return done.stdout
 
+    def _diff(self, *arguments: str) -> bytes:
+        """Runs `git diff` where no settings and attributes of this repository can change it."""
+        if self._bare is None:
+            objects = self._git("rev-parse", "--path-format=absolute", "--git-path", "objects")
+            self._bare = tempfile.TemporaryDirectory()
+            self._git("init", "-q", "--bare", "--template=", self._bare.name)
+            Path(self._bare.name, "objects/info").mkdir(exist_ok=True)
+            Path(self._bare.name, "objects/info/alternates").write_bytes(objects)
+        return self._git(f"--git-dir={self._bare.name}", *DIFF, *arguments)
+
     def _tree(self, commit: str) -> dict[str, str]:
         """The hash of each regular file. Links and submodules are left out."""
+        if not HASH.fullmatch(commit):
+            commit = self.resolve(commit)
         if commit not in self._trees:
             tree = {}
             for entry in self._git("ls-tree", "-r", "-z", commit).split(b"\0"):
@@ -113,11 +128,11 @@ class Repository:
             at = end + 1 + size + 1
 
     def diff(self, before: str, after: str, path: str) -> str:
-        return self._git(*DIFF, "--unified=3", before, after, "--", path).decode(errors="replace")
+        return self._diff("--unified=3", before, after, "--", path).decode(errors="replace")
 
     def counts(self, before: str, after: str, path: str) -> tuple[int, int]:
         """The number of lines added and removed. A file that is not text counts as none."""
-        lines = self._git(*DIFF, "--numstat", before, after, "--", path).decode().splitlines()
+        lines = self._diff("--numstat", before, after, "--", path).decode().splitlines()
         numbers = [[0 if it == "-" else int(it) for it in line.split("\t")[:2]] for line in lines]
         return sum(it[0] for it in numbers), sum(it[1] for it in numbers)
 
@@ -158,10 +173,12 @@ class Clone(Repository):
         if not branches:
             raise Stop(f"{self.path} has no branch `main` of Apache. Fetch it first")
         is_shallow = self._git("rev-parse", "--is-shallow-repository").strip() == b"true"
-        missing = b"" if is_shallow else self._git(
-            "rev-list", "--objects", "--no-walk", "--missing=print", base, commit
-        )  # fmt: skip
-        if is_shallow or any(line.startswith(b"?") for line in missing.splitlines()):
+        missing = []
+        if not is_shallow:
+            base, commit = self.resolve(base), self.resolve(commit)
+            objects = self._git("rev-list", "--objects", "--no-walk", "--missing=print", base, commit)
+            missing = [line for line in objects.splitlines() if line.startswith(b"?")]
+        if is_shallow or missing:
             raise Stop(f"{self.path} lacks files or commits, and nothing is fetched here. Make a full clone")
         if not any(self.is_ancestor(commit, it) for it in branches):
             raise Stop(f"{commit} is not in the branch `main` of Apache, as it was last fetched")

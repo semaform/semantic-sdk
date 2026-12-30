@@ -146,6 +146,7 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
             **{
                 str(path.relative_to(ROOT)): path.read_bytes()
                 for path in [*(ROOT / "ossie/py").glob("*.py"), *(ROOT / "ossie").glob("*.*")]
+                if path.is_file()
             },
         },
     )
