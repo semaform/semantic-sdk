@@ -256,6 +256,7 @@ impl Walk<'_> {
         self.no_filter(call, at)?;
         Ok(Value {
             error: Error::Estimate,
+            has_point: false,
             ..of_rows(
                 format!("APPROX_COUNT_DISTINCT({})", value.sql),
                 Type::COUNT,

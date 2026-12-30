@@ -295,6 +295,7 @@ impl Walk<'_> {
         Ok(Value {
             error: Error::Estimate,
             is_never_null: true,
+            has_point: false,
             ..of_rows(sql, Type::COUNT, &value)
         })
     }

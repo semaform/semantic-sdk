@@ -37,6 +37,7 @@ impl Walk<'_> {
         Ok(Value {
             error: Error::None,
             is_float_by_function: false,
+            has_point: false,
             ..of_arguments(sql, Type::decimal(one), &[value])
         })
     }

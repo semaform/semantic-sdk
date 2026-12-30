@@ -168,6 +168,7 @@ impl Walk<'_> {
         Ok(Value {
             error: Error::None,
             is_float_by_function: false,
+            has_point: false,
             ..strict("SIGN", one, &[value], true)
         })
     }
