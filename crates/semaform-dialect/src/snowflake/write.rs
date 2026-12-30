@@ -27,7 +27,10 @@ impl Walk<'_> {
             |walk: &mut Self, message: &str| Err(walk.refuse(at, Code::BadLiteral, message, None));
         match literal {
             Literal::Number(text) => match Number::parse(text, MAX_SCALE) {
-                Some(number) => Ok(Value::number(number, false)),
+                Some(number) => Ok(Value {
+                    has_point: text.contains(['.', 'e', 'E']),
+                    ..Value::number(number, false)
+                }),
                 None => bad(
                     self,
                     "a number can have at most 38 digits, and 37 after the point",

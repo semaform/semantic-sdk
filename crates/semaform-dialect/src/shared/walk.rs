@@ -202,6 +202,23 @@ impl<'a, D: Dialect> Walk<'a, D> {
         self.refuse(at, Code::WrongType, message, None)
     }
 
+    /// A number that has no fraction, but was written with a point, is no text.
+    pub(crate) fn without_point(&mut self, value: &Value<D>, at: At<'_>) -> Made<()> {
+        if !value.has_point {
+            return Ok(());
+        }
+        let text = self.short(at);
+        let message = format!(
+            "`{text}` has a number with a point or an exponent, and warehouses differ in the \
+             zeros that its text has"
+        );
+        let hint = format!(
+            "say that it is whole, as in `CAST({} AS INTEGER)`",
+            self.text(at)
+        );
+        Err(self.refuse(at, Code::WrongType, message, Some(hint)))
+    }
+
     /// Writes a part.
     pub(crate) fn value(&mut self, part: &Expr) -> Made<Value<D>> {
         if self.is_exhausted() {

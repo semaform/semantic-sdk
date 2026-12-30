@@ -186,7 +186,10 @@ impl Walk<'_> {
         let format = match value.value_type {
             Type::Text => return Ok(value),
             Type::Null => return Ok(typed_null(&value, Type::Text)),
-            Type::Number { scale: 0, .. } => WHOLE,
+            Type::Number { scale: 0, .. } => {
+                self.without_point(&value, at)?;
+                WHOLE
+            }
             Type::Date => convert::DATE,
             other => {
                 let needed = "text, a whole number or a date, which warehouses write alike";

@@ -143,6 +143,7 @@ cast-text	field	CAST(status AS VARCHAR)
 cast-number-text	field	CAST(quantity AS STRING)
 cast-date-text	field	CAST(ordered AS VARCHAR)
 cast-price-text	field	CAST(price AS VARCHAR)
+cast-point-text	field	CAST(5.0 AS VARCHAR)
 cast-flag-text	field	CAST(flag AS VARCHAR)
 cast-note-date	field	CAST(note AS DATE)
 try-note-date	field	TRY_CAST(note AS DATE)
@@ -172,6 +173,7 @@ concat	field	status || quantity
 concat-date	field	status || ordered
 concat-chain	field	status || '-' || note
 concat-price	field	status || price
+concat-point	field	status || (quantity + 5.0)
 concat-timestamp	field	status || shipped
 concat-function	field	CONCAT(status, note, 'x') = 'openx'
 concat-null	field	status || NULL

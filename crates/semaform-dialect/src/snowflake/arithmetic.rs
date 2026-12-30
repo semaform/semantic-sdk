@@ -68,7 +68,10 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
 pub(super) fn signed(value: Value, is_minus: bool) -> Value {
     if let Some((number, is_negative)) = value.number_literal() {
         let is_negative = (is_negative != is_minus) && !number.is_zero();
-        return Value::number(number, is_negative);
+        return Value {
+            has_point: value.has_point,
+            ..Value::number(number, is_negative)
+        };
     }
     if value.is_null() {
         return value;
@@ -186,6 +189,8 @@ fn with_plan(op: ArithmeticOp, left: Value, right: Value, plan: Plan) -> Calcula
     let sql = written(op, &left, &right)?;
     Ok(Value {
         is_operator: op != ArithmeticOp::Remainder,
+        // No page says how many digits a remainder has.
+        is_type_certain: op != ArithmeticOp::Remainder,
         ..Value::of(sql, Type::number(plan.result), &[&left, &right])
     })
 }

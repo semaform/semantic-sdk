@@ -41,6 +41,7 @@ impl Value {
         };
         Self {
             can_overflow,
+            has_point: false,
             ..made
         }
     }

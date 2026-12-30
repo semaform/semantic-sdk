@@ -388,6 +388,7 @@ fn count_of(counted: &str, operands: &[&Value]) -> Value {
         has_aggregate: true,
         error: Error::None,
         is_float_by_function: false,
+        has_point: false,
         ..Value::of(format!("COUNT({counted})"), Type::COUNT, operands)
     }
 }

@@ -145,6 +145,7 @@ cast-text	`STATUS`	text	none	names
 cast-number-text	CAST(`QUANTITY` AS STRING)	text	none	text-casts
 cast-date-text	CAST(`ORDERED` AS STRING)	text	none	text-casts
 cast-price-text	DIA002 at price	-	-	text-casts
+cast-point-text	DIA002 at 5.0	-	CAST(5.0 AS INTEGER)	text-casts
 cast-flag-text	DIA002 at flag	-	-	text-casts
 cast-note-date	DIA002 at note	-	-	date-literals
 try-note-date	DIA002 at note	-	-	date-literals
@@ -174,6 +175,7 @@ concat	`STATUS` || CAST(`QUANTITY` AS STRING)	text	none	text-casts concat
 concat-date	`STATUS` || CAST(`ORDERED` AS STRING)	text	none	text-casts concat
 concat-chain	(`STATUS` || '-') || `NOTE`	text	none	strings concat
 concat-price	DIA002 at price	-	-	text-casts
+concat-point	DIA002 at quantity + 5.0	-	CAST(quantity + 5.0 AS INTEGER)	text-casts
 concat-timestamp	DIA002 at shipped	-	-	text-casts
 concat-function	((`STATUS` || `NOTE`) || 'x') = 'openx'	boolean	none	strings comparisons concat
 concat-null	`STATUS` || CAST(NULL AS STRING)	text	none	text-casts nulls concat

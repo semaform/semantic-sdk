@@ -289,3 +289,35 @@ fn a_literal_in_a_comparison_keeps_all_of_its_digits() {
     assert_eq!(refused.refusals[0].code, Code::WrongType);
     assert!(Setting::small("a > 1000", &columns).render().is_ok());
 }
+
+#[test]
+fn a_remainder_is_cast_where_its_digits_matter() {
+    // Its page does not say how many it has.
+    let columns = [
+        (
+            "a",
+            Type::Number {
+                precision: 9,
+                scale: 2,
+            },
+        ),
+        (
+            "b",
+            Type::Number {
+                precision: 5,
+                scale: 0,
+            },
+        ),
+    ];
+    let sql = |it: &str| Setting::small(it, &columns).render().expect(it).sql;
+    assert_eq!(sql("MOD(a, b)"), r#"MOD("A", "B")"#);
+    let cast = r#"CAST(MOD("A", "B") AS NUMBER("#;
+    for expression in [
+        "MOD(a, b) * a",
+        "MOD(a, b) + a",
+        "a - MOD(a, b)",
+        "MOD(MOD(a, b), b)",
+    ] {
+        assert!(sql(expression).contains(cast), "{}", sql(expression));
+    }
+}
