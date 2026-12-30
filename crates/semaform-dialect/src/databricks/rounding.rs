@@ -87,7 +87,8 @@ fn in_steps(value: Value, given: Digits, digits: i8, how: Rounding) -> Calculate
     let is_half = how == Rounding::HalfAway;
     // The least number of digits before the point that has to work, and all of a literal. Zero
     // has none.
-    let least = match value.number_literal().filter(|it| !it.0.is_zero()) {
+    let least = match value.number_literal() {
+        Some((number, _)) if number.is_zero() => 0,
         Some((number, _)) => number.digits().before,
         None => given.before.min(ROOM),
     };

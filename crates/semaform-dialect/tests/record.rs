@@ -74,6 +74,20 @@ fn the_same_seed_gives_the_same() {
 }
 
 #[test]
+fn each_dialect_has_its_own_recording() {
+    let setting = Setting::new("field", "amount").expect("valid");
+    let [snow, brick] = Warehouse::ALL.map(|it| record(&setting, it));
+    assert!(
+        snow.contains(r#"\"AMOUNT\""#) && snow.contains("Number"),
+        "{snow}"
+    );
+    assert!(
+        brick.contains("`AMOUNT`") && brick.contains("Decimal"),
+        "{brick}"
+    );
+}
+
+#[test]
 fn the_generator_reaches_what_is_hard() {
     let lines = recorded(SEED, 1_000, Warehouse::Snowflake);
     let lines: Vec<_> = lines.iter().map(|[_, _, it]| it).collect();

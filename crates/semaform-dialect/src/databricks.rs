@@ -22,6 +22,8 @@
 //!   `UTF8_BINARY`.
 //! - **Create and query the view with ANSI mode on**, and check that it is. Without it, a number
 //!   out of range, or a division by zero, is null, and an aggregate leaves it out silently.
+//!   Databricks does not say whether a Metric View keeps the mode that it was made with, so a
+//!   reader who turned it off could get such nulls. Try it in the workspace first.
 //! - Leave `spark.sql.decimalOperations.allowPrecisionLoss` on, and
 //!   `spark.sql.parser.escapedStringLiterals` and `spark.sql.legacy.percentileDiscCalculation`
 //!   off, as they are by default. A percentile needs at most 10^12 rows in a group.
@@ -37,6 +39,16 @@
 //! - Check what `semaform-expr` lists as requirements about values, keys and joins. This
 //!   covers only those that columns exist and that their types fit where they are used. Also
 //!   compare a declared `datatype` with [`Rendered::result`].
+//! - Escape the SQL for the YAML of the view. Texts and names are written as they are, also if
+//!   they have `${…}` or `{{…}}`, which a tool for templates would replace.
+//!
+//! # What is not guarded
+//!
+//! - A result that is too large for a `DOUBLE`, as `EXP(1000)`, is infinity, and `NaN` or
+//!   infinity in a column stays what it is.
+//! - An aggregate is calculated also in a branch that is not chosen. So
+//!   `CASE WHEN MIN(x) > 0 THEN SUM(LN(x)) END` can end the query with an error, and never
+//!   gives another number.
 //!
 //! # Where Ossie leaves it open
 //!
