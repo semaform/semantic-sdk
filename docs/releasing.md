@@ -25,7 +25,11 @@ export SEMAFORM_PRIVATE_WORDS=/path/to/words
 
 ## 1. Version and change log
 
-Like any other change, by a pull request:
+First compare the supported commit of Apache Ossie with the present one, as [ossie.md](ossie.md) says, and make the
+recordings again with `sh ossie/verify.sh --recordings`. The owner decides by the report whether this release
+waits for a move to a later commit. If it does, that is a pull request of its own.
+
+Then, like any other change, by a pull request:
 
 1. `version` in the root `Cargo.toml`.
 2. The version of `semaform-model` in `crates/semaform-expr/Cargo.toml`.

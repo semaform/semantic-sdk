@@ -3,7 +3,8 @@
 Shared Rust libraries for semantic models, SQL, expressions, dialects and ADBC connectivity.
 
 `semaform-model` loads and checks [Apache Ossie](https://github.com/apache/ossie) semantic
-models in YAML or JSON. It reads version `0.3.0.dev0` of the format. SQL expressions are kept
+models in YAML or JSON. It reads version `0.3.0.dev0` of the format, as of one commit that
+[changes only on purpose](docs/ossie.md). SQL expressions are kept
 as text and are not checked. Run `cargo doc -p semaform-model --open` for its documentation.
 
 `semaform-expr` parses the portable SQL expressions of those models, finds which fields,

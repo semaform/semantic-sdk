@@ -83,6 +83,12 @@ jobs:
             cargo install --locked "$tool" --version "$version" $arguments
           done
       - run: sh release/tests.sh
+      - name: Test the scripts for Ossie
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          . "$RUNNER_TEMP/python/bin/activate"
+          python3 -m pip install -q -r ossie/requirements.txt
+          sh ossie/tests.sh
 
   # What an approval would be based on. A rehearsal, since main does not allow publishing.
   evidence:
