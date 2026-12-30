@@ -5,6 +5,7 @@ import os
 import re
 
 import make
+from report import code
 
 VALID, INVALID = make.LISTS
 HEADINGS = [
@@ -180,12 +181,15 @@ class Compare(make.Case):
     def test_files_of_another_kind_are_named(self):
         same = {f"compliance/ost/{name}.ost": "x\n" for name in "abc"}
         self.prepare(
-            first=same | {"compliance/changed.ost": "1\n", "examples/gone.txt": "x\n", "examples/LICENSE": "x\n"},
+            first=same | {"compliance/changed.ost": "1\n", "examples/gone.txt": "x\n", "examples/LICENSE": "x\n"}
+            | {"examples/two.yaml": "a: 1\n"},
             change={
                 "compliance/expressions/valid_windows.txt": "SUM(\n",
                 "examples/model.ossie": make.MODEL,
                 "compliance/changed.ost": "2\n",
                 "examples/gone.txt": None,
+                # Two reasons, and one file.
+                "examples/two.yaml": "a: [\n",
                 "new/a.md": "x\n",
             },
         )
@@ -203,9 +207,12 @@ class Compare(make.Case):
         self.assertNotIn("a.ost", found)
         self.assertNotIn("invalid.txt", found)
         self.assertIn(
-            "- Not compared: 1 other place with commits, 8 files in `compliance` and `examples`\n",
+            "- Not compared: 1 other place with commits, 9 files in `compliance` and `examples`\n",
             self.section(report, "Summary"),
         )
+
+    def test_names_that_are_not_utf_8(self):
+        self.assertEqual(code(os.fsdecode(b"a\xff.txt")), "`a\\udcff.txt`")
 
     def test_links_are_named(self):
         self.prepare()

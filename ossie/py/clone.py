@@ -165,8 +165,10 @@ class Repository:
     def changed(self, before: str, after: str, *places: str) -> list[str]:
         """The files that differ. A place is a file, or a folder with a slash at its end."""
         before, after = self.resolve(before), self.resolve(after)
-        old, new = (self._tree(it) | self._others[it] for it in (before, after))
-        differ = {path for path, _ in old.items() ^ new.items()}
+        # A link can have the same hash as a file, so they are compared apart.
+        trees = self._tree(before).items() ^ self._tree(after).items()
+        others = self._others[before].items() ^ self._others[after].items()
+        differ = {path for path, _ in trees | others}
         return sorted(
             path for path in differ if any(path == it or it[-1] == "/" and path.startswith(it) for it in places)
         )
