@@ -63,10 +63,11 @@ def main() -> None:
         sdk.has_changes(),
         packages,
     )
-    inputs, left_out = collect(clone, base, commit, sdk, head.sdk if options.record else None)
+    at = head.sdk if options.record else None
+    inputs, left_out = collect(clone, base, commit, sdk, at)
     rows = judge(clone, base, commit, inputs)
     # Only now, so that there is a whole report or none.
-    report = write(head, clone, sdk, rows, left_out).encode()
+    report = write(head, clone, sdk, at, rows, left_out).encode()
     if options.record:
         check_target(options.record, sdk)
         if sdk.resolve("HEAD") != head.sdk:

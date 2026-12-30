@@ -52,7 +52,7 @@ def check_record(sdk: Repository, file: Path) -> Record:
         path = file.resolve().relative_to(sdk.path).as_posix()
     except ValueError:
         raise Stop(f"{file} is not in {sdk.path}") from None
-    main = sdk.resolve("origin/main")
+    main = sdk.resolve("refs/remotes/origin/main")
     start = sdk.fork_point("HEAD", main)
     # Where this branch began, and what is there now, since the record can be another one by now.
     for at in (start, main):
@@ -74,9 +74,10 @@ def check_record(sdk: Repository, file: Path) -> Record:
             raise Stop(f"{at} of the record is not in the history of {start}")
         if pin(sdk, at) != found.base:
             raise Stop(f"{at} has the pin {pin(sdk, at)}, and the record compares from {found.base}")
-    changed = sdk.changed(found.sdk_commit, start, *SOURCES)
-    if changed:
-        raise Stop(f"{changed[0]} has changed since the record was made. Make a new one on main")
+    for at in (start, main):
+        changed = sdk.changed(found.sdk_commit, at, *SOURCES)
+        if changed:
+            raise Stop(f"{changed[0]} has changed since the record was made. Make a new one on main")
     if pin(sdk, None) != found.commit:
         raise Stop(f"this branch supports {pin(sdk, None)}, and the record is for {found.commit}")
     return found

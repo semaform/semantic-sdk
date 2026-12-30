@@ -249,12 +249,14 @@ def validate_sql_expression(expr, dialect, context):
     def test_after_the_merge(self):
         self.prepare()
         make.git(self.sdk, "update-ref", "refs/remotes/origin/main", "HEAD")
+        make.git(self.sdk, "update-ref", "refs/heads/origin/main", "main")
         self.assert_status(2, "already has")
 
     def test_main_went_on(self):
         self.prepare()
         for changes, status, text in [
             ({"README.md": "x\n"}, 0, "Nothing changed"),
+            ({f"{make.NAMES}/new.yaml": ""}, 2, "has changed since"),
             ({RECORD: self.record.replace("sqlglot", "sqlglat")}, 2, "is not as it was"),
             ({RECORD: None}, 2, "is not there at"),
             # As if the move was merged as one new commit.

@@ -18,12 +18,14 @@ if [ "${1:-}" = --recordings ]; then
     recordings=yes
     shift
 fi
-case $#$recordings:${1:-} in
-    [01]:-* | 1yes:-* | 0yes:* | [2-9]*)
-        echo "usage: verify.sh [CLONE], or verify.sh --recordings CLONE" >&2
-        exit 2
-        ;;
+case ${1:-} in
+    -*) wrong=yes ;;
+    *) wrong= ;;
 esac
+if [ -n "$wrong" ] || [ $# -gt 1 ] || { [ -n "$recordings" ] && [ $# -eq 0 ]; }; then
+    echo "usage: verify.sh [CLONE], or verify.sh --recordings CLONE" >&2
+    exit 2
+fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -107,7 +109,9 @@ fi
 # so that a field that is gone is found.
 without_versions() {
     case $1 in
-        *.json) sed -E 's/^( *"(python|pyyaml|jsonschema|sqlglot|unicode)": )"[^"]*"/\1/' "$2" ;;
+        *.json)
+            sed -E '/^  "recorded_with": \{$/,/^  \}/ s/^(    "(python|pyyaml|jsonschema|sqlglot|unicode)": )"[^"]+"/\1"any"/' "$2"
+            ;;
         */yaml11_scalars.tsv) sed '1s/^# Python .*, PyYAML .*$/# Python, PyYAML/' "$2" ;;
         */reference.tsv) sed 's/^# java: .*/# java:/' "$2" ;;
         *) cat "$2" ;;
@@ -118,6 +122,10 @@ without_versions() {
 record() {
     file=$1
     shift
+    if [ ! -f "$root/$file" ]; then
+        problem "$file is not there"
+        return
+    fi
     if ! "$@" >"$work/new" 2>"$work/errors"; then
         problem "$file cannot be recorded again: $(cat "$work/errors")"
         return
@@ -130,7 +138,7 @@ record() {
     fi
 }
 
-if [ -n "$recordings" ] && [ ! -s "$work/problems" ]; then
+if [ -n "$recordings" ]; then
     # The tools need a checkout, and CLONE stays as it is.
     ossie=$work/ossie
     if ! { git clone -q --no-checkout "$clone" "$ossie" && git -C "$ossie" checkout -q --detach "$pin"; } \
