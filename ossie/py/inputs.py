@@ -4,7 +4,6 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-import yaml
 from clone import Repository, Stop
 
 LISTS = ["compliance/expressions/valid.txt", "compliance/expressions/invalid.txt"]
@@ -60,6 +59,9 @@ def expressions(content: bytes, name: str) -> list[bytes]:
 
 
 def why_no_model(content: bytes, format: str) -> str | None:
+    # Here, so that a missing package is reported by `check_packages`.
+    import yaml
+
     try:
         text = content.decode()
         # Without types, so that no value is refused.
