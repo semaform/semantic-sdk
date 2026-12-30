@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from clone import Clone, Repository, Stop
 from groups import AGREED, KNOWN, NEW, Row, contradictions, group, ossie_changed
+from inputs import Input
 from judges import NOT_JUDGED, Verdict
 
 SCHEMA = "core-spec/ossie-schema.json"
@@ -81,19 +82,17 @@ def _short(commit: str) -> str:
     return code(commit[:7])
 
 
-def _where(row: Row) -> str:
+def _where(it: Input) -> str:
     """Each path once, with the commits that have it."""
     origins: dict[str, list[str]] = {}
-    for origin, path in row.input.paths:
+    for origin, path in it.paths:
         origins.setdefault(path, []).append(NAMES[origin])
     return ", ".join(f"{code(path)} ({' and '.join(at)})" for path, at in origins.items())
 
 
-def _name(row: Row) -> str:
+def name_of(it: Input) -> str:
     """What an input is called: an expression by itself, and a document by its places."""
-    if row.input.kind == "expression":
-        return f"{code(row.input.content.decode())} in {_where(row)}"
-    return _where(row)
+    return f"{code(it.content.decode())} in {_where(it)}" if it.kind == "expression" else _where(it)
 
 
 def _order(row: Row) -> tuple:
@@ -158,7 +157,7 @@ def write(
     groups = {name: [it for it in rows if group(it) == name] for name in (NOT_JUDGED, AGREED, NEW, KNOWN)}
     changed = [it for it in rows if ossie_changed(it)]
     contradicted = [it for it in rows if contradictions(it)]
-    files = _changed_files(clone, base, commit)
+    files = clone.changed(base, commit, "core-spec/")
     to_read = clone.commits(base, commit, *TO_READ)
 
     lines = ["# What changed in Ossie", ""]
@@ -205,33 +204,27 @@ def write(
         "### New differences",
         "",
     ]
-    lines += _or_nothing([line for it in groups[NEW] for line in [f"- {_name(it)}", *_all_verdicts(it)]])
+    lines += _or_nothing([line for it in groups[NEW] for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]])
     lines += ["### Ossie changed its verdict", ""]
-    lines += _or_nothing([line for it in changed for line in [f"- {_name(it)}", *_all_verdicts(it)]])
+    lines += _or_nothing([line for it in changed for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]])
     lines += ["### Lists that contradict a judge", ""]
-    lines += _or_nothing([f"- {_name(it)}: {', '.join(contradictions(it))}" for it in contradicted])
+    lines += _or_nothing([f"- {name_of(it.input)}: {', '.join(contradictions(it))}" for it in contradicted])
     lines += ["## Other changes to read", ""]
     lines += _or_nothing([f"- {_short(it)} {code(title)}" for it, _, title in to_read])
     lines += ["## Not compared", "", *_not_compared(clone, base, commit, left_out)]
     lines += ["### Not judged", ""]
     lines += _or_nothing(
-        [line for it in groups[NOT_JUDGED] for line in [f"- {_name(it)}", *_all_verdicts(it)]]
+        [line for it in groups[NOT_JUDGED] for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]]
     )
     lines += ["## Known differences", ""]
     reasons = Reasons(sdk)
     lines += _or_nothing(
         [
-            f"- {_name(it)}: Ossie {it.commit.says} it, we {it.ours.says} it; {reasons.of(it)}"
+            f"- {name_of(it.input)}: Ossie {it.commit.says} it, we {it.ours.says} it; {reasons.of(it)}"
             for it in groups[KNOWN]
         ]
     )
     return "\n".join(lines).rstrip("\n") + "\n"
-
-
-def _changed_files(clone: Clone, base: str, commit: str) -> list[str]:
-    names = set(clone.files(base)) | set(clone.files(commit))
-    names = sorted(it for it in names if it.startswith("core-spec/"))
-    return [it for it in names if clone.read(base, it) != clone.read(commit, it)]
 
 
 def _format(clone: Clone, base: str, commit: str, changed: list[str]) -> list[str]:

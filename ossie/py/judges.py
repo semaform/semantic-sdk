@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from clone import Stop
+from clone import Clone, Stop
 from inputs import Input
 
 ACCEPTED, REFUSED, NOT_JUDGED = "accepted", "refused", "not judged"
@@ -236,6 +236,15 @@ class Upstream(_Judge):
         # What it printed says more than the end of a traceback.
         said = [it.strip() for it in lines + errors[-1:] if it.strip()]
         return Verdict(NOT_JUDGED, said[0] if said else f"it ended with {done.returncode} and said nothing")
+
+
+def ask_upstream(clone: Clone, commit: str, name: str, inputs: list[Input]) -> dict[Key, Verdict]:
+    """What Ossie's validator says at a commit, after it was tried."""
+    with tempfile.TemporaryDirectory() as temporary:
+        clone.extract(commit, Path(temporary))
+        upstream = Upstream(Path(temporary), name)
+        upstream.try_out()
+        return upstream.judge(inputs)
 
 
 class Ours(_Judge):

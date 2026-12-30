@@ -1,9 +1,7 @@
 """Compares the pinned commit of Ossie with a later one. See compare.sh."""
 
 import argparse
-import re
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -14,33 +12,18 @@ import record as records  # noqa: E402
 from clone import Clone, Repository, Stop  # noqa: E402
 from groups import Row  # noqa: E402
 from inputs import Input, collect  # noqa: E402
-from judges import Ours, Upstream, Verdict, build, check_packages  # noqa: E402
+from judges import Ours, ask_upstream, build, check_packages  # noqa: E402
+from pin import pin  # noqa: E402
 from report import Head, version_of, write  # noqa: E402
 
 ROOT = HERE.parents[1]
-LIBRARY = "crates/semaform-model/src/lib.rs"
-
-
-def pin(sdk: Repository, at: str | None) -> str:
-    """The commit that the crates support."""
-    text = (sdk.read(at, LIBRARY) or b"").decode()
-    found = re.findall(r'^pub const SPEC_COMMIT: &str = "([0-9a-f]{40})";$', text, re.MULTILINE)
-    if len(found) != 1:
-        raise Stop(f"{LIBRARY} does not say which commit of Ossie is supported")
-    return found[0]
 
 
 def judge(clone: Clone, base: str, commit: str, inputs: list[Input]) -> list[Row]:
     ours = Ours(build(ROOT), clone.read(base, "examples/minimal.yaml") or b"")
     ours.try_out()
-    with tempfile.TemporaryDirectory() as temporary:
-        found: list[dict[tuple[str, str, str], Verdict]] = []
-        for name, at in [("BASE", base), ("COMMIT", commit)]:
-            folder = Path(temporary).resolve() / name
-            clone.extract(at, folder)
-            upstream = Upstream(folder, f"Ossie's validator at {name}")
-            upstream.try_out()
-            found.append(upstream.judge(inputs))
+    places = [("BASE", base), ("COMMIT", commit)]
+    found = [ask_upstream(clone, at, f"Ossie's validator at {name}", inputs) for name, at in places]
     found.append(ours.judge(inputs))
     return [Row(it, *(verdicts[it.key] for verdicts in found)) for it in inputs]
 

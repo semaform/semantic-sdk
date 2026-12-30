@@ -152,6 +152,21 @@ class Repository:
     def is_ancestor(self, before: str, after: str) -> bool:
         return self._run("merge-base", "--is-ancestor", before, after).returncode == 0
 
+    def changed(self, before: str, after: str, *places: str) -> list[str]:
+        """The files that differ. A place is a file, or a folder with a slash at its end."""
+        old, new = self._tree(self.resolve(before)), self._tree(self.resolve(after))
+        differ = {path for path, _ in old.items() ^ new.items()}
+        return sorted(
+            path for path in differ if any(path == it or it[-1] == "/" and path.startswith(it) for it in places)
+        )
+
+    def fork_point(self, one: str, other: str) -> str:
+        """The last commit that both have."""
+        done = self._run("merge-base", self.resolve(one), self.resolve(other))
+        if done.returncode:
+            raise Stop(f"{one} and {other} have no commit in common")
+        return done.stdout.decode().split()[0]
+
     def has_changes(self) -> bool:
         return bool(self._git("status", "--porcelain"))
 
