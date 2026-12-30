@@ -129,6 +129,7 @@ record() {
         return
     fi
     if ! "$@" >"$work/new" 2>"$work/errors"; then
+        [ -s "$work/errors" ] || head -n 5 "$work/new" >"$work/errors"
         problem "$file cannot be recorded again: $(cat "$work/errors")"
         return
     fi
@@ -147,7 +148,9 @@ record() {
 if [ -n "$recordings" ] && [ -n "$has_pin" ]; then
     # The tools need a checkout, and CLONE stays as it is.
     ossie=$work/ossie
-    if ! { git clone -q --no-checkout "$clone" "$ossie" && git -C "$ossie" checkout -q --detach "$pin"; } \
+    if ! python3 -I -B "$here/py/packages.py" 2>"$work/errors"; then
+        problem "$(cat "$work/errors")"
+    elif ! { git clone -q --no-checkout "$clone" "$ossie" && git -C "$ossie" checkout -q --detach "$pin"; } \
         2>"$work/errors"; then
         problem "$clone cannot be checked out at $pin: $(cat "$work/errors")"
     else

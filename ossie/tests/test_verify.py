@@ -230,6 +230,24 @@ sys.stdout.write((Path({str(new)!r}) / name).read_text())
             self.assertIn("functions.txt cannot be read", done.stderr)
             self.assertIn("reference.tsv", done.stderr)
 
+    def test_recordings_need_the_packages(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        make.write(self.sdk, {"ossie/requirements.txt": "no-such-package==1.0\n"})
+        done = self.verify("--recordings", clone)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no-such-package 1.0 (missing)", done.stderr)
+        self.assertNotIn("recorded again", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+
+    def test_a_tool_that_says_why_on_standard_output(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        tool = f"# {make.pin(self.sdk)}\nimport sys\nprint('it says why')\nsys.exit(1)\n"
+        make.write(self.sdk, {f"{EXPR}/tools/record_names.py": tool})
+        done = self.verify("--recordings", clone)
+        self.assertIn("names/upstream.json cannot be recorded again: it says why", done.stderr)
+
     def test_wrong_options(self):
         for arguments in [["--recordings"], ["--other"], ["a", "b"], [str(self.folder)] * 10]:
             with self.subTest(arguments):

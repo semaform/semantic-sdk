@@ -177,6 +177,47 @@ class Compare(make.Case):
         self.assertIn("meaning of expressions", found)
         self.assertIn("`examples/c.yaml`: has no `datasets` (COMMIT)", found)
 
+    def test_files_of_another_kind_are_named(self):
+        same = {f"compliance/ost/{name}.ost": "x\n" for name in "abc"}
+        self.prepare(
+            first=same | {"compliance/changed.ost": "1\n", "examples/gone.txt": "x\n", "examples/LICENSE": "x\n"},
+            change={
+                "compliance/expressions/valid_windows.txt": "SUM(\n",
+                "examples/model.ossie": make.MODEL,
+                "compliance/changed.ost": "2\n",
+                "examples/gone.txt": None,
+                "new/a.md": "x\n",
+            },
+        )
+        report = self.report()
+        found = self.section(report, "Not compared")
+        for text in [
+            "- `compliance/expressions/valid_windows.txt`: is neither YAML nor JSON (COMMIT)",
+            "- `examples/model.ossie`: is neither YAML nor JSON (COMMIT)",
+            "- `compliance/changed.ost`: is neither YAML nor JSON (BASE and COMMIT), and changed",
+            "- `examples/gone.txt`: is neither YAML nor JSON (BASE)",
+            "- 3 unchanged files `.ost` in `compliance`",
+            "- 1 unchanged file without an ending in `examples`",
+        ]:
+            self.assertIn(text + "\n", found)
+        self.assertNotIn("a.ost", found)
+        self.assertNotIn("invalid.txt", found)
+        self.assertIn(
+            "- Not compared: 1 other place with commits, 8 files in `compliance` and `examples`\n",
+            self.section(report, "Summary"),
+        )
+
+    def test_links_are_named(self):
+        self.prepare()
+        make.git(self.clone, "switch", "-q", "main")
+        (self.clone / "examples/link.yaml").symlink_to("minimal.yaml")
+        (self.clone / "core-spec/link.md").symlink_to("spec.md")
+        self.commit = make.commit(self.clone, {})
+        make.git(self.clone, "update-ref", "refs/remotes/origin/main", self.commit)
+        report = self.report()
+        self.assertIn("- `examples/link.yaml`: is a link or a submodule (COMMIT)\n", report)
+        self.assertIn("- `core-spec/link.md`: 1 added, 0 removed\n", report)
+
     def test_a_folder_that_is_gone_is_named_too(self):
         self.prepare(first={"old/a.md": "x\n"}, change={"old/a.md": None})
         self.assertIn("- `old`: 1", self.section(self.report(), "Not compared"))
