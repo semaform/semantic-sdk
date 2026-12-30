@@ -180,6 +180,15 @@ def validate_sql_expression(expr, dialect, context):
         def without_a_row(record: str) -> str:
             return "\n".join(record.split("\n")[:-2]) + "\n"
 
+        with self.subTest("a row was never there"):
+            self.prepare()
+            record = without_a_row(self.record)
+            make.git(self.sdk, "switch", "-q", "main")
+            make.commit(self.sdk, {RECORD: record})
+            make.git(self.sdk, "update-ref", "refs/remotes/origin/main", "HEAD")
+            make.commit(self.sdk, {LIBRARY: library(self.commit)})
+            self.assert_status(2, "inputs")
+
         for name, change in [("a row removed", without_a_row), ("a verdict edited", edited)]:
             for is_committed in (True, False):
                 with self.subTest(name, is_committed=is_committed):
@@ -241,3 +250,39 @@ def validate_sql_expression(expr, dialect, context):
         self.prepare()
         make.git(self.sdk, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.assert_status(2, "already has")
+
+    def test_main_went_on(self):
+        self.prepare()
+        for changes, status, text in [
+            ({"README.md": "x\n"}, 0, "Nothing changed"),
+            ({RECORD: self.record.replace("sqlglot", "sqlglat")}, 2, "is not as it was"),
+            ({RECORD: None}, 2, "is not there at"),
+            # As if the move was merged as one new commit.
+            ({RECORD: self.record, LIBRARY: library(self.commit)}, 2, "already has"),
+            ({LIBRARY: library("9" * 40)}, 2, "has the pin " + "9" * 40),
+        ]:
+            with self.subTest(text):
+                make.git(self.sdk, "switch", "-q", "main")
+                make.commit(self.sdk, changes)
+                make.git(self.sdk, "update-ref", "refs/remotes/origin/main", "main")
+                make.git(self.sdk, "switch", "-q", "move")
+                self.assert_status(status, text)
+
+    def test_reasons_are_those_beside_the_record(self):
+        self.prepare(on_branch={make.JUDGE: make.judge(("a - b",))})
+        self.give(self.draft(), "reason\twhy\tIt was wrong.")
+        other = self.folder / "other"
+        other.mkdir()
+        (other / "record.tsv").symlink_to(self.sdk / RECORD)
+        (self.sdk / REASONS).rename(other / "record.reasons.tsv")
+        done = self.run_script(self.sdk / "ossie/moved.sh", self.clone, other / "record.tsv")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no reason", done.stderr)
+
+    def test_reasons_that_cannot_be_read(self):
+        self.prepare()
+        make.write(self.sdk, {REASONS: b"\xff"})
+        self.assert_status(2, "cannot be read")
+        (self.sdk / REASONS).unlink()
+        (self.sdk / REASONS).mkdir()
+        self.assert_status(2, "cannot be read")

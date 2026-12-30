@@ -5,8 +5,11 @@ tabs, and lists are JSON. The contents of the inputs are not in it. They are in 
 """
 
 import json
+import os
 import re
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 from clone import Clone, Repository, Stop
 from groups import Row
@@ -18,6 +21,7 @@ COLUMNS = ["kind", "format", "hash", "paths", "base", "commit", "ours", "diagnos
 KINDS = {("document", "json"), ("document", "yaml"), ("expression", "sql")}
 ORIGINS = ("base", "commit", "ours")
 VERDICTS = (ACCEPTED, REFUSED, NOT_JUDGED)
+SEVERITIES = ("error", "warning")
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,7 @@ def to_json(value: object) -> str:
 
 def write(record: Record) -> bytes:
     lines = [f"# {name}: {getattr(record, field)}" for field, name in COMMITS.items()]
+    lines.append(f"# inputs: {len(record.lines)}")
     lines += [f"# {name}: {version}" for name, version in record.tools.items()]
     lines.append("\t".join(COLUMNS))
     for it in record.lines:
@@ -78,6 +83,9 @@ def read(content: bytes) -> Record:
         commits[field] = head.pop(name, "")
         if not re.fullmatch("[0-9a-f]{40}", commits[field]):
             raise Stop(f"the record does not say the commit `{name}`")
+    count = head.pop("inputs", "")
+    if not count.isdecimal():
+        raise Stop("the record does not say how many inputs it has")
     if lines[-1]:
         raise Stop("the end of the record is missing")
     found: list[Line] = []
@@ -90,23 +98,44 @@ def read(content: bytes) -> Record:
         if found and line.key <= found[-1].key:
             raise Stop(f"line {number} of the record is there twice or not in order")
         found.append(line)
+    # A record that was cut off would say that less was judged.
+    if len(found) != int(count):
+        raise Stop(f"the record has {len(found)} inputs, and says that it has {count} inputs")
     return Record(**commits, tools=head, lines=found)
 
 
 def _line(text: str) -> Line:
     kind, format, hash, paths, base, commit, ours, diagnostics = text.split("\t")
     paths = tuple((origin, path) for origin, path in json.loads(paths))
-    diagnostics = tuple((code, severity, int(count)) for code, severity, count in json.loads(diagnostics))
+    diagnostics = tuple((code, severity, count) for code, severity, count in json.loads(diagnostics))
     is_good = (
         (kind, format) in KINDS
         and re.fullmatch("[0-9a-f]{64}", hash)
         and paths
         and all(origin in ORIGINS and isinstance(path, str) for origin, path in paths)
         and all(it in VERDICTS for it in (base, commit, ours))
+        and all(
+            isinstance(code, str) and severity in SEVERITIES and type(count) is int and count > 0
+            for code, severity, count in diagnostics
+        )
     )
     if not is_good:
         raise ValueError
     return Line((kind, format, hash), paths, base, commit, ours, diagnostics)
+
+
+def write_new(file: Path, content: bytes) -> None:
+    """Writes a file that is not there yet, and all of it or nothing."""
+    try:
+        with tempfile.TemporaryDirectory(dir=file.parent) as temporary:
+            whole = Path(temporary) / file.name
+            whole.write_bytes(content)
+            # Unlike a rename, this fails if there is a file.
+            os.link(whole, file)
+    except FileExistsError:
+        raise Stop(f"{file} is there already, and is never overwritten") from None
+    except OSError as error:
+        raise Stop(f"cannot write {file}: {error.strerror}") from None
 
 
 def contents(record: Record, clone: Clone, sdk: Repository) -> list[Input]:

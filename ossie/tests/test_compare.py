@@ -206,6 +206,14 @@ class Compare(make.Case):
         self.assertIn("no reason is written", blocks["none.yaml"])
         self.assertIn("names have quotes", blocks["name.yaml"])
 
+    def test_a_grammar_of_another_commit_is_named(self):
+        reference = "crates/semaform-expr/tests/reference.tsv"
+        self.prepare(
+            first={"validation/validate.py": make.validator(("KNOWN",))},
+            ours={f"{make.TOOLS}/edge_cases.txt": "KNOWN x\n", reference: f"# ossie: {'9' * 40}\nBAD\tKNOWN x\t\n"},
+        )
+        self.assertIn("Ossie's grammar at `9999999` refuses it", self.section(self.report(), "Known differences"))
+
     def test_text_of_ossie_is_only_text(self):
         title = "## Not a heading `x` ``y | z"
         self.prepare(
@@ -252,6 +260,6 @@ class Compare(make.Case):
 
     def test_the_checkout_stays_clean(self):
         self.prepare()
-        environment = {name: value for name, value in os.environ.items() if name != "CARGO_TARGET_DIR"}
+        environment = os.environ | {"CARGO_TARGET_DIR": str(self.sdk / "target")}
         self.assertEqual(self.compare(env=environment).returncode, 0)
         self.assertEqual(make.git(self.sdk, "status", "--porcelain", "--ignored"), "!! target/")

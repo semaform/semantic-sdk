@@ -63,7 +63,7 @@ def main() -> None:
         sdk.has_changes(),
         packages,
     )
-    inputs, left_out = collect(clone, base, commit, sdk, None)
+    inputs, left_out = collect(clone, base, commit, sdk, head.sdk if options.record else None)
     rows = judge(clone, base, commit, inputs)
     # Only now, so that there is a whole report or none.
     report = write(head, clone, sdk, rows, left_out).encode()
@@ -72,8 +72,8 @@ def main() -> None:
         if sdk.resolve("HEAD") != head.sdk:
             raise Stop("another commit was checked out while this ran")
         lines = [records.line_of(it) for it in rows]
-        with options.record.open("xb") as file:
-            file.write(records.write(records.Record(base, commit, head.sdk, packages, lines)))
+        record = records.Record(base, commit, head.sdk, packages, lines)
+        records.write_new(options.record, records.write(record))
     sys.stdout.buffer.write(report)
 
 

@@ -121,11 +121,15 @@ def _or_nothing(lines: list[str]) -> list[str]:
 class Reasons:
     """What is written in our repository about a difference."""
 
-    def __init__(self, sdk: Repository) -> None:
+    def __init__(self, sdk: Repository, base: str) -> None:
         self.sdk = sdk
         self.grammar = {}
+        self.grammar_is_of = "a commit that is not named"
         for line in (sdk.read(None, REFERENCE) or b"").decode().split("\n"):
             verdict, _, rest = line.partition("\t")
+            if line.startswith("# ossie: "):
+                of = line.removeprefix("# ossie: ")
+                self.grammar_is_of = "BASE" if of == base else _short(of)
             if verdict in ("OK", "BAD"):
                 self.grammar[rest.split("\t")[0]] = verdict
 
@@ -137,7 +141,7 @@ class Reasons:
                 text = text.replace(it, escaped)
             verdict = self.grammar.get(text)
             says = {"OK": "accepts", "BAD": "refuses"}.get(verdict)
-            return f"Ossie's grammar at BASE {says} it" if says else NO_REASON
+            return f"Ossie's grammar at {self.grammar_is_of} {says} it" if says else NO_REASON
         found = [self._of_case(path) for origin, path in row.input.paths if origin == "ours"]
         return "; ".join(code(it) for it in found if it) or NO_REASON
 
@@ -217,7 +221,7 @@ def write(
         [line for it in groups[NOT_JUDGED] for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]]
     )
     lines += ["## Known differences", ""]
-    reasons = Reasons(sdk)
+    reasons = Reasons(sdk, base)
     lines += _or_nothing(
         [
             f"- {name_of(it.input)}: Ossie {it.commit.says} it, we {it.ours.says} it; {reasons.of(it)}"

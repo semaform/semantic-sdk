@@ -11,6 +11,7 @@ HASH = re.compile("[0-9a-f]{40}")
 ENVIRONMENT = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_ATTR_NOSYSTEM": "1",
     # A clone that was made without the files would fetch and store them.
     "GIT_NO_LAZY_FETCH": "1",
     "GIT_OPTIONAL_LOCKS": "0",
@@ -19,6 +20,8 @@ ENVIRONMENT = {
 }
 # Some defaults of these differ between versions of Git.
 DIFF = [
+    "-c",
+    "core.attributesFile=/dev/null",
     "-c",
     "core.quotePath=true",
     "-c",
@@ -63,15 +66,16 @@ class Repository:
             raise Stop(f"git {arguments[0]} failed in {self.path}: {problem}")
         return done.stdout
 
-    def _diff(self, *arguments: str) -> bytes:
+    def _diff(self, option: str, before: str, after: str, path: str) -> bytes:
         """Runs `git diff` where no settings and attributes of this repository can change it."""
+        before, after = self.resolve(before), self.resolve(after)
         if self._bare is None:
             objects = self._git("rev-parse", "--path-format=absolute", "--git-path", "objects")
             self._bare = tempfile.TemporaryDirectory()
             self._git("init", "-q", "--bare", "--template=", self._bare.name)
             Path(self._bare.name, "objects/info").mkdir(exist_ok=True)
             Path(self._bare.name, "objects/info/alternates").write_bytes(objects)
-        return self._git(f"--git-dir={self._bare.name}", *DIFF, *arguments)
+        return self._git(f"--git-dir={self._bare.name}", *DIFF, option, before, after, "--", path)
 
     def _tree(self, commit: str) -> dict[str, str]:
         """The hash of each regular file. Links and submodules are left out."""
@@ -128,11 +132,11 @@ class Repository:
             at = end + 1 + size + 1
 
     def diff(self, before: str, after: str, path: str) -> str:
-        return self._diff("--unified=3", before, after, "--", path).decode(errors="replace")
+        return self._diff("--unified=3", before, after, path).decode(errors="replace")
 
     def counts(self, before: str, after: str, path: str) -> tuple[int, int]:
         """The number of lines added and removed. A file that is not text counts as none."""
-        lines = self._diff("--numstat", before, after, "--", path).decode().splitlines()
+        lines = self._diff("--numstat", before, after, path).decode().splitlines()
         numbers = [[0 if it == "-" else int(it) for it in line.split("\t")[:2]] for line in lines]
         return sum(it[0] for it in numbers), sum(it[1] for it in numbers)
 
@@ -168,7 +172,7 @@ class Repository:
         return done.stdout.decode().split()[0]
 
     def has_changes(self) -> bool:
-        return bool(self._git("status", "--porcelain"))
+        return bool(self._git("status", "--porcelain", "--untracked-files=all"))
 
 
 class Clone(Repository):
