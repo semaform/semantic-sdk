@@ -30,6 +30,7 @@ checksum above.
 |---|---|---|---|
 | semaform-model | absent | | |
 | semaform-expr | absent | | |
+| semaform-dialect | absent | | |
 | semaform-adbc | absent | | |
 
 Replaced by:

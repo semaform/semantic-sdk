@@ -1,17 +1,32 @@
 [package]
 name = "semaform-dialect"
+description = "Writes checked Apache Ossie expressions as SQL for Snowflake Semantic Views and Databricks Metric Views"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-# Not taken from the workspace, so that a release does not include it.
-publish = false
+repository.workspace = true
+publish.workspace = true
+readme = "README.md"
+keywords = ["ossie", "semantic-layer", "sql", "snowflake", "databricks"]
+categories = ["compilers", "database"]
+# What the package may contain. A new kind of file has to be added here, and to
+# docs/provenance.md if it is not Rust source.
+include = [
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE",
+    "/docs/*.md",
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+    "/tests/cases/*.tsv",
+    "/tests/cases/*.yaml",
+    "/tests/cases/rows/*.tsv",
+]
 
 [dependencies]
-# Without versions while this crate is not released, so that raising the version of the
-# others leaves it alone.
-semaform-expr = { path = "../semaform-expr" }
-semaform-model = { path = "../semaform-model" }
+semaform-expr = { path = "../semaform-expr", version = "0.1.0" }
+semaform-model = { path = "../semaform-model", version = "0.1.0" }
 
 [dev-dependencies]
 num-bigint = "0.4"

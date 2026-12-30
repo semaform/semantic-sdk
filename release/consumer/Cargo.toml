@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 semaform-model = "0.1.0"
 semaform-expr = "0.1.0"
+semaform-dialect = "0.1.0"
 semaform-adbc = "0.1.0"
 
 [workspace]
