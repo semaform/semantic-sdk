@@ -144,20 +144,20 @@ Start the branch from `main` after the record is merged.
    `SUPPORTED_VERSION`, the readmes and their examples, and our test documents. `git grep -F` finds the old one. Leave
    `ossie/reports`, `docs/releases` and old entries of the change log as they are, since they are about the past.
 3. Make the recordings again, from a second clone, so that yours stays as it is. Read what changed in each, not only
-   whether the tests pass:
+   whether the tests pass. Go on only if the first two lines work:
 
    ```sh
-   git clone --no-checkout ~/ossie ~/ossie-new
-   git -C ~/ossie-new checkout --detach "$theirs"
+   work=$(mktemp -d)
+   git clone --no-checkout ~/ossie "$work/ossie" && git -C "$work/ossie" checkout --detach "$theirs"
    model=crates/semaform-model/tests
    expr=crates/semaform-expr/tests
-   python3 -I -B $model/tools/record_upstream.py scalars >~/new && cp ~/new $model/fixtures/yaml11_scalars.tsv
-   python3 -I -B $model/tools/record_upstream.py verdicts ~/ossie-new >~/new && cp ~/new $model/cases/upstream.json
-   python3 -I -B $expr/tools/record_names.py ~/ossie-new >~/new && cp ~/new $expr/names/upstream.json
-   python3 -I -B $expr/tools/list_functions.py ~/ossie-new/core-spec/expression_language.md >~/new &&
-       cp ~/new $expr/fixtures/functions.txt
-   sh $expr/tools/record_reference.sh ~/ossie-new >~/new && cp ~/new $expr/reference.tsv
-   rm -rf ~/ossie-new ~/new
+   python3 -I -B $model/tools/record_upstream.py scalars >"$work/new" && cp "$work/new" $model/fixtures/yaml11_scalars.tsv
+   python3 -I -B $model/tools/record_upstream.py verdicts "$work/ossie" >"$work/new" && cp "$work/new" $model/cases/upstream.json
+   python3 -I -B $expr/tools/record_names.py "$work/ossie" >"$work/new" && cp "$work/new" $expr/names/upstream.json
+   python3 -I -B $expr/tools/list_functions.py "$work/ossie/core-spec/expression_language.md" >"$work/new" &&
+       cp "$work/new" $expr/fixtures/functions.txt
+   sh $expr/tools/record_reference.sh "$work/ossie" >"$work/new" && cp "$work/new" $expr/reference.tsv
+   rm -rf "$work"
    ```
 
 4. Read the changes in the four documents above. Bring `signatures.tsv` and the dialects in line.
