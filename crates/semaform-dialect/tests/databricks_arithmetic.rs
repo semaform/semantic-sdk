@@ -423,6 +423,40 @@ fn hints_can_be_written() {
     }
 }
 
+#[test]
+fn hints_for_many_decimals_can_be_written() {
+    let mut shown = 0;
+    for (precision, scale) in [(18, 9), (38, 10), (38, 12), (38, 16), (38, 18), (38, 30)] {
+        let columns = [
+            ("a", decimal(precision, scale)),
+            ("b", decimal(precision, scale)),
+            ("u", Type::Int),
+        ];
+        for expression in [
+            "a * b",
+            "a * b * a",
+            "a / b",
+            "a * u",
+            "a + b * b",
+            "a / b * a",
+        ] {
+            let Err(refused) = render(expression, &columns) else {
+                continue;
+            };
+            let Some(hint) = &refused.refusals[0].hint else {
+                continue;
+            };
+            let text = hint.split('`').nth(1).expect("an expression");
+            let again = made(text, &columns);
+            assert!(again.is_ok(), "{expression} {precision},{scale}: {text}");
+            shown += 1;
+        }
+    }
+    assert!(shown > 8, "{shown}");
+    let columns = [("a", decimal(38, 18)), ("b", decimal(38, 18))];
+    assert!(hint("a * b", &columns).is_some_and(|it| it.contains("CAST(")));
+}
+
 const WHOLE: Type = Type::Decimal {
     precision: 9,
     scale: 0,
