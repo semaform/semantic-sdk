@@ -77,11 +77,13 @@ git -C "$root" grep -noE 'ossie-[0-9a-f]{7}' -- . ':!ossie/reports' ':!CHANGELOG
     >"$work/paths" || [ $? -eq 1 ]
 grep -v ":ossie-$short\$" "$work/paths" | sed "s/\$/ is not the folder of $short/" >>"$work/problems" || true
 
+has_pin=
 if [ $# -gt 0 ]; then
     clone=$1
     if ! git -C "$clone" cat-file -e "$pin^{commit}" 2>/dev/null; then
         problem "$clone does not have commit $pin"
     else
+        has_pin=yes
         for folder in $fixtures; do
             table=$folder/PROVENANCE.md
             [ -f "$root/$table" ] || continue
@@ -130,7 +132,10 @@ record() {
         problem "$file cannot be recorded again: $(cat "$work/errors")"
         return
     fi
-    without_versions "$file" "$root/$file" >"$work/recorded"
+    if ! without_versions "$file" "$root/$file" >"$work/recorded" 2>"$work/errors"; then
+        problem "$file cannot be read: $(cat "$work/errors")"
+        return
+    fi
     without_versions "$file" "$work/new" >"$work/again"
     if ! diff -u "$work/recorded" "$work/again" >"$work/diff"; then
         problem "$file is not what the tool records now:"
@@ -138,7 +143,8 @@ record() {
     fi
 }
 
-if [ -n "$recordings" ]; then
+# An address would be downloaded, and its code would run.
+if [ -n "$recordings" ] && [ -n "$has_pin" ]; then
     # The tools need a checkout, and CLONE stays as it is.
     ossie=$work/ossie
     if ! { git clone -q --no-checkout "$clone" "$ossie" && git -C "$ossie" checkout -q --detach "$pin"; } \

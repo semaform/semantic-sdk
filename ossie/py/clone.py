@@ -201,5 +201,7 @@ class Clone(Repository):
             raise Stop(f"{self.path} lacks files or commits, and nothing is fetched here. Make a full clone")
         if not any(self.is_ancestor(commit, it) for it in branches):
             raise Stop(f"{commit} is not in the branch `main` of Apache, as it was last fetched")
-        if base == commit or not self.is_ancestor(base, commit):
+        if base == commit:
+            raise Stop(f"{commit} does not come after the supported commit, since it is the same one")
+        if not self.is_ancestor(base, commit):
             raise Stop(f"{commit} does not come after {base}")

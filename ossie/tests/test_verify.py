@@ -1,5 +1,6 @@
 """Tests of verify.sh."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -207,6 +208,27 @@ sys.stdout.write((Path({str(new)!r}) / name).read_text())
         self.assertEqual(done.returncode, 1)
         for path in recorded.values():
             self.assertIn(path, done.stderr)
+
+    def test_a_clone_is_never_fetched(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        done = self.verify("--recordings", clone.as_uri())
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("does not have commit", done.stderr)
+        self.assertNotIn("recorded again", done.stderr)
+
+    def test_a_recording_that_cannot_be_read(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        make.write(self.sdk, {f"{EXPR}/tools/list_functions.py": f"# {make.pin(self.sdk)}\n"})
+        path = self.sdk / EXPR / "fixtures/functions.txt"
+        path.chmod(0)
+        # Root can read everything.
+        if not os.access(path, os.R_OK):
+            done = self.verify("--recordings", clone)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("functions.txt cannot be read", done.stderr)
+            self.assertIn("reference.tsv", done.stderr)
 
     def test_wrong_options(self):
         for arguments in [["--recordings"], ["--other"], ["a", "b"], [str(self.folder)] * 10]:
