@@ -56,12 +56,17 @@ impl Walk<'_> {
             let message = "no page says how Databricks cuts off digits of floating point";
             return Err(self.no_equivalent(at, message));
         }
-        round(value, digits, how).map_err(|problem| {
+        let value = round(value, digits, how).map_err(|problem| {
             let hint = match problem {
                 Problem::Inexact(_) => self.round_inside(operand, digits, how),
                 _ => None,
             };
             self.not_calculated(problem, at, of, of, hint)
+        })?;
+        Ok(Value {
+            // Rounded to a whole number, it has no zeros after the point.
+            has_point: value.has_point && digits > 0,
+            ..value
         })
     }
 

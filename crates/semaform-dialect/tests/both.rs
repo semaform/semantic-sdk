@@ -303,3 +303,130 @@ fn both_read_the_same_rows() {
         );
     }
 }
+
+/// What is refused and at which place, and the hint.
+type Refusals = Vec<(String, Option<String>)>;
+
+/// The refusals of both warehouses, and `None` for one that writes it.
+fn refusals_of(setting: &Setting) -> [Option<Refusals>; 2] {
+    let show = |it: &semaform_dialect::Refused| {
+        let hints = it.refusals.iter().map(|it| it.hint.clone());
+        setting.refusals(it).into_iter().zip(hints).collect()
+    };
+    [
+        setting.render().err().map(|it| show(&it)),
+        setting.render_databricks().err().map(|it| show(&it)),
+    ]
+}
+
+#[test]
+fn a_whole_number_with_a_point_is_no_text() {
+    // Warehouses differ in the zeros that they write.
+    for (kind, expression, place) in [
+        ("field", "status || 5.0", "5.0"),
+        ("field", "CONCAT(status, 5.0)", "5.0"),
+        ("field", "CAST(5.0 AS VARCHAR)", "5.0"),
+        ("field", "CAST(-5.0 AS VARCHAR)", "-5.0"),
+        ("field", "CAST(0.0 AS VARCHAR)", "0.0"),
+        ("field", "CAST(5e0 AS VARCHAR)", "5e0"),
+        ("field", "CAST(quantity + 5.0 AS VARCHAR)", "quantity + 5.0"),
+        ("field", "CAST(quantity * 2.0 AS VARCHAR)", "quantity * 2.0"),
+        (
+            "field",
+            "CAST(-(quantity + 5.0) AS VARCHAR)",
+            "-(quantity + 5.0)",
+        ),
+        (
+            "field",
+            "CAST(MOD(quantity, 5.0) AS VARCHAR)",
+            "MOD(quantity, 5.0)",
+        ),
+        ("field", "CAST(ABS(-5.0) AS VARCHAR)", "ABS(-5.0)"),
+        (
+            "field",
+            "CAST(ABS(units - 5.0) AS VARCHAR)",
+            "ABS(units - 5.0)",
+        ),
+        ("field", "CAST(ROUND(5.0, 1) AS VARCHAR)", "ROUND(5.0, 1)"),
+        (
+            "field",
+            "CAST(COALESCE(quantity, 0.0) AS VARCHAR)",
+            "COALESCE(quantity, 0.0)",
+        ),
+        (
+            "field",
+            "CAST(GREATEST(quantity, 5.0) AS VARCHAR)",
+            "GREATEST(quantity, 5.0)",
+        ),
+        (
+            "field",
+            "CAST(CASE WHEN flag THEN 5.0 ELSE quantity END AS VARCHAR)",
+            "CASE WHEN flag THEN 5.0 ELSE quantity END",
+        ),
+        (
+            "dataset_metric",
+            "CAST(SUM(quantity * 1.0) AS VARCHAR)",
+            "SUM(quantity * 1.0)",
+        ),
+        (
+            "dataset_metric",
+            "CAST(MAX(5.0) FILTER (WHERE flag) AS VARCHAR)",
+            "MAX(5.0) FILTER (WHERE flag)",
+        ),
+    ] {
+        let setting = Setting::new(kind, expression).expect(expression);
+        for refused in refusals_of(&setting) {
+            let refused = refused.unwrap_or_else(|| panic!("{expression} is written"));
+            let [(found, Some(hint))] = refused.as_slice() else {
+                panic!("{expression}: {refused:?}");
+            };
+            assert_eq!(*found, format!("DIA002 at {place}"), "{expression}");
+            let whole = format!("CAST({place} AS INTEGER)");
+            assert!(hint.contains(&whole), "{expression}: {hint}");
+            let corrected = expression.replacen(place, &whole, 1);
+            let corrected = Setting::new(kind, &corrected).expect(&corrected);
+            assert_eq!(refusals_of(&corrected), [None, None], "{expression}");
+        }
+    }
+}
+
+#[test]
+fn a_point_behind_a_name_is_not_forgotten() {
+    let five = "- {name: five, expression: {sql: \"5.0\"}}\n      # case: field\n";
+    let metric = |sql: &str| {
+        let document = common::cases::document("dataset_metric", sql);
+        Setting::of(document.replace("# case: field\n", five)).expect(sql)
+    };
+    for refused in refusals_of(&metric("CAST(MAX(five) AS VARCHAR)")) {
+        assert_eq!(refused.expect("a refusal")[0].0, "DIA002 at MAX(five)");
+    }
+    let sum = metric("MAX(CAST(five AS DECIMAL(5, 0)))");
+    assert_eq!(refusals_of(&sum), [None, None]);
+}
+
+#[test]
+fn a_point_does_not_matter_in_other_places() {
+    for (kind, expression) in [
+        ("field", "CAST(5 AS VARCHAR)"),
+        ("field", "CAST(quantity + 5 AS VARCHAR)"),
+        ("field", "CAST(CAST(5.0 AS DECIMAL(5, 0)) AS VARCHAR)"),
+        ("field", "CAST(ROUND(5.0, 0) AS VARCHAR)"),
+        ("field", "CAST(ROUND(quantity + 5.0, 0) AS VARCHAR)"),
+        ("field", "CAST(FLOOR(price + 5.0) AS VARCHAR)"),
+        (
+            "field",
+            "CAST(CASE WHEN quantity = 5.0 THEN quantity END AS VARCHAR)",
+        ),
+        ("field", "CAST(DATEADD(day, 1.0, ordered) AS VARCHAR)"),
+        ("field", "CAST(LENGTH(LEFT(status, 2.0)) AS VARCHAR)"),
+        ("field", "quantity + 5.0"),
+        ("dataset_metric", "CAST(COUNT(quantity + 5.0) AS VARCHAR)"),
+        (
+            "dataset_metric",
+            "CAST(COUNT(DISTINCT quantity + 5.0) AS VARCHAR)",
+        ),
+    ] {
+        let setting = Setting::new(kind, expression).expect(expression);
+        assert_eq!(refusals_of(&setting), [None, None], "{expression}");
+    }
+}

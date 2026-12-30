@@ -193,7 +193,10 @@ impl Walk<'_> {
             Type::Null => return Ok(typed_null(&value, Type::Text)),
             Type::Date => value,
             it if it.is_integer() => value,
-            Type::Decimal { scale: 0, .. } => value.into_decimal(),
+            Type::Decimal { scale: 0, .. } => {
+                self.without_point(&value, at)?;
+                value.into_decimal()
+            }
             other => {
                 let needed = "text, a whole number or a date, which warehouses write alike";
                 return Err(self.wrong_type(at, other, needed));

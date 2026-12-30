@@ -68,7 +68,10 @@ pub(super) fn calculate(op: ArithmeticOp, left: Value, right: Value) -> Calculat
 pub(super) fn signed(value: Value, is_minus: bool) -> Value {
     if let Some((number, is_negative)) = value.number_literal() {
         let is_negative = (is_negative != is_minus) && !number.is_zero();
-        let signed = Value::number(number, is_negative);
+        let signed = Value {
+            has_point: value.has_point,
+            ..Value::number(number, is_negative)
+        };
         return match value.value_type.digits() {
             Some(digits) => signed.with_digits(digits),
             None => signed,
@@ -138,7 +141,10 @@ fn written(op: ArithmeticOp, left: &Value, right: &Value) -> Result<String, Prob
 /// The same number without its sign, whose type is certain only if it is never null.
 pub(super) fn absolute(value: Value) -> Value {
     if let (Some((number, _)), Some(digits)) = (value.number_literal(), value.value_type.digits()) {
-        return Value::number(number, false).with_digits(digits);
+        return Value {
+            has_point: value.has_point,
+            ..Value::number(number, false).with_digits(digits)
+        };
     }
     if value.is_null() {
         return value;

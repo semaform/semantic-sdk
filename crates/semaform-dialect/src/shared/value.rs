@@ -20,6 +20,9 @@ pub(crate) struct Value<D: Dialect> {
     /// Whether a function made it a floating-point number, and not the author.
     pub(crate) is_float_by_function: bool,
     pub(crate) is_never_null: bool,
+    /// Whether the author wrote a point or an exponent in a number that it is calculated from.
+    /// Warehouses can give it zeros after the point, also if its type here has none.
+    pub(crate) has_point: bool,
     /// Whether it contains a cast to less room that the author did not write, which can
     /// fail.
     pub(crate) can_overflow: bool,
@@ -62,6 +65,7 @@ impl<D: Dialect> Value<D> {
             is_rounded: false,
             is_float_by_function: false,
             is_never_null: false,
+            has_point: false,
             can_overflow: false,
             has_aggregate: false,
             has_lost_aggregate: false,
@@ -81,6 +85,7 @@ impl<D: Dialect> Value<D> {
             is_rounded: operands.iter().any(|it| it.can_be_lost()),
             is_float_by_function: operands.iter().any(|it| it.is_float_by_function),
             is_never_null: operands.iter().all(|it| it.is_never_null),
+            has_point: value_type.digits().is_some() && operands.iter().any(|it| it.has_point),
             can_overflow: operands.iter().any(|it| it.can_overflow),
             has_aggregate: operands.iter().any(|it| it.has_aggregate),
             has_lost_aggregate: operands.iter().any(|it| it.has_lost_aggregate),
