@@ -52,21 +52,25 @@ def check_record(sdk: Repository, file: Path) -> Record:
         path = file.resolve().relative_to(sdk.path).as_posix()
     except ValueError:
         raise Stop(f"{file} is not in {sdk.path}") from None
-    start = sdk.fork_point("HEAD", "origin/main")
-    approved = sdk.read(start, path)
-    if approved is None:
-        raise Stop(f"{path} is not there at {start}, where this branch left origin/main. Merge it first")
-    if approved != sdk.read(None, path) or approved != sdk.read("HEAD", path):
-        raise Stop(f"{path} is not as it was at {start}, where this branch left origin/main")
+    main = sdk.resolve("origin/main")
+    start = sdk.fork_point("HEAD", main)
+    # Where this branch began, and what is there now, since the record can be another one by now.
+    for at in (start, main):
+        approved = sdk.read(at, path)
+        if approved is None:
+            raise Stop(f"{path} is not there at {at} of origin/main. Merge it first")
+        if approved != sdk.read(None, path) or approved != sdk.read("HEAD", path):
+            raise Stop(f"{path} is not as it was at {at} of origin/main")
     found = records.read(approved)
-    if pin(sdk, start) == found.commit:
-        raise Stop(
-            f"origin/main already has {found.commit} at {start}. "
-            "This check is for the branch of a move, before it is merged"
-        )
-    for at in (start, found.sdk_commit):
+    for at in (start, main):
+        if pin(sdk, at) == found.commit:
+            raise Stop(
+                f"origin/main already has {found.commit} at {at}. "
+                "This check is for the branch of a move, before it is merged"
+            )
+    for at in (start, main, found.sdk_commit):
         # A commit that is not in the history may not be there at all.
-        if at != start and not sdk.is_ancestor(at, start):
+        if at == found.sdk_commit and not sdk.is_ancestor(at, start):
             raise Stop(f"{at} of the record is not in the history of {start}")
         if pin(sdk, at) != found.base:
             raise Stop(f"{at} has the pin {pin(sdk, at)}, and the record compares from {found.base}")
@@ -142,7 +146,10 @@ class Reasons:
         self.names: dict[Finding, str] = {}
         self.sentences: dict[str, str] = {}
         self.problems: list[str] = []
-        text = file.read_text("utf-8") if file.exists() else ""
+        try:
+            text = file.read_text("utf-8") if file.exists() else ""
+        except (OSError, UnicodeDecodeError) as error:
+            raise Stop(f"{file} cannot be read: {error}") from None
         for number, line in enumerate(text.split("\n"), 1):
             fields = line.split("\t")
             if not line.strip() or line.startswith("#"):
@@ -221,7 +228,7 @@ def main() -> int:
     packages = check_packages(ROOT / "ossie/requirements.txt")
     sdk, clone = Repository(ROOT), Clone(options.clone)
     record = check_record(sdk, options.record)
-    file = options.record.with_suffix(".reasons.tsv")
+    file = options.record.resolve().with_suffix(".reasons.tsv")
     if options.draft and file.exists():
         raise Stop(f"{file} is there already, and a draft never changes it")
     reasons = Reasons(file)
@@ -239,8 +246,7 @@ def main() -> int:
     sys.stdout.buffer.write(show(record, packages, found, names, ours_now, reasons).encode())
     sys.stdout.flush()
     if options.draft and found:
-        with file.open("x", encoding="utf-8", newline="\n") as target:
-            target.write(draft(found))
+        records.write_new(file, draft(found).encode())
         print(f"moved.sh: wrote {file}. Now give each finding a reason", file=sys.stderr)
         return 1
     problems = reasons.check(found, names)

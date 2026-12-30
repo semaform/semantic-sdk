@@ -3,7 +3,7 @@
 import make
 import record as records
 from clone import Clone, Repository, Stop
-from inputs import Input
+from inputs import Input, collect
 from record import Line, Record
 
 
@@ -42,30 +42,38 @@ class Records(make.Case):
         content = records.write(record)
         self.assertEqual(records.read(content), record)
         self.assertEqual(records.write(records.read(content)), content)
-        self.assertEqual(content.count(b"\n"), 5 + 1 + 2)
+        self.assertEqual(content.count(b"\n"), 6 + 1 + 2)
 
     def test_what_is_not_a_record(self):
         lines = records.write(self.example()).decode().split("\n")
-        columns, first, second = lines[5:8]
+        columns, first, second = lines[6:9]
 
         def with_line(number, line):
             return "\n".join([*lines[:number], *([] if line is None else [line]), *lines[number + 1 :]])
 
         for content, text in [
-            (with_line(5, columns + "\tmore"), "columns"),
-            (with_line(5, columns.replace("\tpaths", "")), "columns"),
-            (with_line(5, None), "columns"),
+            (with_line(6, columns + "\tmore"), "columns"),
+            (with_line(6, columns.replace("\tpaths", "")), "columns"),
+            (with_line(6, None), "columns"),
+            ("", "columns"),
             (with_line(0, None), "`ossie base`"),
             (with_line(0, lines[0] + "0"), "`ossie base`"),
-            (with_line(7, first), "line 8"),
-            (with_line(7, second + "\tmore"), "line 8"),
-            (with_line(7, second.replace("refused", "maybe", 1)), "line 8"),
-            (with_line(7, second.replace("b" * 64, "b" * 63)), "line 8"),
-            (with_line(7, second.replace("commit", "other")), "line 8"),
-            (with_line(7, second.replace("[[", "[")), "line 8"),
-            (with_line(6, second) .replace(second, second + "\n" + first, 1), "line 8"),
-            ("", "columns"),
+            (with_line(8, None), "2 inputs"),
+            (with_line(3, "# inputs: 3"), "3 inputs"),
+            (with_line(3, None), "how many inputs"),
+            (with_line(8, first), "line 9"),
+            (with_line(7, f"{second}\n{first}"), "line 9"),
+            (with_line(8, second + "\tmore"), "line 9"),
+            (with_line(8, second.replace("refused", "maybe", 1)), "line 9"),
+            (with_line(8, second.replace("b" * 64, "b" * 63)), "line 9"),
+            (with_line(8, second.replace("commit", "other")), "line 9"),
+            (with_line(8, second.replace("[[", "[")), "line 9"),
             ("\n".join(lines).rstrip("\n"), "end"),
+            *[
+                (with_line(7, first.replace('["OSS020","warning",2]', it)), "line 8")
+                for it in ['["OSS020","warning",1.9]', '["OSS020","warning",true]', '["OSS020","warning",0]']
+                + ['["OSS020","other",2]', '[1,"warning",2]', '["OSS020","warning"]']
+            ],
         ]:
             with self.subTest(content[-120:]):
                 self.assert_stops(text, records.read, content.encode())
@@ -119,8 +127,20 @@ class Records(make.Case):
         return self.run_script(sdk / "ossie/compare.sh", clone.path, commit, "--record", file, **options)
 
     def test_two_runs_with_a_record(self):
-        clone, base, commit, sdk = self.repositories()
-        make.commit(sdk, {f"{make.CASES}/warns.yaml": make.MODEL + "# WARNS-W1\n"})
+        path, (base, commit) = make.ossie(
+            self.folder / "ossie",
+            [make.BASE_FILES, {"validation/validate.py": make.validator(("NOT-ANY-MORE",))}],
+        )
+        clone, sdk = Clone(path), make.sdk(self.folder / "sdk", base)
+        edge_cases = f"{make.TOOLS}/edge_cases.txt"
+        make.commit(
+            sdk,
+            {
+                f"{make.CASES}/warns.yaml": make.MODEL + "# WARNS-W1\n",
+                edge_cases: "NOT-ANY-MORE\nNOT-FOR-US\n",
+                make.JUDGE: make.judge(("NOT-FOR-US",)),
+            },
+        )
         found = []
         for name in ["a.tsv", "b.tsv"]:
             done = self.compare(sdk, clone, commit, name, cwd=self.folder)
@@ -135,7 +155,17 @@ class Records(make.Case):
         # A warning of an accepted input is kept.
         warned = [it for it in record.lines if it.diagnostics == (("W1", "warning", 1),)]
         self.assertEqual([it.ours for it in warned], ["accepted"])
-        self.assertEqual(len(records.contents(record, clone, Repository(sdk))), len(record.lines))
+        inputs, _ = collect(clone, base, commit, Repository(sdk), head)
+        self.assertEqual([it.key for it in record.lines], [it.key for it in inputs])
+        self.assertEqual(records.contents(record, clone, Repository(sdk)), inputs)
+        verdicts = {it.key: (it.base, it.commit, it.ours) for it in record.lines}
+        for text, expected in [
+            (b"NOT-ANY-MORE", ("accepted", "refused", "accepted")),
+            (b"NOT-FOR-US", ("accepted", "accepted", "refused")),
+        ]:
+            self.assertEqual(verdicts[Input("expression", "sql", text).key], expected)
+        # Nothing else is left behind.
+        self.assertEqual({it.name for it in self.folder.iterdir()}, {"ossie", "sdk", "cargo", "a.tsv", "b.tsv"})
         self.assertNotIn(str(self.folder).encode(), found[0])
 
     def test_a_clean_tree_is_needed(self):
@@ -150,6 +180,14 @@ class Records(make.Case):
                 self.assertIn("has changes", done.stderr)
                 make.git(sdk, "stash", "-q", "-u")
         self.assertFalse((self.folder / "a.tsv").exists())
+
+    def test_write_new(self):
+        file = self.folder / "a.tsv"
+        records.write_new(file, b"a\n")
+        self.assert_stops("is there already", records.write_new, file, b"b\n")
+        self.assertEqual(file.read_bytes(), b"a\n")
+        self.assert_stops("cannot write", records.write_new, self.folder / "no/a.tsv", b"")
+        self.assertEqual([it.name for it in self.folder.iterdir()], ["a.tsv"])
 
     def test_nothing_is_overwritten(self):
         clone, _, commit, sdk = self.repositories()

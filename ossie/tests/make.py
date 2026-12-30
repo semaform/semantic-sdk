@@ -92,8 +92,13 @@ class Case(unittest.TestCase):
         self.folder = Path(temporary.name).resolve()
 
     def run_script(self, script: Path, *arguments: object, **options) -> subprocess.CompletedProcess:
+        # Not in the checkout, where `commit` would add it.
+        environment = os.environ | {"CARGO_TARGET_DIR": str(self.folder / "cargo")}
         return subprocess.run(
-            ["sh", str(script), *map(str, arguments)], capture_output=True, text=True, **options
+            ["sh", str(script), *map(str, arguments)],
+            capture_output=True,
+            text=True,
+            **{"env": environment} | options,
         )
 
 
@@ -140,7 +145,7 @@ def sdk(folder: Path, commit_of_ossie: str) -> Path:
             f"{NAMES}/upstream.json": "{}\n",
             f"{TOOLS}/edge_cases.txt": "# ours\na - b\n",
             f"{TOOLS}/examples.txt": "order_id\n",
-            "crates/semaform-expr/tests/reference.tsv": "# ours\nBAD\tKNOWN x\t\nBAD\tKNOWN '\\\\'\t\nOK\ta - b\t(- a b)\n",
+            "crates/semaform-expr/tests/reference.tsv": f"# ossie: {commit_of_ossie}\nBAD\tKNOWN x\t\nBAD\tKNOWN '\\\\'\t\nOK\ta - b\t(- a b)\n",
             **{
                 str(path.relative_to(ROOT)): path.read_bytes()
                 for pattern in ["py/*.py", "*.sh", "requirements.txt"]

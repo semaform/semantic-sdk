@@ -1,5 +1,8 @@
 """Tests of clone.py."""
 
+import os
+from unittest import mock
+
 import make
 from clone import Clone, Repository, Stop
 
@@ -122,6 +125,8 @@ class Clones(make.Case):
         make.commit(clone.path, {"README.md": "Ossie 3\n"})
         self.assertEqual(clone.read("main", "README.md"), b"Ossie 3\n")
         self.assertEqual(clone.read(commit, "README.md"), b"Ossie 2\n")
+        self.assertIn("+Ossie 3", clone.diff(base, "main", "README.md"))
+        self.assertEqual(clone.counts(base, "main", "README.md"), (1, 1))
 
     def test_settings_of_the_user_do_not_matter(self):
         clone, base, commit = self.two(**{"README.md": "Ossie 2\n"})
@@ -141,6 +146,9 @@ class Clones(make.Case):
         self.assertEqual(clone.diff(base, commit, "README.md"), before)
         self.assertEqual(clone.counts(base, commit, "README.md"), (1, 1))
         self.assertEqual(clone.commits(base, commit)[0][2], "Change 1")
+        make.write(self.folder, {"home/git/attributes": "* -diff\n"})
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.folder / "home")}):
+            self.assertEqual(clone.diff(base, commit, "README.md"), before)
 
     def test_the_working_tree(self):
         path, hashes = make.ossie(self.folder / "ossie", [make.BASE_FILES])
@@ -152,3 +160,9 @@ class Clones(make.Case):
         self.assertIn("new.md", repository.files(None))
         self.assertNotIn("examples/minimal.yaml", repository.files(None))
         self.assertEqual(repository.read(hashes[0], "README.md"), b"Ossie\n")
+
+    def test_untracked_files_are_changes_whatever_the_settings_are(self):
+        path, _ = make.ossie(self.folder / "ossie", [make.BASE_FILES])
+        make.git(path, "config", "status.showUntrackedFiles", "no")
+        make.write(path, {"new.md": "new\n"})
+        self.assertTrue(Repository(path).has_changes())
