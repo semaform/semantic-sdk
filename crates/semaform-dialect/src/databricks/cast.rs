@@ -181,6 +181,7 @@ impl Walk<'_> {
         );
         Ok(Value {
             is_never_null: false,
+            has_point: digits.after > 0,
             literal: value.known_null(),
             ..Value::of(sql, Type::decimal(digits), &[&value])
         })

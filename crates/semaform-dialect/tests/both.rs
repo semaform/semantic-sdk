@@ -350,6 +350,16 @@ fn a_whole_number_with_a_point_is_no_text() {
         ("field", "CAST(ROUND(5.0, 1) AS VARCHAR)", "ROUND(5.0, 1)"),
         (
             "field",
+            "CAST(CAST(5.0 AS DECIMAL(5, 2)) + 1 AS VARCHAR)",
+            "CAST(5.0 AS DECIMAL(5, 2)) + 1",
+        ),
+        (
+            "field",
+            "CAST(CAST(5 AS DECIMAL(5, 2)) + 1 AS VARCHAR)",
+            "CAST(5 AS DECIMAL(5, 2)) + 1",
+        ),
+        (
+            "field",
             "CAST(COALESCE(quantity, 0.0) AS VARCHAR)",
             "COALESCE(quantity, 0.0)",
         ),
@@ -420,6 +430,16 @@ fn a_point_does_not_matter_in_other_places() {
         ("field", "CAST(DATEADD(day, 1.0, ordered) AS VARCHAR)"),
         ("field", "CAST(LENGTH(LEFT(status, 2.0)) AS VARCHAR)"),
         ("field", "quantity + 5.0"),
+        ("field", "CAST(SIGN(5.0) AS VARCHAR)"),
+        ("field", "CAST(SIGN(quantity + 5.0) AS VARCHAR)"),
+        (
+            "field",
+            "CAST(CAST(units + 5.0 AS DECIMAL(3, 0)) AS VARCHAR)",
+        ),
+        (
+            "dataset_metric",
+            "CAST(APPROX_COUNT_DISTINCT(quantity + 5.0) AS VARCHAR)",
+        ),
         ("dataset_metric", "CAST(COUNT(quantity + 5.0) AS VARCHAR)"),
         (
             "dataset_metric",
@@ -428,5 +448,29 @@ fn a_point_does_not_matter_in_other_places() {
     ] {
         let setting = Setting::new(kind, expression).expect(expression);
         assert_eq!(refusals_of(&setting), [None, None], "{expression}");
+    }
+}
+
+#[test]
+fn a_try_cast_to_a_whole_number_forgets_the_point() {
+    // Snowflake refuses the inner cast, which can fail.
+    let expression = "CAST(TRY_CAST(units + 5.0 AS DECIMAL(3, 0)) AS VARCHAR)";
+    let setting = Setting::new("field", expression).expect(expression);
+    let made = setting.render_databricks().expect(expression);
+    assert!(made.sql.contains("TRY_CAST("), "{}", made.sql);
+}
+
+#[test]
+fn a_sign_keeps_the_digits_of_a_cast() {
+    let setting = |sql: &str| Setting::new("field", sql).expect("a model");
+    let made = setting("-CAST(5 AS DECIMAL(5, 2))");
+    let snow = made.render().expect("SQL");
+    assert_eq!(snow.sql, "CAST('-5' AS NUMBER(5, 2))");
+    let brick = made.render_databricks().expect("SQL");
+    assert_eq!(brick.sql, "CAST('-5' AS DECIMAL(5, 2))");
+    let text = setting("CAST(-CAST(5 AS DECIMAL(5, 2)) AS VARCHAR)");
+    for refused in refusals_of(&text) {
+        let place = &refused.expect("a refusal")[0].0;
+        assert_eq!(place, "DIA002 at -CAST(5 AS DECIMAL(5, 2))");
     }
 }

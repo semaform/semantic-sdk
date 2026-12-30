@@ -40,7 +40,8 @@ impl Value {
         };
         Self {
             can_overflow,
-            has_point: false,
+            // Of a literal, only its digits without zeros are known further on.
+            has_point: digits.after > 0,
             ..made
         }
     }
