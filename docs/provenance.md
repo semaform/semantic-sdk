@@ -13,7 +13,8 @@ on 28 December 2026 that they hold the rights in it. No code was copied from els
 **Apache Ossie.** Both `ossie-f04ba81` folders are unmodified copies from
 <https://github.com/apache/ossie> at commit `f04ba81e3ba6ada74d7f19208af8709bedb10252`, under the
 Apache License 2.0. They have that project's `LICENSE` and `NOTICE`, and a `PROVENANCE.md` that names each
-file. They are used only by tests.
+file. They are used only by tests. `ossie/verify.sh` compares them with that commit, and [ossie.md](ossie.md) says how
+they are brought to another one.
 
 ## semaform-model
 
