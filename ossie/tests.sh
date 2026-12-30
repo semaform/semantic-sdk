@@ -3,8 +3,8 @@
 #
 #   sh ossie/tests.sh [NAME...]
 #
-# A NAME is part of the name of a test. Without names, it runs all tests. It needs the
-# packages in requirements.txt.
+# A NAME is part of the name of a test. Without names, it runs all tests. It needs Git, Cargo,
+# and Python 3.11 or later with the packages in requirements.txt.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)

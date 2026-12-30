@@ -66,8 +66,12 @@ if [ $# -gt 0 ]; then
         for folder in $fixtures; do
             table=$folder/PROVENANCE.md
             [ -f "$root/$table" ] || continue
-            sed -n 's/^| `\([^`]*\)` | `\([^`]*\)` |$/\1	\2/p' "$root/$table" >"$work/files"
-            [ -s "$work/files" ] || problem "$table names no files"
+            sed -n 's/^| *`\([^`]*\)` *| *`\([^`]*\)` *| *$/\1	\2/p' "$root/$table" >"$work/files"
+            # Each file that is there has to be in the table, or nothing would look at it.
+            (cd "$root/$folder" && find . -type f ! -path ./PROVENANCE.md | sed 's|^\./||' | sort) |
+                while IFS= read -r file; do
+                    cut -f 1 "$work/files" | grep -qxF -e "$file" || problem "$table does not say where $file is from"
+                done
             while IFS='	' read -r file path; do
                 there=$(git -C "$clone" --literal-pathspecs ls-tree "$pin" -- "$path" | awk '$2 == "blob" { print $3 }')
                 if [ -z "$there" ]; then

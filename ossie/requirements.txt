@@ -1,0 +1,5 @@
+# What Ossie's validator needs, in the versions that made the recordings. Another version can
+# judge differently, so the scripts accept no other. Change them together with the recordings.
+pyyaml==6.0.5
+jsonschema==4.26.0
+sqlglot==30.41.0
