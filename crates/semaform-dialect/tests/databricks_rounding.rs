@@ -545,6 +545,7 @@ fn zero_needs_no_digit_before_the_point() {
     for expression in [
         "ROUND(CAST(0 AS DECIMAL(2, 2)), 1)",
         "TRUNC(CAST(0 AS DECIMAL(2, 2)), 1)",
+        "ROUND(CAST(0 AS DECIMAL(38, 23)), 0)",
     ] {
         check(expression, &[], "0");
     }
