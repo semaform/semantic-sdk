@@ -956,7 +956,7 @@ test_new_licence() {
 }
 
 test_licences_are_those_of_the_audit() {
-    documented=$(sed -n '/^## Dependencies/,/^## Open/s/^| \([A-Z][A-Za-z0-9.-]*\)[ ,].*/\1/p' "$root/docs/provenance.md" |
+    documented=$(sed -n '/^## Dependencies/,/^## Decisions/s/^| \([A-Z][A-Za-z0-9.-]*\)[ ,].*/\1/p' "$root/docs/provenance.md" |
         grep -v '^Licence$' | LC_ALL=C sort)
     for file in deny about; do
         sed -nE '/^(allow|accepted) = \[/,/^]/s/^    "(.*)",$/\1/p' "$root/release/$file.toml" >"$mine/list" 2>/dev/null
