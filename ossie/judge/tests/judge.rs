@@ -1,8 +1,10 @@
 //! Runs the program as the scripts do.
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use semaform_model::Code;
 use serde_json::{Value, json};
@@ -141,6 +143,45 @@ fn a_missing_file_is_not_judged() {
     assert_eq!(answer["verdict"], "not judged");
     let message = answer["message"].as_str().expect("a text");
     assert!(!message.is_empty() && !message.contains("/no/such"));
+}
+
+#[test]
+fn a_file_that_is_too_large_is_refused_and_not_missing() {
+    let text = format!("{}\n# {}\n", minimal(), "x".repeat(17 << 20));
+    assert_eq!(document("large.yaml", &text)["verdict"], "refused");
+}
+
+#[test]
+fn each_request_is_answered_before_the_next() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ossie-judge"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("it starts");
+    let mut input = child.stdin.take().expect("its input");
+    let output = BufReader::new(child.stdout.take().expect("its output"));
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        for line in output.lines() {
+            send.send(line).expect("the test listens");
+        }
+    });
+    let mut found = Vec::new();
+    for id in ["a", "b"] {
+        writeln!(
+            input,
+            "{}",
+            json!({"id": id, "kind": "expression", "text": "x"})
+        )
+        .expect("it reads");
+        found.push(receive.recv_timeout(Duration::from_secs(20)));
+    }
+    child.kill().expect("it runs");
+    child.wait().expect("it ends");
+    for (id, line) in ["a", "b"].iter().zip(found) {
+        let line = line.expect("an answer in time").expect("a line");
+        assert!(line.contains(&format!("\"id\":\"{id}\"")), "{line}");
+    }
 }
 
 #[test]

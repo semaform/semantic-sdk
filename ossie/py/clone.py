@@ -1,0 +1,166 @@
+"""Reads Git repositories without changing them."""
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+ADDRESS = re.compile(r"(https://github\.com/|git@github\.com:)apache/ossie(\.git)?/?")
+ENVIRONMENT = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    # A clone that was made without the files would fetch and store them.
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_OPTIONAL_LOCKS": "0",
+    "GIT_TERMINAL_PROMPT": "0",
+    "LC_ALL": "C",
+}
+# Set for each command, since a repository can have settings of its own.
+DIFF = [
+    "-c",
+    "core.quotePath=true",
+    "-c",
+    "diff.suppressBlankEmpty=false",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--full-index",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--inter-hunk-context=0",
+]
+
+
+class Stop(Exception):
+    """Nothing more can be done. The message says to the user why."""
+
+
+class Repository:
+    """A repository. Where a commit is asked for, `None` is the working tree."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path).resolve()
+        self._trees: dict[str, dict[str, str]] = {}
+        if not self.path.is_dir() or self._run("rev-parse", "--git-dir").returncode:
+            raise Stop(f"{path} is not a Git repository")
+
+    def _run(self, *arguments: str, given: bytes | None = None) -> subprocess.CompletedProcess:
+        command = ["git", "-C", str(self.path), "--literal-pathspecs", *arguments]
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        return subprocess.run(command, input=given, env=environment | ENVIRONMENT, capture_output=True)
+
+    def _git(self, *arguments: str, given: bytes | None = None) -> bytes:
+        done = self._run(*arguments, given=given)
+        if done.returncode:
+            problem = done.stderr.decode(errors="replace").strip()
+            raise Stop(f"git {arguments[0]} failed in {self.path}: {problem}")
+        return done.stdout
+
+    def _tree(self, commit: str) -> dict[str, str]:
+        """The hash of each regular file. Links and submodules are left out."""
+        if commit not in self._trees:
+            tree = {}
+            for entry in self._git("ls-tree", "-r", "-z", commit).split(b"\0"):
+                if entry:
+                    about, path = entry.split(b"\t", 1)
+                    mode, _, found = about.decode().split(" ")
+                    if mode.startswith("100"):
+                        tree[os.fsdecode(path)] = found
+            self._trees[commit] = tree
+        return self._trees[commit]
+
+    def resolve(self, name: str) -> str:
+        """The full hash of what the user named."""
+        done = self._run("rev-parse", "--verify", "--quiet", "--end-of-options", f"{name}^{{commit}}")
+        if done.returncode:
+            raise Stop(f"there is no commit `{name}` in {self.path}")
+        return done.stdout.decode().strip()
+
+    def files(self, commit: str | None) -> list[str]:
+        if commit is not None:
+            return sorted(self._tree(commit))
+        names = self._git("ls-files", "-z", "-co", "--exclude-standard").split(b"\0")
+        there = {os.fsdecode(name) for name in names if name}
+        return sorted(name for name in there if (self.path / name).is_file())
+
+    def read(self, commit: str | None, path: str) -> bytes | None:
+        if commit is None:
+            file = self.path / path
+            return file.read_bytes() if file.is_file() else None
+        found = self._tree(commit).get(path)
+        return None if found is None else self._git("cat-file", "blob", found)
+
+    def top(self, commit: str) -> list[str]:
+        """The names at the root."""
+        names = self._git("ls-tree", "-z", "--name-only", commit).split(b"\0")
+        return sorted(os.fsdecode(name) for name in names if name)
+
+    def extract(self, commit: str, folder: Path) -> None:
+        """Writes the files of a commit into a new folder."""
+        tree = self._tree(commit)
+        output = self._git("cat-file", "--batch", given="".join(f"{it}\n" for it in tree.values()).encode())
+        at = 0
+        for path in tree:
+            end = output.index(b"\n", at)
+            size = int(output[at:end].split()[2])
+            file = folder / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(output[end + 1 : end + 1 + size])
+            at = end + 1 + size + 1
+
+    def diff(self, before: str, after: str, path: str) -> str:
+        return self._git(*DIFF, "--unified=3", before, after, "--", path).decode(errors="replace")
+
+    def counts(self, before: str, after: str, path: str) -> tuple[int, int]:
+        """The number of lines added and removed. A file that is not text counts as none."""
+        lines = self._git(*DIFF, "--numstat", before, after, "--", path).decode().splitlines()
+        numbers = [[0 if it == "-" else int(it) for it in line.split("\t")[:2]] for line in lines]
+        return sum(it[0] for it in numbers), sum(it[1] for it in numbers)
+
+    def commits(self, before: str, after: str, path: str | None = None) -> list[tuple[str, str, str]]:
+        """The hash, date and title of each commit after `before`, oldest first."""
+        what = [f"{before}..{after}"] + (["--", path] if path else [])
+        output = self._git(
+            "log", "--reverse", "--topo-order", "--no-show-signature", "--no-color", "-z",
+            "--format=%H%x09%cs%x09%s", *what,
+        )  # fmt: skip
+        entries = output.decode(errors="replace").split("\0")
+        return [tuple(entry.split("\t", 2)) for entry in entries if entry]
+
+    def is_ancestor(self, before: str, after: str) -> bool:
+        return self._run("merge-base", "--is-ancestor", before, after).returncode == 0
+
+    def has_changes(self) -> bool:
+        return bool(self._git("status", "--porcelain"))
+
+
+class Clone(Repository):
+    """The user's clone of Ossie."""
+
+    def check(self, base: str, commit: str) -> None:
+        """Finds mistakes. It cannot prove who merged a commit, since a clone can be changed."""
+        remotes = []
+        for name in self._git("remote").decode().split():
+            address = self._run("config", "--get", f"remote.{name}.url").stdout.decode().strip()
+            if ADDRESS.fullmatch(address):
+                remotes.append(name)
+        if not remotes:
+            raise Stop(f"{self.path} has no remote https://github.com/apache/ossie")
+        branches = [f"refs/remotes/{name}/main" for name in remotes]
+        branches = [it for it in branches if not self._run("rev-parse", "--verify", "--quiet", it).returncode]
+        if not branches:
+            raise Stop(f"{self.path} has no branch `main` of Apache. Fetch it first")
+        is_shallow = self._git("rev-parse", "--is-shallow-repository").strip() == b"true"
+        missing = b"" if is_shallow else self._git(
+            "rev-list", "--objects", "--no-walk", "--missing=print", base, commit
+        )  # fmt: skip
+        if is_shallow or any(line.startswith(b"?") for line in missing.splitlines()):
+            raise Stop(f"{self.path} lacks files or commits, and nothing is fetched here. Make a full clone")
+        if not any(self.is_ancestor(commit, it) for it in branches):
+            raise Stop(f"{commit} is not in the branch `main` of Apache, as it was last fetched")
+        if base == commit or not self.is_ancestor(base, commit):
+            raise Stop(f"{commit} does not come after {base}")

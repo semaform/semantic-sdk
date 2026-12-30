@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use semaform_expr::{CheckLimits, ResolveLimits, check_with, parse_text, resolve_with};
-use semaform_model::{LoadLimits, LoadOptions, Severity, load_path_with};
+use semaform_model::{Code, LoadLimits, LoadOptions, Severity, load_path_with};
 use serde_json::{Value, json};
 
 /// What was found, and why nothing can be said if that is so.
@@ -80,9 +80,6 @@ macro_rules! add {
 }
 
 fn document(path: &Path) -> Found {
-    if std::fs::read(path).is_err() {
-        return Found::not_judged("the file cannot be read");
-    }
     let mut found = Found::default();
     let limits = LoadLimits::default()
         .with_max_errors(NonZeroUsize::MAX)
@@ -90,6 +87,10 @@ fn document(path: &Path) -> Found {
     let loaded = match load_path_with(path, &LoadOptions::with_limits(limits)) {
         Ok(loaded) => loaded,
         Err(error) => {
+            let mut all = error.report.diagnostics.iter();
+            if all.any(|it| it.code == Code::ReadFailed) {
+                return Found::not_judged("the file cannot be read");
+            }
             add!(found, error.report);
             return found;
         }

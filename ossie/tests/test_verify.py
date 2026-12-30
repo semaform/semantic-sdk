@@ -6,9 +6,9 @@ from pathlib import Path
 
 import make
 
-PIN = "f04ba81e3ba6ada74d7f19208af8709bedb10252"
+PIN = make.pin(make.ROOT)
 # One digit is different.
-WRONG = "e" + PIN[1:]
+WRONG = ("0" if PIN[0] != "0" else "1") + PIN[1:]
 MODEL, EXPR = "crates/semaform-model/tests", "crates/semaform-expr/tests"
 FIXTURES = [f"{MODEL}/fixtures/ossie-{PIN[:7]}", f"{EXPR}/fixtures/ossie-{PIN[:7]}"]
 MENTIONS = [
@@ -98,7 +98,7 @@ class Verify(make.Case):
 
     def test_a_path_to_an_old_folder_is_found(self):
         # Put together here, since verify.sh would find it in this file.
-        text = "see tests/fixtures/ossie-" + "1" * 7 + "/examples\n"
+        text = f"see tests/fixtures/ossie-{WRONG[:7]}/examples\n"
         for name, status in [
             ("docs/new.md", 1),
             ("ossie/reports/x.md", 0),
@@ -138,6 +138,23 @@ class Verify(make.Case):
         self.assertEqual(done.returncode, 1)
         self.assertIn("examples/none.json", done.stderr)
 
+    def test_a_row_that_is_written_differently_is_still_compared(self):
+        clone = self.upstream()
+        self.pin_to(make.git(clone, "rev-parse", "HEAD"))
+        folder = sorted((self.sdk / MODEL / "fixtures").glob("ossie-*"))[0]
+        table = folder / "PROVENANCE.md"
+        before = table.read_text()
+        row = "| `examples/minimal.yaml` | `examples/minimal.yaml` |"
+        self.assertIn(row, before)
+        with (folder / "examples/minimal.yaml").open("a") as file:
+            file.write(" ")
+        for changed in [row + "  ", row.replace("| `", "|  `"), row.replace("`examples", "examples"), ""]:
+            with self.subTest(changed):
+                table.write_text(before.replace(row, changed))
+                done = self.verify(clone)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("examples/minimal.yaml", done.stderr)
+
     def test_a_table_without_files(self):
         clone = self.upstream()
         self.pin_to(make.git(clone, "rev-parse", "HEAD"))
@@ -145,7 +162,7 @@ class Verify(make.Case):
             table.write_text(table.read_text().replace("| `", "| "))
         done = self.verify(clone)
         self.assertEqual(done.returncode, 1)
-        self.assertIn("names no files", done.stderr)
+        self.assertIn("does not say where", done.stderr)
 
     def test_a_clone_without_the_pin(self):
         done = self.verify(self.upstream())
@@ -166,8 +183,7 @@ class Verify(make.Case):
 
 class Runner(make.Case):
     def test_tests_leave_no_files(self):
-        if (make.ROOT / "ossie/py").exists():
-            shutil.copytree(make.ROOT / "ossie/py", self.folder / "ossie/py")
+        shutil.copytree(make.ROOT / "ossie/py", self.folder / "ossie/py")
         make.write(
             self.folder,
             {
