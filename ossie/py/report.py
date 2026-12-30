@@ -4,11 +4,12 @@ import json
 import re
 import shlex
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 
 from clone import Clone, Repository, Stop
 from groups import AGREED, KNOWN, NEW, Row, contradictions, group, ossie_changed
-from inputs import Input
+from inputs import FOLDERS, OTHER_KIND, Input
 from judges import NOT_JUDGED, Verdict
 
 SCHEMA = "core-spec/ossie-schema.json"
@@ -169,6 +170,8 @@ def write(
     contradicted = [it for it in rows if contradictions(it)]
     files = clone.changed(base, commit, "core-spec/")
     to_read = clone.commits(base, commit, *TO_READ)
+    places = _other_places(clone, base, commit)
+    touched = sum(number > 0 for _, number in places)
 
     lines = ["# What changed in Ossie", ""]
     if head.base_version != head.commit_version:
@@ -204,6 +207,8 @@ def write(
         total("Lists that contradict a judge", len(contradicted), _count(len(contradicted), "expression")),
         f"- Agreed: {_count(len(groups[AGREED]), 'input')}, {new_agreed} of them new at COMMIT",
         total("Other changes to read", len(to_read), _count(len(to_read), "commit")),
+        f"- Not compared: {_count(touched, 'other place')} with commits, "
+        f"{_count(len(left_out), 'file')} in `compliance` and `examples`",
         total("Known differences", len(groups[KNOWN]), _count(len(groups[KNOWN]), "known difference")),
         "",
         "## Changes in the format",
@@ -221,7 +226,7 @@ def write(
     lines += _or_nothing([f"- {name_of(it.input)}: {', '.join(contradictions(it))}" for it in contradicted])
     lines += ["## Other changes to read", ""]
     lines += _or_nothing([f"- {_short(it)} {code(title)}" for it, _, title in to_read])
-    lines += ["## Not compared", "", *_not_compared(clone, base, commit, left_out)]
+    lines += ["## Not compared", "", *_not_compared(clone, base, commit, places, left_out)]
     lines += ["### Not judged", ""]
     lines += _or_nothing(
         [line for it in groups[NOT_JUDGED] for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]]
@@ -256,18 +261,46 @@ def _format(clone: Clone, base: str, commit: str, changed: list[str]) -> list[st
     return lines
 
 
-def _not_compared(clone: Clone, base: str, commit: str, left_out: list[tuple[str, str, str]]) -> list[str]:
+def _other_places(clone: Clone, base: str, commit: str) -> list[tuple[str, int]]:
+    """What no other section covers at the top of Ossie's repository, with the number of commits."""
     covered = {"core-spec", *TO_READ}
-    origins = {"base": "BASE", "commit": "COMMIT", "base and commit": "BASE and COMMIT"}
     others = sorted({*clone.top(base), *clone.top(commit)} - covered, key=lambda it: (it != "extensions", it))
+    return [(it, len(clone.commits(base, commit, it))) for it in others]
+
+
+def _files_left_out(clone: Clone, base: str, commit: str, left_out: list[tuple[str, str, str]]) -> list[str]:
+    """Each file by name, but only the number of those of another kind that did not change."""
+    origins = {"base": "BASE", "commit": "COMMIT", "base and commit": "BASE and COMMIT"}
+    changed = set(clone.changed(base, commit, *(f"{it}/" for it in FOLDERS)))
+    lines, same = [], Counter()
+    for path, why, at in left_out:
+        if why == OTHER_KIND and path not in changed:
+            folder, name = path.split("/", 1)[0], path.rsplit("/", 1)[-1]
+            same[folder, name.rsplit(".", 1)[-1] if "." in name else ""] += 1
+            continue
+        end = ", and changed" if path in changed and at == "base and commit" else ""
+        lines.append(f"- {code(path)}: {why} ({origins[at]}){end}")
+    for (folder, ending), number in sorted(same.items()):
+        what = code(f".{ending}") if ending else "without an ending"
+        lines.append(f"- {_count(number, 'unchanged file')} {what} in {code(folder)}")
+    return lines
+
+
+def _not_compared(
+    clone: Clone,
+    base: str,
+    commit: str,
+    places: list[tuple[str, int]],
+    left_out: list[tuple[str, str, str]],
+) -> list[str]:
     return [
         "The meaning of expressions, and the results of compliance queries. A meaning can change",
         "without any verdict changing, so the changed documents above have to be read.",
         "",
         "At the top of Ossie's repository, with the number of commits that touch it:",
         "",
-        *_or_nothing([f"- {code(it)}: {len(clone.commits(base, commit, it))}" for it in others]),
-        "Files in `compliance` and `examples` that are no models:",
+        *_or_nothing([f"- {code(it)}: {number}" for it, number in places]),
+        "Files in `compliance` and `examples` that were not judged:",
         "",
-        *_or_nothing([f"- {code(path)}: {why} ({origins[at]})" for path, why, at in left_out]),
+        *_or_nothing(_files_left_out(clone, base, commit, left_out)),
     ]

@@ -13,6 +13,7 @@ OUR_LISTS = [
     "crates/semaform-expr/tests/tools/edge_cases.txt",
     "crates/semaform-expr/tests/tools/examples.txt",
 ]
+OTHER_KIND = "is neither YAML nor JSON"
 FORMATS = {"json": "json", "yaml": "yaml", "yml": "yaml"}
 
 
@@ -86,7 +87,10 @@ def _of_ossie(clone: Repository, at: str) -> tuple[list[tuple[str, str, bytes, s
         models = 0
         for path in clone.files(at):
             format = format_of(path)
-            if not path.startswith(f"{folder}/") or format is None:
+            if not path.startswith(f"{folder}/") or path in LISTS:
+                continue
+            if format is None:
+                left_out.append((path, OTHER_KIND))
                 continue
             content = clone.read(at, path)
             why = why_no_model(content, format)
@@ -97,6 +101,8 @@ def _of_ossie(clone: Repository, at: str) -> tuple[list[tuple[str, str, bytes, s
                 models += 1
         if not models:
             raise Stop(f"`{folder}` has no model at {at}, so nothing can be compared")
+        links = [path for path in clone.others(at) if path.startswith(f"{folder}/")]
+        left_out += [(path, "is a link or a submodule") for path in links]
     return found, left_out
 
 

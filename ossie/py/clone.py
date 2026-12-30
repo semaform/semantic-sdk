@@ -50,6 +50,7 @@ class Repository:
     def __init__(self, path: Path) -> None:
         self.path = Path(path).resolve()
         self._trees: dict[str, dict[str, str]] = {}
+        self._others: dict[str, dict[str, str]] = {}
         self._bare: tempfile.TemporaryDirectory | None = None
         if not self.path.is_dir() or self._run("rev-parse", "--git-dir").returncode:
             raise Stop(f"{path} is not a Git repository")
@@ -78,18 +79,17 @@ class Repository:
         return self._git(f"--git-dir={self._bare.name}", *DIFF, option, before, after, "--", path)
 
     def _tree(self, commit: str) -> dict[str, str]:
-        """The hash of each regular file. Links and submodules are left out."""
+        """The hash of each regular file. Links and submodules are in `_others`."""
         if not HASH.fullmatch(commit):
             commit = self.resolve(commit)
         if commit not in self._trees:
-            tree = {}
+            tree, others = {}, {}
             for entry in self._git("ls-tree", "-r", "-z", commit).split(b"\0"):
                 if entry:
                     about, path = entry.split(b"\t", 1)
                     mode, _, found = about.decode().split(" ")
-                    if mode.startswith("100"):
-                        tree[os.fsdecode(path)] = found
-            self._trees[commit] = tree
+                    (tree if mode.startswith("100") else others)[os.fsdecode(path)] = found
+            self._trees[commit], self._others[commit] = tree, others
         return self._trees[commit]
 
     def resolve(self, name: str) -> str:
@@ -105,6 +105,12 @@ class Repository:
         names = self._git("ls-files", "-z", "-co", "--exclude-standard").split(b"\0")
         there = {os.fsdecode(name) for name in names if name}
         return sorted(name for name in there if (self.path / name).is_file())
+
+    def others(self, commit: str) -> list[str]:
+        """The links and submodules, which are not read."""
+        commit = self.resolve(commit)
+        self._tree(commit)
+        return sorted(self._others[commit])
 
     def read(self, commit: str | None, path: str) -> bytes | None:
         if commit is None:
@@ -158,7 +164,8 @@ class Repository:
 
     def changed(self, before: str, after: str, *places: str) -> list[str]:
         """The files that differ. A place is a file, or a folder with a slash at its end."""
-        old, new = self._tree(self.resolve(before)), self._tree(self.resolve(after))
+        before, after = self.resolve(before), self.resolve(after)
+        old, new = (self._tree(it) | self._others[it] for it in (before, after))
         differ = {path for path, _ in old.items() ^ new.items()}
         return sorted(
             path for path in differ if any(path == it or it[-1] == "/" and path.startswith(it) for it in places)
