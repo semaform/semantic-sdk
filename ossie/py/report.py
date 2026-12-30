@@ -121,11 +121,11 @@ def _or_nothing(lines: list[str]) -> list[str]:
 class Reasons:
     """What is written in our repository about a difference."""
 
-    def __init__(self, sdk: Repository, base: str) -> None:
-        self.sdk = sdk
+    def __init__(self, sdk: Repository, at: str | None, base: str) -> None:
+        self.sdk, self.at = sdk, at
         self.grammar = {}
         self.grammar_is_of = "a commit that is not named"
-        for line in (sdk.read(None, REFERENCE) or b"").decode().split("\n"):
+        for line in (sdk.read(at, REFERENCE) or b"").decode().split("\n"):
             verdict, _, rest = line.partition("\t")
             if line.startswith("# ossie: "):
                 of = line.removeprefix("# ossie: ")
@@ -146,16 +146,22 @@ class Reasons:
         return "; ".join(code(it) for it in found if it) or NO_REASON
 
     def _of_case(self, path: str) -> str | None:
-        expected = self.sdk.read(None, path.rsplit(".", 1)[0] + ".expect.json")
+        expected = self.sdk.read(self.at, path.rsplit(".", 1)[0] + ".expect.json")
         if expected is not None:
             return json.loads(expected).get("reason")
-        lines = self.sdk.read(None, path).decode(errors="replace").split("\n")
+        lines = self.sdk.read(self.at, path).decode(errors="replace").split("\n")
         return next((it.partition("differs:")[2].strip() for it in lines if it.startswith("#! differs:")), None)
 
 
 def write(
-    head: Head, clone: Clone, sdk: Repository, rows: list[Row], left_out: list[tuple[str, str, str]]
+    head: Head,
+    clone: Clone,
+    sdk: Repository,
+    at: str | None,
+    rows: list[Row],
+    left_out: list[tuple[str, str, str]],
 ) -> str:
+    """The report. `at` is the commit of ours that was judged, or `None` for the working tree."""
     base, commit = head.base, head.commit
     rows = sorted(rows, key=_order)
     groups = {name: [it for it in rows if group(it) == name] for name in (NOT_JUDGED, AGREED, NEW, KNOWN)}
@@ -221,7 +227,7 @@ def write(
         [line for it in groups[NOT_JUDGED] for line in [f"- {name_of(it.input)}", *_all_verdicts(it)]]
     )
     lines += ["## Known differences", ""]
-    reasons = Reasons(sdk, base)
+    reasons = Reasons(sdk, at, base)
     lines += _or_nothing(
         [
             f"- {name_of(it.input)}: Ossie {it.commit.says} it, we {it.ours.says} it; {reasons.of(it)}"

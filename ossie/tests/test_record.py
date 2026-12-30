@@ -168,6 +168,19 @@ class Records(make.Case):
         self.assertEqual({it.name for it in self.folder.iterdir()}, {"ossie", "sdk", "cargo", "a.tsv", "b.tsv"})
         self.assertNotIn(str(self.folder).encode(), found[0])
 
+    def test_a_checkout_without_some_files(self):
+        path, (base, commit) = make.ossie(
+            self.folder / "ossie",
+            [make.BASE_FILES | {"validation/validate.py": make.validator(("KNOWN",))}, {"README.md": "2\n"}],
+        )
+        sdk, name = make.sdk(self.folder / "sdk", base), f"{make.NAMES}/name.yaml"
+        make.commit(sdk, {name: "#! differs: it is known\n" + make.MODEL + "# KNOWN\n"})
+        make.git(sdk, "update-index", "--skip-worktree", name)
+        (sdk / name).unlink()
+        done = self.compare(sdk, Clone(path), commit, self.folder / "a.tsv")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("`it is known`", done.stdout)
+
     def test_a_clean_tree_is_needed(self):
         clone, _, commit, sdk = self.repositories()
         # Not reached, as nothing is judged.
