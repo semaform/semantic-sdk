@@ -26,8 +26,9 @@ export SEMAFORM_PRIVATE_WORDS=/path/to/words
 ## 1. Version and change log
 
 First compare the supported commit of Apache Ossie with the present one, as [ossie.md](ossie.md) says, and make the
-recordings again with `sh ossie/verify.sh --recordings`. The owner decides by the report whether this release
-waits for a move to a later commit. If it does, that is a pull request of its own.
+recordings again with `sh ossie/verify.sh --recordings ~/ossie`. The owner decides by the report whether this release
+waits for a move to a later commit. If it does, that is a pull request of its own. There is no report if Ossie has
+no later commit.
 
 Then, like any other change, by a pull request:
 

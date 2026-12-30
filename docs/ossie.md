@@ -11,10 +11,14 @@ facts for that decision. They change nothing here and nothing in Ossie's reposit
 ## Use only a clone that you trust
 
 `compare.sh`, `moved.sh` and `verify.sh --recordings` **run Python code from the clone of Ossie that you
-give them**, as your user. Make the clone yourself from Apache's address, and fetch it yourself. The scripts
-look at the address of the remote and at its branch `main`. That finds a mistake, such as a commit of a
-fork. It proves nothing, because whoever can write to a clone can change both. The code gets a temporary home and none of your
-environment variables but `PATH`. That is care, and no sandbox.
+give them**, as your user. Make the clone yourself from Apache's address, and fetch it yourself.
+
+`compare.sh` and `moved.sh` look at the address of the remote and at its branch `main`. That finds a mistake,
+such as a commit of a fork. It proves nothing, because whoever can write to a clone can change both. They give the
+code a temporary home and none of your environment variables but `PATH`. That is care, and no sandbox.
+
+`verify.sh --recordings` and the recording tools do neither. They run the code of the pin with your whole environment, so
+do not have credentials in it.
 
 ## What you need
 
@@ -43,7 +47,8 @@ git -C ~/ossie fetch origin
 sh ossie/compare.sh ~/ossie origin/main >~/report.md
 ```
 
-This compares the pin, called BASE in the report, with a later commit, called COMMIT. The status is 0 if there is a report,
+This compares the pin, called BASE in the report, with a later commit, called COMMIT. If it says that COMMIT does not
+come after the pin because both are the same, the pin is up to date, and there is nothing to compare. The status is 0 if there is a report,
 whatever it says. The same commits and tools give the same report.
 
 It judges documents and expressions three times: by Ossie's validator at BASE, by the one at COMMIT, and by our
@@ -135,8 +140,8 @@ Start the branch from `main` after the record is merged.
 
 1. Rename both folders `tests/fixtures/ossie-…`. Copy the files that each `PROVENANCE.md` lists again, add new
    examples, and bring `examples.txt` in line with them. `LICENSE` and `NOTICE` can have changed too.
-2. Change `SPEC_COMMIT`, `SUPPORTED_VERSION` if the format has a new version, and each place that `sh ossie/verify.sh ~/ossie`
-   then names.
+2. Change `SPEC_COMMIT` and each place that `sh ossie/verify.sh ~/ossie` then names. If the format has a new version, also
+   `SUPPORTED_VERSION` and every place that `git grep -F` finds for the old one, such as the readmes and their examples.
 3. Make the recordings again. Read what changed in each, not only whether the tests pass:
 
    ```sh
@@ -158,11 +163,22 @@ Start the branch from `main` after the record is merged.
 
    ```sh
    sh ossie/verify.sh --recordings ~/ossie
-   sh release/check.sh
+   sh release/check.sh --allow-dirty
    sh ossie/moved.sh ~/ossie "ossie/reports/$theirs/$ours.tsv" --draft
    ```
 
+   Write the reasons, as described below.
+
 7. Write the change log, `docs/provenance.md` and `docs/compatibility.md`, and choose our version by the table above.
+
+8. Commit, and make the last check with what is on `main` by then:
+
+   ```sh
+   git fetch origin
+   sh ossie/moved.sh ~/ossie "ossie/reports/$theirs/$ours.tsv"
+   ```
+
+   The status has to be 0. If it says that something changed since the record was made, a new record is needed.
 
 If a move does not work out, drop the branch.
 
@@ -210,7 +226,8 @@ sh ossie/verify.sh ~/ossie
 sh ossie/verify.sh --recordings ~/ossie
 ```
 
-The first finds every mention of another commit. The second also compares our copies of Ossie's files with the
+The first looks at the places that have to name the pin: the recording tools and what they wrote, both `PROVENANCE.md`,
+`docs/compatibility.md` and `docs/provenance.md`. It also finds each path to a folder `ossie-…` of another commit. The second also compares our copies of Ossie's files with the
 pin, byte for byte. CI runs both, and no code from Ossie. The third also makes the five recordings again. Run it
 when the pin, a tool or `ossie/requirements.txt` changes.
 
