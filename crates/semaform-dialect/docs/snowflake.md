@@ -38,7 +38,7 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `date-casts` | documented | <https://docs.snowflake.com/en/sql-reference/data-type-conversion> | "converting a DATE value to a TIMESTAMP_NTZ value causes the hour, minute, second, and fractional seconds to be set to 0." | 2026-12-29 |
 | `offset-comparisons` | documented | <https://docs.snowflake.com/en/sql-reference/data-types-datetime> | "TIMESTAMP_TZ values are compared based on their times in UTC." | 2026-12-29 |
 | `mixed-types` | open | - | Whether and how operands of different kinds are converted depends on where they stand | - |
-| `local-timestamps` | open | - | How two `TIMESTAMP_LTZ` are compared. They are "performed in the current session's time zone" | - |
+| `local-timestamps` | open | <https://docs.snowflake.com/en/sql-reference/data-types-datetime> | How two `TIMESTAMP_LTZ` are compared. All operations are "performed in the current session's time zone" | 2026-12-30 |
 | `offset-timestamps` | open | - | What `CASE` and functions do with values of different offsets | - |
 | `current-time` | open | - | Whose day it is. The portable language does not say, and the session's time zone decides in Snowflake | - |
 | `measures` | open | - | A Semantic View has no name for a measure of its source | - |

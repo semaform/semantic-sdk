@@ -29,7 +29,12 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
             "{row}"
         );
         assert!(quote.len() > 5, "{row}");
-        if state != "open" {
+        // A quote names its page, also if the rule is open.
+        assert!(
+            !quote.contains('"') || url.starts_with("<https://"),
+            "{row}"
+        );
+        if state != "open" || url != "-" {
             let date = date.trim_end_matches(" |");
             let is_digit = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
             assert!(date.len() == 10 && date.split('-').all(is_digit), "{row}");
