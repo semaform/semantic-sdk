@@ -2,11 +2,28 @@
 # Checks that everything here is of the Apache Ossie commit that the crates support.
 #
 #   sh ossie/verify.sh [CLONE]
+#   sh ossie/verify.sh --recordings CLONE
 #
 # Without a CLONE it checks that all places name the commit of `SPEC_COMMIT`. With one, which
 # has to have that commit, it also compares our copies of Ossie's files with it. The contents
 # of the files need not be in the clone, since Git's hashes are compared.
+#
+# With --recordings it also makes the five recorded files again and shows what differs, apart
+# from the versions of the tools. This runs Ossie's validator from CLONE, which has to be a full
+# clone that you trust. It needs the network, Java 21, and Python with requirements.txt.
 set -eu
+
+recordings=
+if [ "${1:-}" = --recordings ]; then
+    recordings=yes
+    shift
+fi
+case $#$recordings:${1:-} in
+    [01]:-* | 1yes:-* | 0yes:* | [2-9]*)
+        echo "usage: verify.sh [CLONE], or verify.sh --recordings CLONE" >&2
+        exit 2
+        ;;
+esac
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -83,6 +100,50 @@ if [ $# -gt 0 ]; then
                 fi
             done <"$work/files"
         done
+    fi
+fi
+
+# Prints a recording without the versions of the tools. Only these are left out. Their names stay,
+# so that a field that is gone is found.
+without_versions() {
+    case $1 in
+        *.json) sed -E 's/^( *"(python|pyyaml|jsonschema|sqlglot|unicode)": )"[^"]*"/\1/' "$2" ;;
+        */yaml11_scalars.tsv) sed '1s/^# Python .*, PyYAML .*$/# Python, PyYAML/' "$2" ;;
+        */reference.tsv) sed 's/^# java: .*/# java:/' "$2" ;;
+        *) cat "$2" ;;
+    esac
+}
+
+# Runs the command after the name of a recorded file, which has to print the same.
+record() {
+    file=$1
+    shift
+    if ! "$@" >"$work/new" 2>"$work/errors"; then
+        problem "$file cannot be recorded again: $(cat "$work/errors")"
+        return
+    fi
+    without_versions "$file" "$root/$file" >"$work/recorded"
+    without_versions "$file" "$work/new" >"$work/again"
+    if ! diff -u "$work/recorded" "$work/again" >"$work/diff"; then
+        problem "$file is not what the tool records now:"
+        sed 1,2d "$work/diff" >>"$work/problems"
+    fi
+}
+
+if [ -n "$recordings" ] && [ ! -s "$work/problems" ]; then
+    # The tools need a checkout, and CLONE stays as it is.
+    ossie=$work/ossie
+    if ! { git clone -q --no-checkout "$clone" "$ossie" && git -C "$ossie" checkout -q --detach "$pin"; } \
+        2>"$work/errors"; then
+        problem "$clone cannot be checked out at $pin: $(cat "$work/errors")"
+    else
+        upstream="$root/$model/tools/record_upstream.py"
+        record "$model/fixtures/yaml11_scalars.tsv" python3 -I -B "$upstream" scalars
+        record "$model/cases/upstream.json" python3 -I -B "$upstream" verdicts "$ossie"
+        record "$expr/names/upstream.json" python3 -I -B "$root/$expr/tools/record_names.py" "$ossie"
+        record "$expr/fixtures/functions.txt" \
+            python3 -I -B "$root/$expr/tools/list_functions.py" "$ossie/core-spec/expression_language.md"
+        record "$expr/reference.tsv" sh "$root/$expr/tools/record_reference.sh" "$ossie"
     fi
 fi
 
