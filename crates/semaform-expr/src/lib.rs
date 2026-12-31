@@ -205,6 +205,11 @@
 //! all, and a metric that needs it is [`Queryable::Unknown`], unless something else already
 //! blocks it.
 //!
+//! **Only the portable SQL is checked.** A field or metric can also have text for single
+//! dialects beside its `sql`. All types, components and requirements, and what a metric gives
+//! for groups without rows, are about the `sql`. If you use the text of a dialect instead,
+//! nothing here is known about it, also if the `sql` was checked without an error.
+//!
 //! **Blocked metrics are not errors.** A model may declare a metric that no query can use.
 //! [`CheckedMetric::queryable`] says so, and [`Blocker::diagnostic`] gives the error for a
 //! query that needs it.
