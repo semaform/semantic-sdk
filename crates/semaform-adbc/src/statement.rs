@@ -167,7 +167,7 @@ impl Connection {
 ///
 /// Dropping it early ends the statement. A batch can be kept for longer than everything else.
 pub struct Rows<'c> {
-    connection: &'c mut Connection,
+    pub(crate) connection: &'c mut Connection,
     stop: Stop,
     schema: SchemaRef,
     done: bool,
@@ -184,7 +184,13 @@ impl Rows<'_> {
         self.connection.go_on(&self.stop, true)?;
         let running = self.connection.running.as_mut();
         let Some(result) = running.and_then(|running| running.result.as_mut()) else {
-            return Ok(None);
+            // This cannot happen, since nothing else can use the connection meanwhile. But `None`
+            // would say that the result is complete.
+            let message = format!(
+                "The statement on connection {} has ended before all of its result was read",
+                shown(&self.connection.name)
+            );
+            return Err(Error::new(Code::StatementFailed, message).with_may_have_run(true));
         };
         let batch = result.next().transpose();
         // A driver may end a result early when it is cancelled, without an error. So what it
