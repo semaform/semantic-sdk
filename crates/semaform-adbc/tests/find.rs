@@ -137,6 +137,18 @@ fn links_are_followed() {
     }
 }
 
+/// A link to itself cannot be read by anyone, also not by root.
+#[cfg(unix)]
+#[test]
+fn a_path_that_cannot_be_read_is_not_missing() {
+    let folders = folders();
+    let path = folders.a.join("loop.so");
+    std::os::unix::fs::symlink(&path, &path).unwrap();
+    let error = at(&path).unwrap_err();
+    assert_eq!(error.code(), Code::DriverNotFound);
+    assert!(error.message().contains("cannot be read ("), "{error}");
+}
+
 #[test]
 fn not_found() {
     let folders = folders();
