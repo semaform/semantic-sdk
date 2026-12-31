@@ -20,6 +20,8 @@ pub(crate) trait Dialect: Sized + Clone + Debug + 'static {
     type Source<'a>: ?Sized;
     /// How to call the warehouse in a message.
     const NAME: &'static str;
+    /// The bytes that are written around a whole expression. They count towards its limit.
+    const AROUND: usize = 0;
 
     /// The name of a column, and its type in the catalog.
     fn column(

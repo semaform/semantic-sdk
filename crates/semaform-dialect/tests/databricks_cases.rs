@@ -4,9 +4,9 @@ mod common;
 
 use std::collections::HashMap;
 
-use common::Lake;
 use common::cases::*;
-use semaform_dialect::databricks::{self, Type};
+use semaform_dialect::Code;
+use semaform_dialect::databricks::Type;
 
 /// What is written, or the refusals and their whole text.
 fn written(case: &Case) -> (String, String) {
@@ -51,12 +51,27 @@ fn everything_has_the_guard() {
         ("model_metric", "AGG(orders.revenue)"),
     ] {
         let setting = Setting::new(kind, expression).unwrap_or_else(|it| panic!("{it}"));
-        let lake = Lake::of_files(&setting.shop.model);
-        let made = databricks::render(&setting.shop.model, setting.owner, &lake).expect("SQL");
+        let made = setting.render_databricks_whole().expect("SQL");
         let inner = setting.render_databricks().expect("SQL").sql;
         assert_eq!(made.sql, format!("{before}{inner}{after}"));
         assert_eq!(made.sql.matches("TYPEOF").count(), 1, "{expression}");
     }
+}
+
+#[test]
+fn the_guard_counts_towards_the_longest_sql() {
+    // Each backslash is written as two.
+    let around = guard().concat().len() + "''".len();
+    let most = ((1 << 20) - around) / 2;
+    let of = |count: usize| {
+        let expression = format!("'{}'", "\\".repeat(count));
+        let setting = Setting::new("field", &expression).unwrap_or_else(|it| panic!("{it}"));
+        setting.render_databricks_whole()
+    };
+    let longest = of(most).expect("it has room").sql.len();
+    assert!(longest <= 1 << 20 && longest + 2 > 1 << 20, "{longest}");
+    let refused = of(most + 1).expect_err("it is too long");
+    assert_eq!(refused.refusals[0].code, Code::TooLong);
 }
 
 #[test]

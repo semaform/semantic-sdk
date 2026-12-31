@@ -6,6 +6,7 @@ use semaform_expr::{
 };
 
 use super::Source;
+use super::guard;
 use super::types::Type;
 use super::value::Value;
 use super::write::{At, Made, Operand, Walk};
@@ -21,6 +22,7 @@ impl Dialect for Databricks {
     type Type = Type;
     type Source<'a> = dyn Source + 'a;
     const NAME: &'static str = "Databricks";
+    const AROUND: usize = guard::LENGTH;
 
     fn column(
         source: &Self::Source<'_>,
