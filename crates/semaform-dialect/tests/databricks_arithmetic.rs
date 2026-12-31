@@ -613,3 +613,21 @@ fn a_null_expression_keeps_its_sql_in_a_cast() {
         assert_eq!(made(&expression, &[("a", decimal(12, 2))]), Ok(expected));
     }
 }
+
+#[test]
+fn a_rounded_zero_fits_everywhere() {
+    for zero in ["0", "0.0", "-0"] {
+        let rounded = format!("ROUND(CAST({zero} AS DECIMAL(38, 23)), 0)");
+        let found = made(&format!("TRY_CAST({rounded} AS DECIMAL(16, 0))"), &[]);
+        let sql = found.unwrap_or_else(|it| panic!("{zero}: {it:?}"));
+        for mode in MODES {
+            let Evaluation::Value(found) = evaluate(&sql, &Columns::new(), &[], mode) else {
+                panic!("{sql}");
+            };
+            assert_eq!(found.number(), Some(read("0")), "{sql}");
+        }
+    }
+    // A column with these digits can still run out of them.
+    let of = "TRY_CAST(ROUND(a, 0) AS DECIMAL(16, 0))";
+    assert_eq!(made(of, &[("a", decimal(38, 23))]), Err(Code::WrongType));
+}
