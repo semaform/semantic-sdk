@@ -105,6 +105,9 @@ def ask_field(session, prefix, probe):
     made = session.run(f"CREATE OR REPLACE VIEW {view} WITH METRICS LANGUAGE YAML AS $$\n{json.dumps(body)}\n$$")
     if made.failed:
         return judge_failure(probe, made)
+    if probe.fails:
+        # That the view cannot be read would be another claim.
+        return probe, WRONG, "the view was made"
     [judged] = ask_group(session, {"field": view}, [Probe(probe.id, "field", "f", probe.type, probe.value)])
     return probe, *judged[1:]
 
