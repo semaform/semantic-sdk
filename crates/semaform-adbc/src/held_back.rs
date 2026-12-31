@@ -1,5 +1,5 @@
 //! Calls whose helper cannot notice anything until the calling thread has decided. So these
-//! show that the decision does not need a helper.
+//! show that the decision does not need a helper. Also a state that no caller can bring about.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -90,4 +90,23 @@ fn looking_took_too_long() {
         (Code::TimeLimit, false)
     );
     assert_eq!(lines, ["objects"]);
+}
+
+/// Nothing can end the statement while its rows are read. If a change allows that, a part must
+/// not look like the whole.
+#[test]
+fn rows_without_their_statement_are_not_complete() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut connection = open(&folder.path().join("log"), "");
+    let mut rows = connection
+        .query("result batches", &Control::default())
+        .unwrap();
+    rows.next().unwrap().unwrap();
+    rows.connection.end_running();
+    let error = rows.next().expect("an error").unwrap_err();
+    assert_eq!(
+        (error.code(), error.may_have_run()),
+        (Code::StatementFailed, true)
+    );
+    assert!(rows.next().is_none());
 }
