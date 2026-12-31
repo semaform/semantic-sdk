@@ -4,11 +4,18 @@ use semaform_expr::Expr;
 
 use super::functions::{null_of, of_arguments, strict};
 use super::types::Type;
-use super::value::Value;
+use super::value::{Value, guarded};
 use super::write::{Made, Walk};
 
 /// What the portable `TRIM` removes. Databricks has no escape for the last two characters.
 const WHITESPACE: &str = r"' \t\n\r' || CHAR(11) || CHAR(12)";
+
+/// A `CHAR(n)` without the spaces at its end. Databricks ignores them where a column with this
+/// type is compared, and not in anything that is made of it, such as a field of a Metric View.
+pub(super) fn without_padding(value: &Value) -> Value {
+    let sql = format!("TRIM(TRAILING ' ' FROM {})", value.sql);
+    guarded(sql, Type::Text, &[value])
+}
 
 impl Walk<'_> {
     /// A function of one text.

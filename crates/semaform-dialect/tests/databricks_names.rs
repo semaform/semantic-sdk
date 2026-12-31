@@ -29,7 +29,19 @@ fn types_are_read_from_the_catalog() {
         ("string", Type::Text),
         ("string collate UTF8_BINARY", Type::Text),
         ("string collate UTF8_LCASE", Type::Other),
-        ("varchar(10)", Type::Other),
+        ("string  collate  utf8_binary", Type::Text),
+        ("string not null", Type::Text),
+        ("varchar(10)", Type::Text),
+        ("VARCHAR(10) COLLATE UTF8_BINARY", Type::Text),
+        ("varchar(10) collate UTF8_LCASE", Type::Other),
+        ("varchar", Type::Other),
+        ("varchar(x)", Type::Other),
+        ("char(5)", Type::Char),
+        ("char(5) collate UTF8_BINARY NOT NULL", Type::Char),
+        ("char(5) collate UTF8_LCASE", Type::Other),
+        ("array<char(5)>", Type::Other),
+        ("decimal(12,2) NOT NULL", decimal(12, 2)),
+        ("variant  not  null", Type::Ungroupable),
         ("timestamp_ntz", Type::Timestamp),
         ("timestamp_ntz(6)", Type::Timestamp),
         ("timestamp_ntz(9)", Type::Other),
@@ -154,4 +166,22 @@ fn a_field_cannot_have_a_type_without_an_order() {
     assert_eq!(counted.as_deref(), Ok("COUNT(`f_raw`)"));
     let tested = of("field", "raw IS NOT NULL", Type::Ungroupable);
     assert_eq!(tested.as_deref(), Ok("`RAW` IS NOT NULL"));
+}
+
+/// Databricks ignores the spaces at the end of a `CHAR` only where the column itself is
+/// compared, and a field of a Metric View is a `STRING`. Without them it is the same everywhere.
+#[test]
+fn a_char_is_text_without_the_spaces_at_its_end() {
+    let of = |kind: &str, expression: &str| {
+        let setting = Setting::new(kind, expression).expect("valid");
+        setting
+            .render_databricks_with("NOTE", Type::Char)
+            .expect(expression)
+    };
+    let read = "CASE WHEN `NOTE` IS NOT NULL THEN TRIM(TRAILING ' ' FROM `NOTE`) END";
+    let field = of("field", "note");
+    assert_eq!((field.sql.as_str(), field.result), (read, Type::Text));
+    assert_eq!(of("field", "note = 'ab'").sql, format!("{read} = 'ab'"));
+    // A metric uses the field, which has no such spaces any more.
+    assert_eq!(of("model_metric", "MAX(orders.note)").sql, "MAX(`f_note`)");
 }

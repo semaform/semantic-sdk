@@ -27,8 +27,12 @@ pub enum Type {
     Float,
     /// `DOUBLE`, which has about 15 digits.
     Double,
-    /// `STRING` with the collation `UTF8_BINARY`. Text with any other is [`Type::Other`].
+    /// `STRING` or `VARCHAR(n)` with the collation `UTF8_BINARY`. Text with any other is
+    /// [`Type::Other`].
     Text,
+    /// `CHAR(n)` with the collation `UTF8_BINARY`. It is read as [`Type::Text`], without the
+    /// spaces at its end.
+    Char,
     Boolean,
     Date,
     /// `TIME`, which is in Beta. It can only be counted, passed on and tested for null.
@@ -85,7 +89,12 @@ impl Type {
     /// Fails for a `DECIMAL` whose digits are missing or impossible. What is not known here in
     /// full is [`Type::Other`], or [`Type::Ungroupable`].
     pub fn from_catalog(full_data_type: &str) -> Result<Self, CatalogError> {
-        let text = full_data_type.trim().to_ascii_lowercase();
+        let words: Vec<_> = full_data_type.split_whitespace().collect();
+        let mut text = words.join(" ").to_ascii_lowercase();
+        // The default collation, and whether there can be nulls, do not change the type.
+        for more in [" not null", " collate utf8_binary"] {
+            text.truncate(text.strip_suffix(more).map_or(text.len(), str::len));
+        }
         let (name, arguments) = match text.split_once('(') {
             Some((name, rest)) => (name.trim_end(), rest.strip_suffix(')')),
             None => (text.as_str(), None),
@@ -104,6 +113,8 @@ impl Type {
         Ok(match (name, arguments) {
             ("timestamp_ntz", Some(digits)) if has_micros(digits) => Self::Timestamp,
             ("time", Some(_)) => Self::Time,
+            ("varchar", Some(length)) if length.trim().parse::<u32>().is_ok() => Self::Text,
+            ("char", Some(length)) if length.trim().parse::<u32>().is_ok() => Self::Char,
             _ => match text.as_str() {
                 "tinyint" => Self::TinyInt,
                 "smallint" => Self::SmallInt,
@@ -111,7 +122,7 @@ impl Type {
                 "bigint" => Self::BigInt,
                 "float" => Self::Float,
                 "double" => Self::Double,
-                "string" | "string collate utf8_binary" => Self::Text,
+                "string" => Self::Text,
                 "boolean" => Self::Boolean,
                 "date" => Self::Date,
                 "time" => Self::Time,
@@ -205,7 +216,7 @@ impl Kind for Type {
             Self::BigInt => "`BIGINT`",
             Self::Float => "`FLOAT`",
             Self::Double => "`DOUBLE`",
-            Self::Text => "text",
+            Self::Text | Self::Char => "text",
             Self::Boolean => "a boolean",
             Self::Date => "a date",
             Self::Time => "a time",
