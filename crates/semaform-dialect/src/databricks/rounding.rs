@@ -99,7 +99,9 @@ fn in_steps(value: Value, given: Digits, digits: i8, how: Rounding) -> Calculate
                 before: *before,
                 ..given
             };
-            keeps_every_digit(given, digits, is_half).is_some()
+            // A number without any digits has no type.
+            number::digits_of(given.before, given.after).is_some()
+                && keeps_every_digit(given, digits, is_half).is_some()
         })
         .ok_or(Problem::TooWide)?;
     let given = Digits {

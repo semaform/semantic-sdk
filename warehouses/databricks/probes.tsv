@@ -330,6 +330,9 @@ field-types	texts	code = 'ab'	BOOLEAN	true
 field-types	texts	name = 'ab'	BOOLEAN	false
 field-types	texts	CONCAT(code, '|')	STRING	ab |
 field-types	texts	COALESCE(code, 'x') = 'ab'	BOOLEAN	false
+field-types	field-of-texts	code	STRING	ab\s
+field-types	field-of-texts	name	STRING	ab\s
+field-types	field-of-texts	code = 'ab'	BOOLEAN	true
 field-types	field-of-texts	TRIM(TRAILING ' ' FROM code)	STRING	ab
 field-types	field-of-texts	TRIM(TRAILING ' ' FROM code) = 'ab'	BOOLEAN	true
 field-types	field-of-texts	name = 'ab '	BOOLEAN	true
