@@ -240,15 +240,9 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         }
         _ => (any_of(&items), Failure::Never),
     };
-    let converted = converted(walk, &compared(part.expr, &inside));
-    if converted.iter().any(|it| it.is_constant) {
-        of_constants = of_constants.max(Failure::Possible);
-    }
-    let own = if converted.is_empty() {
-        own
-    } else {
-        own.max(Failure::Possible)
-    };
+    let (conversion, of_constant) = conversion(walk, &compared(part.expr, &inside));
+    let own = own.max(conversion);
+    of_constants = of_constants.max(of_constant);
     let failure = own.max(worst(|it| it.failure));
     let is_constant = items.iter().all(|it| it.is_constant);
     Empty {
@@ -288,25 +282,41 @@ fn compared(expr: &Expr, inside: &[(Role, usize, Empty)]) -> Vec<(usize, Empty)>
     }
 }
 
-/// Those of the compared values that are strings and have to be converted to the family of
-/// another one, which can fail. If a family is not known, `RequirementKind::Comparable` or
-/// `OneFamily` asks the warehouse.
-fn converted(walk: &Walk<'_>, compared: &[(usize, Empty)]) -> Vec<Empty> {
-    let families = compared.iter().filter_map(|it| walk.family(it.0));
-    let Some(family) = families.into_iter().find(|it| *it != Family::String) else {
-        return Vec::new();
-    };
-    let can_fail = |index: usize, it: Empty| {
-        let expr = walk.parts.get(index).map(|it| it.expr.kind());
-        let is_valid = match (expr, family) {
-            (Some(ExprKind::Literal(Literal::String(text))), Family::Date) => is_date(text),
-            (Some(ExprKind::Literal(Literal::String(text))), Family::Time) => is_time(text),
-            _ => false,
+/// Whether converting a compared string to the family of another value can fail, first for the
+/// part itself and then for its constants.
+///
+/// A value whose family is not known can be a string, or need one to be converted. For
+/// constants that is left to `RequirementKind::Comparable` and `OneFamily`, or `status = 'a'`
+/// would be uncertain in every filter where `status` has no declared type.
+fn conversion(walk: &Walk<'_>, compared: &[(usize, Empty)]) -> (Failure, Failure) {
+    let mut found = (Failure::Never, Failure::Never);
+    for (index, it) in compared {
+        let family = walk.family(*index);
+        // Null is converted to null, and zero is a number.
+        if it.is_null() || it.is_zero() || family.is_some_and(|it| it != Family::String) {
+            continue;
+        }
+        let text = match walk.parts.get(*index).map(|it| it.expr.kind()) {
+            Some(ExprKind::Literal(Literal::String(text))) => text.as_str(),
+            _ => "",
         };
-        walk.family(index) == Some(Family::String) && !it.is_null() && !is_valid
-    };
-    let failing = compared.iter().filter(|it| can_fail(it.0, it.1));
-    failing.map(|it| it.1).collect()
+        for (other, _) in compared.iter().filter(|other| other.0 != *index) {
+            let can_fail = match walk.family(*other) {
+                Some(Family::String) => false,
+                Some(Family::Date) => !is_date(text),
+                Some(Family::Time) => !is_time(text),
+                Some(_) => true,
+                None => !walk.is_null_literal(*other),
+            };
+            if can_fail {
+                found.0 = Failure::Possible;
+                if it.is_constant && family.is_some() && walk.family(*other).is_some() {
+                    found.1 = Failure::Possible;
+                }
+            }
+        }
+    }
+    found
 }
 
 fn of_aggregate(call: &Call) -> EmptyInput {
