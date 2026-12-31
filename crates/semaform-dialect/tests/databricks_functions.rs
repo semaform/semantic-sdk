@@ -473,3 +473,24 @@ fn a_timestamp_keeps_its_time_when_days_are_added() {
         assert_eq!(found, expected, "{unit}");
     }
 }
+
+#[test]
+fn the_most_units_that_can_be_added() {
+    let start = days(2024, 1, 31) * SECONDS * 1_000_000;
+    let given = columns(&[("t", Cell::Timestamp(Some(start)))]);
+    for count in [i64::from(i32::MIN), i64::from(i32::MAX)] {
+        let found = run(&format!("DATEADD(second, {count}, t)"), &given);
+        let expected = Cell::Timestamp(Some(start + count * 1_000_000));
+        assert_eq!(found, Evaluation::Value(expected), "{count}");
+        for unit in ["day", "week", "month", "quarter", "year"] {
+            let found = run(&format!("DATEADD({unit}, {count}, t)"), &given);
+            assert!(matches!(found, Evaluation::Fails(_)), "{unit}: {found:?}");
+        }
+        // Nothing is calculated, so there is no factor that could be too much.
+        let found = run(&format!("DATEADD(second, {count}, NULL)"), &given);
+        assert!(
+            matches!(&found, Evaluation::Value(it) if it.is_null()),
+            "{found:?}"
+        );
+    }
+}

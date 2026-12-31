@@ -397,22 +397,36 @@ fn text_of(cell: &Cell) -> Made<&str> {
     }
 }
 
-/// The microseconds since 1970-01-01 after that many units.
+/// The microseconds since 1970-01-01 after that many units, or an error if there are too many.
 fn add(unit: &str, count: i64, moment: i64) -> Made<i64> {
     const SECOND: i64 = 1_000_000;
     const DAY: i64 = 86_400 * SECOND;
-    let months = match unit {
-        "SECOND" => return Ok(moment + count * SECOND),
-        "MINUTE" => return Ok(moment + count * 60 * SECOND),
-        "HOUR" => return Ok(moment + count * 3600 * SECOND),
-        "DAY" => return Ok(moment + count * DAY),
-        "WEEK" => return Ok(moment + count * 7 * DAY),
-        "MONTH" => count,
-        "QUARTER" => count * 3,
-        "YEAR" => count * 12,
+    let (length, months) = match unit {
+        "SECOND" => (SECOND, 0),
+        "MINUTE" => (60 * SECOND, 0),
+        "HOUR" => (3600 * SECOND, 0),
+        "DAY" => (DAY, 0),
+        "WEEK" => (7 * DAY, 0),
+        "MONTH" => (0, count),
+        "QUARTER" => (0, count * 3),
+        "YEAR" => (0, count * 12),
         _ => return unsupported(format!("DATEADD of {unit}")),
     };
-    Ok(add_months(moment.div_euclid(DAY), months) * DAY + moment.rem_euclid(DAY))
+    let start = if months == 0 {
+        Some(moment)
+    } else {
+        let day = add_months(moment.div_euclid(DAY), months).checked_mul(DAY);
+        day.and_then(|it| it.checked_add(moment.rem_euclid(DAY)))
+    };
+    let more = if months == 0 {
+        count.checked_mul(length)
+    } else {
+        Some(0)
+    };
+    match start.zip(more).and_then(|(a, b)| a.checked_add(b)) {
+        Some(it) => Ok(it),
+        None => fails("the timestamp is out of range"),
+    }
 }
 
 /// A day that the month does not have is its last one.
@@ -683,7 +697,12 @@ impl Evaluator<'_> {
                 let Cell::Timestamp(Some(moment)) = moment else {
                     return unsupported(format!("DATEADD to {moment:?}"));
                 };
-                Cell::Timestamp(Some(add(unit, int_of(&count)?, moment)?))
+                // It takes a `BIGINT` too, such as the 2147483648 of the lowest `INT`.
+                let count = match count {
+                    Cell::Bigint(Some(it)) => it,
+                    _ => int_of(&count)?,
+                };
+                Cell::Timestamp(Some(add(unit, count, moment)?))
             }
             Sql::Trim { side, set, text } => {
                 let (set, text) = (self.value(set)?, self.value(text)?);

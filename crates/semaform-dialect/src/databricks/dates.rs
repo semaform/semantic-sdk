@@ -127,10 +127,10 @@ impl Walk<'_> {
             Type::Date if is_time(unit) => as_timestamp(&value),
             _ => value,
         };
-        if value.value_type == Type::Timestamp {
+        if value.value_type != Type::Date {
             let count = self.int(count, 1, counted)?;
             let sql = add_units(unit, &count, &value);
-            return Ok(of_arguments(sql, Type::Timestamp, &[value, count]));
+            return Ok(of_arguments(sql, value.value_type, &[value, count]));
         }
         let (name, factor) = match unit {
             "day" => ("DATE_ADD", 1),
