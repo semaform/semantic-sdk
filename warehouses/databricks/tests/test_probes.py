@@ -60,7 +60,7 @@ class Asked(unittest.TestCase):
         self.assertEqual(self.verdicts([field("1")], refused), {"a": WRONG})
         value = Answer(rows=[["1"]], types=["INT"])
         self.assertEqual(self.verdicts([field("1")], made, value), {"a": RIGHT})
-        self.assertEqual(self.verdicts([field("!X")], made, value), {"a": WRONG})
+        self.assertEqual(self.verdicts([field("!X")], made), {"a": WRONG})
 
     def test_errors(self):
         asked = [probe("a", "INT", "!DIVIDE_BY_ZERO"), probe("b", "INT", "!DIVIDE_BY_ZERO"), probe("c", "INT", "!X")]
