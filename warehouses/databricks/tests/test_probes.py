@@ -51,6 +51,17 @@ class Asked(unittest.TestCase):
         found = self.verdicts(asked, failure, Answer(rows=[["1"]], types=["INT"]), failure)
         self.assertEqual(found, {"a": RIGHT, "b": WRONG})
 
+    def test_a_field_is_asked_in_a_view(self):
+        def field(value):
+            return probes.Probe("a", "field", "x", "INT", value)
+
+        refused, made = Answer(state="42822", message="[X] y"), Answer()
+        self.assertEqual(self.verdicts([field("!X")], refused), {"a": RIGHT})
+        self.assertEqual(self.verdicts([field("1")], refused), {"a": WRONG})
+        value = Answer(rows=[["1"]], types=["INT"])
+        self.assertEqual(self.verdicts([field("1")], made, value), {"a": RIGHT})
+        self.assertEqual(self.verdicts([field("!X")], made, value), {"a": WRONG})
+
     def test_errors(self):
         asked = [probe("a", "INT", "!DIVIDE_BY_ZERO"), probe("b", "INT", "!DIVIDE_BY_ZERO"), probe("c", "INT", "!X")]
         other = Answer(state="42703", message="[UNRESOLVED_COLUMN] x")

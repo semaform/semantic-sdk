@@ -1,7 +1,7 @@
 # What each rule of docs/databricks.md claims, asked directly. The values come from the documentation, or
 # from the row in the table if the pages do not say it. `one` is a table with one row, whose columns are in
-# probes.py, `none` is the same without rows, and `numbers` has 1 to 100 as `n`. `!` stands before the class
-# of an error. The type is what Databricks calls it, and is not compared for an error.
+# probes.py, `none` is the same without rows, and `numbers` has 1 to 100 as `n`. `field` is a Metric View of `one`
+# with this field. `!` stands before the class of an error. The type is what Databricks calls it, and is not compared for an error.
 # rule	from	sql	type	value
 names	one	`we``ird`	INT	7
 names	one	`WE``IRD`	INT	7
@@ -300,3 +300,14 @@ percentile-fraction	numbers	PERCENTILE_DISC(0.14) WITHIN GROUP (ORDER BY n)	DOUB
 percentile-fraction	numbers	PERCENTILE_DISC(0.28) WITHIN GROUP (ORDER BY n)	DOUBLE	29.0
 percentile-fraction	numbers	PERCENTILE_DISC(0.55) WITHIN GROUP (ORDER BY n)	DOUBLE	56.0
 percentile-fraction	numbers	PERCENTILE_DISC(0.56) WITHIN GROUP (ORDER BY n)	DOUBLE	57.0
+field-types	field	PARSE_JSON('1')	-	!GROUP_EXPRESSION_TYPE_IS_NOT_ORDERABLE
+field-types	field	ARRAY(PARSE_JSON('1'))	-	!GROUP_EXPRESSION_TYPE_IS_NOT_ORDERABLE
+field-types	field	NAMED_STRUCT('a', PARSE_JSON('1'))	-	!GROUP_EXPRESSION_TYPE_IS_NOT_ORDERABLE
+field-types	field	ST_GEOGFROMTEXT('POINT(1 2)')	-	!GROUP_EXPRESSION_TYPE_IS_NOT_ORDERABLE
+field-types	field	ST_GEOMFROMTEXT('POINT(1 2)')	-	!GROUP_EXPRESSION_TYPE_IS_NOT_ORDERABLE
+field-types	field	PARSE_JSON('1') IS NOT NULL	BOOLEAN	true
+field-types	field	ARRAY(1, 2)	ARRAY<INT>	["1","2"]
+field-types	field	NAMED_STRUCT('a', 1)	STRUCT<a: INT NOT NULL>	{"a":"1"}
+field-types	field	MAP('a', 1)	MAP<STRING, INT>	{"a":"1"}
+field-types	field	CAST('a' AS BINARY)	BINARY	YQ==
+field-types	field	'a' COLLATE UTF8_LCASE	STRING COLLATE UTF8_LCASE	a

@@ -114,6 +114,7 @@ pub(crate) fn owner<'a, D: Dialect>(
     };
     let made = walk.value(names.expr());
     let made = made.and_then(|it| walk.with_room_around(it, names.expr()));
+    let made = made.and_then(|it| walk.as_owner(it, names.expr()));
     *written = walk.written;
     made.map_err(|Stop| walk.refusals)
 }
@@ -284,6 +285,20 @@ impl<'a, D: Dialect> Walk<'a, D> {
             return Err(self.refuse(At::Part(part), Code::TooLong, TOO_LONG, None));
         }
         Ok(value)
+    }
+
+    /// Whether the field or metric can have this type.
+    fn as_owner(&mut self, value: Value<D>, part: &Expr) -> Made<Value<D>> {
+        let (Owner::Field(_), Some(message)) = (self.owner, D::not_a_field(value.value_type))
+        else {
+            return Ok(value);
+        };
+        let at = At::Part(part);
+        let hint = format!(
+            "say only whether there is a value, as in `{} IS NOT NULL`",
+            self.operand_text(at)
+        );
+        Err(self.refuse(at, Code::WrongType, message, Some(hint)))
     }
 
     fn is_exhausted(&self) -> bool {

@@ -291,7 +291,9 @@ impl Word {
             Self::LocalTimestamp => Type::LocalTimestamp,
             Self::Null => Type::Null,
             // No type of Databricks keeps an offset.
-            Self::OffsetTimestamp | Self::Other => Type::Other,
+            Self::OffsetTimestamp => Type::Other,
+            // A `VARIANT`.
+            Self::Other => Type::Ungroupable,
         }
     }
 

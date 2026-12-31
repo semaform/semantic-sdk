@@ -96,6 +96,8 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `percentile-cont` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/percentile_cont> | "The aggregate function returns the interpolated percentile within the group of `sortKey`s." "DOUBLE if `percentile` is numeric". What no rows give is not said, so there is a guard | 2026-12-29 |
 | `approx-count` | documented | <https://docs.databricks.com/aws/en/sql/language-manual/functions/approx_count_distinct> | "A BIGINT." "Results are accurate within a default value of 5%". What no rows give is not said, so there is a guard | 2026-12-29 |
 | `approx-percentile` | documented | <https://docs.databricks.com/aws/en/sql/language-manual/functions/approx_percentile> | "A numeric literal between 0 and 1". The type is not said, so it is cast. What no rows give is not said, so there is a guard | 2026-12-29 |
+| `field-types` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/data-types/geography-type> | "GEOGRAPHY columns are not supported as dimensions in metric views". The page of `GEOMETRY` says the same | 2026-12-30 |
+| `field-types` | run | - | No page says it of a `VARIANT`, but the view is refused too, also if the `VARIANT` is inside of an `ARRAY` or a `STRUCT`. Any other `ARRAY`, `STRUCT` or `MAP`, `BINARY`, and text with another collation can be a field | 2026-12-30 |
 | `measure` | documented | <https://docs.databricks.com/aws/en/sql/language-manual/functions/measure> | "A reference to a measure column in a metric view." "A value of the type of `measure_column`." | 2026-12-29 |
 | `mixed-types` | open | - | Whether and how operands of different kinds are converted depends on where they stand | - |
 | `local-timestamps` | open | - | What a `TIMESTAMP`, which depends on the session's time zone, means in a comparison of the portable language | - |
@@ -114,14 +116,14 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 
 ## The run
 
-On 2026-12-30, Databricks SQL 2026.49 was asked to make a Metric View of each of the 285 cases that have
+On 2026-12-30, Databricks SQL 2026.49 was asked to make a Metric View of each of the 285 cases that had
 SQL. Each view that was made was read in the five sessions of `tests/cases/databricks-sessions.tsv`. The
 scripts are in the repository, in `warehouses/databricks`.
 
 - 283 views were made. All 2,840 results that could be judged were those of `tests/cases/results.tsv`, and
   each session gave the same.
 - Databricks refused the views of `name-other` and `count-other`: a dimension cannot be a `VARIANT`. This
-  crate does not refuse such a field yet.
+  crate has refused such a field since then.
 - The rules `approx-count` and `approx-percentile` were not judged, since their results are estimates. On
   the few rows of the tests they gave the exact values.
 - It confirmed the sign of a remainder with a negative dividend, and `DIVIDE_BY_ZERO`.

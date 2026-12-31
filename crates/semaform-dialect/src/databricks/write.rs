@@ -237,7 +237,9 @@ impl Walk<'_> {
         };
         let (lead, at) = (lead.value_type, *at);
         match lead {
-            Type::Other => return Err(self.wrong_type(at, lead, "another type")),
+            Type::Other | Type::Ungroupable => {
+                return Err(self.wrong_type(at, lead, "another type"));
+            }
             Type::Time => return Err(self.no_time(at)),
             Type::LocalTimestamp => {
                 let message = "a `TIMESTAMP` of Databricks depends on the time zone of whoever \
