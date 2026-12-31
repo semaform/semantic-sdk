@@ -266,7 +266,7 @@ impl<'a, D: Dialect> Walk<'a, D> {
 
     pub(crate) fn within_limit(&mut self, value: &Value<D>, at: At<'_>) -> Made<()> {
         self.written = self.written.saturating_add(value.length());
-        let message = if value.sql.len() > MAX_SQL {
+        let message = if value.sql.len().saturating_add(D::AROUND) > MAX_SQL {
             format!("the SQL would be over {MAX_SQL} bytes long")
         } else if self.is_exhausted() {
             "this takes too long to write".to_owned()

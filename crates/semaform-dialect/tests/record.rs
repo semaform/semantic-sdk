@@ -42,7 +42,7 @@ fn record(setting: &Setting, warehouse: Warehouse) -> String {
             made.map(|it| (it.sql, format!("{:?}\t{:?}", it.result, it.error)))
         }
         Warehouse::Databricks => {
-            let made = setting.render_databricks();
+            let made = setting.render_databricks_whole();
             made.map(|it| (it.sql, format!("{:?}\t{:?}", it.result, it.error)))
         }
     };

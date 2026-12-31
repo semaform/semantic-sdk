@@ -393,11 +393,16 @@ impl Setting {
         render(&self.shop.model, self.owner, &self.shop)
     }
 
-    /// The same for Databricks, with the columns of the files. This and the next two leave out
-    /// the guard, after they have checked that it is there.
-    pub fn render_databricks(&self) -> Result<databricks::Rendered, Refused> {
+    /// The same for Databricks, with the columns of the files.
+    pub fn render_databricks_whole(&self) -> Result<databricks::Rendered, Refused> {
         let lake = Lake::of_files(&self.shop.model);
-        unguarded(databricks::render(&self.shop.model, self.owner, &lake))
+        databricks::render(&self.shop.model, self.owner, &lake)
+    }
+
+    /// The same. This and the next two leave out the guard, after they have checked that it is
+    /// there.
+    pub fn render_databricks(&self) -> Result<databricks::Rendered, Refused> {
+        unguarded(self.render_databricks_whole())
     }
 
     /// The same, with just these columns.
