@@ -63,13 +63,18 @@ def rules():
 
 
 def tables(prefix):
-    """The statements that make the tables, by their names."""
-    one, numbers = f"{prefix}_one", f"{prefix}_numbers"
+    """The statements that make each table, by its name."""
+    one, numbers, texts = f"{prefix}_one", f"{prefix}_numbers", f"{prefix}_texts"
     columns = ", ".join(f"{value} AS {name}" for name, value in COLUMNS.items())
     counted = f"CAST(id AS DECIMAL(12, 2)) AS n, {COLUMNS['most']} AS most"
     return {
-        one: f"CREATE TABLE {one} AS SELECT {columns}",
-        numbers: f"CREATE TABLE {numbers} AS SELECT {counted} FROM range(1, 101)",
+        one: [f"CREATE TABLE {one} AS SELECT {columns}"],
+        numbers: [f"CREATE TABLE {numbers} AS SELECT {counted} FROM range(1, 101)"],
+        # Both values end with a space. A table that is made from a query has only `STRING`.
+        texts: [
+            f"CREATE TABLE {texts} (code CHAR(5), name VARCHAR(5))",
+            f"INSERT INTO {texts} VALUES ('ab ', 'ab ')",
+        ],
     }
 
 
@@ -79,12 +84,13 @@ def ask(session, prefix, probes):
         "one": f"{prefix}_one",
         "none": f"{prefix}_one WHERE i > 2",
         "numbers": f"{prefix}_numbers",
+        "texts": f"{prefix}_texts",
     }
     together = {}
     for it in probes:
         # An aggregate and a column cannot stand in one query.
-        if it.source == "field":
-            yield ask_field(session, prefix, it)
+        if it.source in IN_VIEWS:
+            yield ask_in_view(session, prefix, it)
             continue
         key = it.id if it.fails else (it.source, is_aggregate(it))
         together.setdefault(key, []).append(it)
@@ -92,23 +98,30 @@ def ask(session, prefix, probes):
         yield from ask_group(session, sources, group)
 
 
-def field_view(prefix):
-    return f"{prefix}_field"
+# The table that the view of a probe is of.
+IN_VIEWS = {"field": "one", "field-of-texts": "texts", "measure": "one"}
 
 
-def ask_field(session, prefix, probe):
+def view_of(prefix):
+    return f"{prefix}_view"
+
+
+def ask_in_view(session, prefix, probe):
     """Puts one after another in the same view, which the runner drops in the end."""
-    view = field_view(prefix)
-    dimensions = [{"name": "f", "expr": probe.sql.join(cases.guard())}]
-    measures = [{"name": "m", "expr": "COUNT(*)"}]
-    body = {"version": "1.1", "source": f"{prefix}_one", "dimensions": dimensions, "measures": measures}
+    view = view_of(prefix)
+    asked = {"name": "asked", "expr": probe.sql.join(cases.guard())}
+    dimensions, measures = [{"name": "f", "expr": "1"}], [{"name": "m", "expr": "COUNT(*)"}]
+    (measures if probe.source == "measure" else dimensions).append(asked)
+    source = f"{prefix}_{IN_VIEWS[probe.source]}"
+    body = {"version": "1.1", "source": source, "dimensions": dimensions, "measures": measures}
     made = session.run(f"CREATE OR REPLACE VIEW {view} WITH METRICS LANGUAGE YAML AS $$\n{json.dumps(body)}\n$$")
     if made.failed:
         return judge_failure(probe, made)
     if probe.fails:
         # That the view cannot be read would be another claim.
         return probe, WRONG, "the view was made"
-    [judged] = ask_group(session, {"field": view}, [Probe(probe.id, "field", "f", probe.type, probe.value)])
+    column = "MEASURE(asked)" if probe.source == "measure" else "asked"
+    [judged] = ask_group(session, {"view": view}, [Probe(probe.id, "view", column, probe.type, probe.value)])
     return probe, *judged[1:]
 
 

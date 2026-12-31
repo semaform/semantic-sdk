@@ -27,7 +27,9 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
         let read = state.strip_suffix(", run").unwrap_or(state);
         let of_spark = read == "documented for Spark";
         assert!(
-            read == "documented" || of_spark || ["run", "refused", "open"].contains(&state),
+            ["documented", "shown"].contains(&read)
+                || of_spark
+                || ["run", "refused", "open"].contains(&state),
             "{row}"
         );
         assert!(quote.len() > 5, "{row}");
@@ -41,7 +43,9 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
             let is_digit = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
             assert!(date.len() == 10 && date.split('-').all(is_digit), "{row}");
         }
-        if read == "documented" {
+        // Without an example, nothing is shown.
+        assert!(read != "shown" || quote.contains('`'), "{row}");
+        if ["documented", "shown"].contains(&read) {
             assert!(url.starts_with(home), "{row}");
         }
         if of_spark {

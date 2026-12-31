@@ -1,7 +1,8 @@
 # What each rule of docs/databricks.md claims, asked directly. The values come from the documentation, or
 # from the row in the table if the pages do not say it. `one` is a table with one row, whose columns are in
-# probes.py, `none` is the same without rows, and `numbers` has 1 to 100 as `n`. `field` is a Metric View of `one`
-# with this field. `!` stands before the class of an error. The type is what Databricks calls it, and is not compared for an error.
+# probes.py, `none` is the same without rows, and `numbers` has 1 to 100 as `n`. `texts` has one row with
+# a CHAR and a VARCHAR that end with a space. `field` and `field-of-texts` are Metric Views of `one` and `texts` with
+# this field, and `measure` is one of `one` with this measure after `m`, which is COUNT(*). `!` stands before the class of an error. The type is what Databricks calls it, and is not compared for an error.
 # rule	from	sql	type	value
 names	one	`we``ird`	INT	7
 names	one	`WE``IRD`	INT	7
@@ -325,3 +326,12 @@ field-types	field	NAMED_STRUCT('a', 1)	STRUCT<a: INT NOT NULL>	{"a":"1"}
 field-types	field	MAP('a', 1)	MAP<STRING, INT>	{"a":"1"}
 field-types	field	CAST('a' AS BINARY)	BINARY	YQ==
 field-types	field	'a' COLLATE UTF8_LCASE	STRING COLLATE UTF8_LCASE	a
+field-types	texts	code = 'ab'	BOOLEAN	true
+field-types	texts	name = 'ab'	BOOLEAN	false
+field-types	texts	CONCAT(code, '|')	STRING	ab |
+field-types	texts	COALESCE(code, 'x') = 'ab'	BOOLEAN	false
+field-types	field-of-texts	TRIM(TRAILING ' ' FROM code)	STRING	ab
+field-types	field-of-texts	TRIM(TRAILING ' ' FROM code) = 'ab'	BOOLEAN	true
+field-types	field-of-texts	name = 'ab '	BOOLEAN	true
+measure	measure	MEASURE(`m`)	BIGINT	1
+measure	measure	MEASURE(`m`) + CAST(1 AS DECIMAL(3, 1))	DECIMAL(22,1)	2.0
