@@ -195,12 +195,13 @@ extract-week	DIA001 at EXTRACT(WEEK FROM ordered)	-	-	week-number
 extract-millisecond	DIA001 at EXTRACT(MILLISECOND FROM shipped)	-	-	date-part
 extract-offset	DIA002 at seen	-	-	mixed-types
 trunc-month	CASE WHEN `ORDERED` IS NOT NULL THEN TRUNC(`ORDERED`, 'MONTH') END	date	none	strings is-null case date-trunc
-trunc-hour	DIA001 at DATE_TRUNC('hour', shipped)	-	-	timestamp-hours
+trunc-hour	CASE WHEN `SHIPPED` IS NOT NULL THEN DATEADD(HOUR, EXTRACT(HOUR FROM `SHIPPED`), CAST(CAST(`SHIPPED` AS DATE) AS TIMESTAMP_NTZ)) END	timestamp	none	is-null case timestamp-hours timestamp-add date-part date-casts
+trunc-second	CASE WHEN `SHIPPED` IS NOT NULL THEN DATEADD(SECOND, CAST((((CAST(EXTRACT(HOUR FROM `SHIPPED`) AS DECIMAL(10, 0)) * CAST('60' AS DECIMAL(2, 0))) + CAST(EXTRACT(MINUTE FROM `SHIPPED`) AS DECIMAL(10, 0))) * CAST('60' AS DECIMAL(2, 0))) + FLOOR(EXTRACT(SECOND FROM `SHIPPED`)) AS INT), CAST(CAST(`SHIPPED` AS DATE) AS TIMESTAMP_NTZ)) END	timestamp	none	numbers strings number-casts is-null case add multiply floor timestamp-hours timestamp-add date-part date-casts
 trunc-hour-date	`ORDERED`	date	none	names
 trunc-week	CASE WHEN `ORDERED` IS NOT NULL THEN TRUNC(`ORDERED`, 'WEEK') END	date	none	strings is-null case date-trunc
 dateadd	CASE WHEN `ORDERED` IS NOT NULL THEN ADD_MONTHS(`ORDERED`, 1) END	date	none	is-null case date-add
-dateadd-column	DIA001 at DATEADD(day, quantity, shipped)	-	-	timestamp-add
-dateadd-hour	DIA001 at DATEADD(hour, 1, ordered)	-	-	timestamp-add
+dateadd-column	CASE WHEN `SHIPPED` IS NOT NULL AND CAST(`QUANTITY` AS INT) IS NOT NULL THEN DATEADD(DAY, CAST(`QUANTITY` AS INT), `SHIPPED`) END	timestamp	none	is-null case timestamp-add
+dateadd-hour	CASE WHEN CAST(`ORDERED` AS TIMESTAMP_NTZ) IS NOT NULL THEN DATEADD(HOUR, 1, CAST(`ORDERED` AS TIMESTAMP_NTZ)) END	timestamp	none	is-null case timestamp-add date-casts
 dateadd-fraction	DIA002 at price	-	-	date-add
 datediff	CASE WHEN `ORDERED` IS NOT NULL AND `SHIPPED` IS NOT NULL THEN DATEDIFF(CAST(`SHIPPED` AS DATE), `ORDERED`) END	decimal(15,0)	none	date-casts is-null case date-diff
 datediff-hour	CASE WHEN `ORDERED` IS NOT NULL THEN CAST(CAST(DATEDIFF(`ORDERED`, `ORDERED`) AS DECIMAL(15, 0)) * CAST('24' AS DECIMAL(2, 0)) AS DECIMAL(15, 0)) END	decimal(15,0)	none	digits number-casts numbers strings is-null case multiply date-diff

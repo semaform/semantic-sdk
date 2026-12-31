@@ -397,6 +397,32 @@ fn text_of(cell: &Cell) -> Made<&str> {
     }
 }
 
+/// The microseconds since 1970-01-01 after that many units.
+fn add(unit: &str, count: i64, moment: i64) -> Made<i64> {
+    const SECOND: i64 = 1_000_000;
+    const DAY: i64 = 86_400 * SECOND;
+    let months = match unit {
+        "SECOND" => return Ok(moment + count * SECOND),
+        "MINUTE" => return Ok(moment + count * 60 * SECOND),
+        "HOUR" => return Ok(moment + count * 3600 * SECOND),
+        "DAY" => return Ok(moment + count * DAY),
+        "WEEK" => return Ok(moment + count * 7 * DAY),
+        "MONTH" => count,
+        "QUARTER" => count * 3,
+        "YEAR" => count * 12,
+        _ => return unsupported(format!("DATEADD of {unit}")),
+    };
+    Ok(add_months(moment.div_euclid(DAY), months) * DAY + moment.rem_euclid(DAY))
+}
+
+/// A day that the month does not have is its last one.
+fn add_months(day: i64, months: i64) -> i64 {
+    let (year, month, day) = date(day);
+    let months = year * 12 + i64::from(month) - 1 + months;
+    let (year, month) = (months.div_euclid(12), months.rem_euclid(12) as u32 + 1);
+    days(year, month, day.min(month_length(year, month)))
+}
+
 fn int_of(cell: &Cell) -> Made<i64> {
     match cell {
         Cell::Int(Some(it)) => Ok((*it).into()),
@@ -456,7 +482,7 @@ impl Evaluator<'_> {
             Sql::Boolean(_) | Sql::Typed(..) => vec![],
             Sql::Minus(a) | Sql::Not(a) | Sql::IsNull(a) | Sql::Extract(_, a) => vec![a],
             Sql::Cast { value, .. } => vec![value],
-            Sql::Pair(_, a, b) | Sql::IsDistinct(a, b) => vec![a, b],
+            Sql::Pair(_, a, b) | Sql::IsDistinct(a, b) | Sql::Add(_, a, b) => vec![a, b],
             Sql::Between(a, b, c) => vec![a, b, c],
             Sql::In(a, list) => list.iter().chain([&**a]).collect(),
             Sql::Like { text, pattern, .. } => vec![text, pattern],
@@ -647,6 +673,17 @@ impl Evaluator<'_> {
                     return fails("EXTRACT of null");
                 }
                 extract(field, &it)?
+            }
+            Sql::Add(unit, count, moment) => {
+                let (count, moment) = (self.value(count)?, self.value(moment)?);
+                if count.is_null() || moment.is_null() {
+                    return fails("DATEADD of null, which no page tells");
+                }
+                // Of a `DATE` it gives a `TIMESTAMP`, in the zone of the session.
+                let Cell::Timestamp(Some(moment)) = moment else {
+                    return unsupported(format!("DATEADD to {moment:?}"));
+                };
+                Cell::Timestamp(Some(add(unit, int_of(&count)?, moment)?))
             }
             Sql::Trim { side, set, text } => {
                 let (set, text) = (self.value(set)?, self.value(text)?);
@@ -974,10 +1011,7 @@ impl Evaluator<'_> {
             }
             ("DATE_ADD", [Cell::Date(Some(day)), count]) => Cell::Date(Some(day + int_of(count)?)),
             ("ADD_MONTHS", [Cell::Date(Some(day)), count]) => {
-                let (year, month, day) = date(*day);
-                let months = year * 12 + i64::from(month) - 1 + int_of(count)?;
-                let (year, month) = (months.div_euclid(12), months.rem_euclid(12) as u32 + 1);
-                Cell::Date(Some(days(year, month, day.min(month_length(year, month)))))
+                Cell::Date(Some(add_months(*day, int_of(count)?)))
             }
             ("TRUNC", [Cell::Date(Some(day)), unit]) => {
                 let (year, month, _) = date(*day);

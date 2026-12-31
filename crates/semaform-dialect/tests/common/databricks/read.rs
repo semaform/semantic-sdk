@@ -55,6 +55,8 @@ pub enum Sql {
         is_try: bool,
     },
     Extract(String, Box<Sql>),
+    /// `DATEADD(unit, count, moment)`
+    Add(String, Box<Sql>, Box<Sql>),
     Trim {
         side: String,
         set: Box<Sql>,
@@ -363,6 +365,17 @@ impl Reader {
                 let from = self.or()?;
                 self.needs(")")?;
                 Ok(Sql::Extract(field, boxed(from)))
+            }
+            "DATEADD" => {
+                let Token::Word(unit) = self.next()? else {
+                    return Err("no unit".into());
+                };
+                self.needs(",")?;
+                let count = boxed(self.or()?);
+                self.needs(",")?;
+                let moment = boxed(self.or()?);
+                self.needs(")")?;
+                Ok(Sql::Add(unit, count, moment))
             }
             "TRIM" => {
                 let sides = ["BOTH", "LEADING", "TRAILING"];

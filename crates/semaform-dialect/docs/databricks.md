@@ -104,8 +104,8 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `time` | open | - | `TIME` is in Beta, and needs Databricks Runtime 18 | - |
 | `current-time` | open | - | Whose day it is. The portable language does not say, and the session's time zone decides | - |
 | `measures` | open | - | A Metric View has no name for a measure of its source that the portable language could mean | - |
-| `timestamp-hours` | refused | - | `DATE_TRUNC` of a `TIMESTAMP_NTZ` gives a `TIMESTAMP` in the zone of the session. In São Paulo it gave 01:00 for 00:30 on 2018-11-04, which had no midnight | 2026-12-30 |
-| `timestamp-add` | run | - | `DATEADD` of a `TIMESTAMP_NTZ` gives a `TIMESTAMP_NTZ`, and the same in every session. Of a `DATE` it gives a `TIMESTAMP`, so a `DATE` would have to be cast first. Not written yet | 2026-12-30 |
+| `timestamp-hours` | run | - | The hour, minute or second starts at midnight and the whole units since then, which is the same in every session, also where the zone has no such hour. `DATE_TRUNC` is not written: of a `TIMESTAMP_NTZ` gives a `TIMESTAMP` in the zone of the session. In São Paulo it gave 01:00 for 00:30 on 2018-11-04, which had no midnight | 2026-12-30 |
+| `timestamp-add` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/dateadd> | "If `unit` is `MONTH`, `QUARTER`, or `YEAR` the day portion of the result will be adjusted to result in a valid date." The page only tells of a `TIMESTAMP`. In the run a `TIMESTAMP_NTZ` gave a `TIMESTAMP_NTZ`, the same in every session. A `DATE` gives a `TIMESTAMP`, so it is cast first. The page does not say what null gives, so there is a guard | 2026-12-30 |
 | `date-formats` | open | - | Whether the words of a format mean the same. The portable language calls them experimental | - |
 | `week-number` | open | - | Which week the first days of a year belong to. The portable language does not say | - |
 | `empty-search` | run | - | An empty text is in every text, at place 1, and `REPLACE` of it changes nothing. Not written yet, since the portable language does not say what it means | 2026-12-30 |
@@ -127,6 +127,8 @@ scripts are in the repository, in `warehouses/databricks`.
 - The rules `approx-count` and `approx-percentile` were not judged, since their results are estimates. On
   the few rows of the tests they gave the exact values.
 - It confirmed the sign of a remainder with a negative dividend, and `DIVIDE_BY_ZERO`.
+- Four cases were written after that run: `trunc-hour`, `trunc-second`, `dateadd-column` and
+  `dateadd-hour`. They ran on the same day in the same sessions, and all their results were right.
 - It cannot tell what a function gives for null if the SQL has a guard for that, because the function is
   then never asked.
 

@@ -67,12 +67,28 @@ fn arguments_are_what_databricks_takes() {
             "DATEADD(week, -2, d)",
             "CASE WHEN `D` IS NOT NULL THEN DATE_ADD(`D`, -14) END",
         ),
+        (
+            "DATEADD(week, -2, t)",
+            "CASE WHEN `T` IS NOT NULL THEN DATEADD(WEEK, -2, `T`) END",
+        ),
+        (
+            "DATEADD(quarter, units, t)",
+            "CASE WHEN `T` IS NOT NULL AND `UNITS` IS NOT NULL THEN \
+             DATEADD(QUARTER, `UNITS`, `T`) END",
+        ),
+        // Databricks gives a `TIMESTAMP` for a `DATE`.
+        (
+            "DATEADD(hour, 1, d)",
+            "CASE WHEN CAST(`D` AS TIMESTAMP_NTZ) IS NOT NULL THEN \
+             DATEADD(HOUR, 1, CAST(`D` AS TIMESTAMP_NTZ)) END",
+        ),
     ] {
         assert_eq!(made(expression).as_deref(), Ok(expected), "{expression}");
     }
     for expression in [
         "LEFT(note, 2147483648)",
         "DATEADD(week, 1000000000, d)",
+        "DATEADD(hour, 2147483648, t)",
         "LEFT(note, x)",
     ] {
         let found = made(expression);
@@ -83,6 +99,11 @@ fn arguments_are_what_databricks_takes() {
     }
     assert!(made("LEFT(note, 2147483647)").is_ok());
     assert!(made("DATEADD(day, -2147483648, d)").is_ok());
+    // A day has few seconds, whatever type counts them.
+    for unit in ["hour", "minute", "second"] {
+        let expression = format!("TRY_CAST(DATE_TRUNC('{unit}', t) AS DATE)");
+        assert!(made(&expression).is_ok(), "{expression}");
+    }
     // A small count always fits, and so the cast is none that can fail.
     assert!(made("TRY_CAST(DATEADD(week, small, d) AS TIMESTAMP)").is_ok());
     let large = made("TRY_CAST(DATEADD(week, units, d) AS TIMESTAMP)");
@@ -153,7 +174,12 @@ fn null_gives_null_whatever_a_page_leaves_out() {
         "DATE_TRUNC('month', d)",
         "DATE_TRUNC('week', t)",
         "DATE_TRUNC('day', t)",
+        "DATE_TRUNC('hour', t)",
+        "DATE_TRUNC('second', t)",
         "DATEADD(day, 1, d)",
+        "DATEADD(day, 1, t)",
+        "DATEADD(hour, 1, d)",
+        "DATEADD(minute, units, TIMESTAMP '2024-01-01 00:00:00')",
         "DATEADD(month, units, DATE '2024-01-01')",
         "DATEDIFF(day, d, t)",
         "DATEDIFF(week, DATE '2024-01-01', d)",
@@ -392,5 +418,58 @@ fn dates_are_cut_to_their_start() {
             let of = |day: i64| starts(unit, day * SECONDS);
             assert!(start <= day && of(start) == of(day) && of(start - 1) < of(day));
         }
+    }
+}
+
+#[test]
+fn times_are_cut_to_their_start() {
+    let cuts = ["hour", "minute", "second"].map(|unit| {
+        let sql = made(&format!("DATE_TRUNC('{unit}', t)"));
+        (unit, sql.expect("written"))
+    });
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 2_000,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    });
+    // From the year 1900 to 2100, with the last microsecond of a second among them.
+    let micros = prop_oneof![Just(0), Just(999_999), 0..1_000_000_i64];
+    let moment = (-25_567 * SECONDS..47_482 * SECONDS, micros);
+    let result = runner.run(&moment, |(second, micros)| {
+        let given = columns(&[("t", Cell::Timestamp(Some(second * 1_000_000 + micros)))]);
+        for (unit, sql) in &cuts {
+            let length = match *unit {
+                "hour" => 3600,
+                "minute" => 60,
+                _ => 1,
+            };
+            let expected = second.div_euclid(length) * length * 1_000_000;
+            let found = evaluate(sql, &given, &[], SPARK);
+            let expected = Evaluation::Value(Cell::Timestamp(Some(expected)));
+            prop_assert_eq!(found, expected, "{} {}", unit, sql);
+        }
+        Ok(())
+    });
+    result.unwrap_or_else(|it| panic!("{it}"));
+}
+
+#[test]
+fn a_timestamp_keeps_its_time_when_days_are_added() {
+    let at = |year, month, day| (days(year, month, day) * SECONDS + 47_113) * 1_000_000 + 7;
+    let given = columns(&[("t", Cell::Timestamp(Some(at(2024, 1, 31))))]);
+    for (unit, count, expected) in [
+        ("day", 1, at(2024, 2, 1)),
+        ("week", -1, at(2024, 1, 24)),
+        // The month has no such day.
+        ("month", 1, at(2024, 2, 29)),
+        ("quarter", 1, at(2024, 4, 30)),
+        ("year", -1, at(2023, 1, 31)),
+        ("hour", 24, at(2024, 2, 1)),
+        ("minute", -1440, at(2024, 1, 30)),
+        ("second", 86_400, at(2024, 2, 1)),
+    ] {
+        let found = run(&format!("DATEADD({unit}, {count}, t)"), &given);
+        let expected = Evaluation::Value(Cell::Timestamp(Some(expected)));
+        assert_eq!(found, expected, "{unit}");
     }
 }
