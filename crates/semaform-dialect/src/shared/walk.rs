@@ -15,6 +15,7 @@ use crate::refusal::{Code, Refusal, Refusals};
 
 /// The most bytes of SQL for one expression.
 const MAX_SQL: usize = 1 << 20;
+const TOO_LONG: &str = "the SQL would be over 1048576 bytes long";
 /// The bytes that are written for all parts together. Every operator copies its operands, so a
 /// long chain could take very long to end over the limit above.
 const MAX_WRITTEN: usize = 1 << 26;
@@ -112,6 +113,7 @@ pub(crate) fn owner<'a, D: Dialect>(
         known: HashMap::new(),
     };
     let made = walk.value(names.expr());
+    let made = made.and_then(|it| walk.with_room_around(it, names.expr()));
     *written = walk.written;
     made.map_err(|Stop| walk.refusals)
 }
@@ -266,14 +268,22 @@ impl<'a, D: Dialect> Walk<'a, D> {
 
     pub(crate) fn within_limit(&mut self, value: &Value<D>, at: At<'_>) -> Made<()> {
         self.written = self.written.saturating_add(value.length());
-        let message = if value.sql.len().saturating_add(D::AROUND) > MAX_SQL {
-            format!("the SQL would be over {MAX_SQL} bytes long")
+        let message = if value.sql.len() > MAX_SQL {
+            TOO_LONG.to_owned()
         } else if self.is_exhausted() {
             "this takes too long to write".to_owned()
         } else {
             return Ok(());
         };
         Err(self.refuse(at, Code::TooLong, message, None))
+    }
+
+    /// Whether there is room for what stands around the whole expression.
+    fn with_room_around(&mut self, value: Value<D>, part: &Expr) -> Made<Value<D>> {
+        if value.sql.len().saturating_add(D::AROUND) > MAX_SQL {
+            return Err(self.refuse(At::Part(part), Code::TooLong, TOO_LONG, None));
+        }
+        Ok(value)
     }
 
     fn is_exhausted(&self) -> bool {

@@ -64,7 +64,12 @@ fn the_guard_counts_towards_the_longest_sql() {
     let around = guard().concat().len() + "''".len();
     let most = ((1 << 20) - around) / 2;
     let of = |count: usize| {
-        let expression = format!("'{}'", "\\".repeat(count));
+        let text = format!("'{}'", "\\".repeat(count));
+        // What is left out in the end needs no room for the guard.
+        let dropped = Setting::new("field", &format!("CONTAINS({text}, NULL)"));
+        let dropped = dropped.unwrap_or_else(|it| panic!("{it}"));
+        assert!(dropped.render_databricks_whole().is_ok());
+        let expression = text;
         let setting = Setting::new("field", &expression).unwrap_or_else(|it| panic!("{it}"));
         setting.render_databricks_whole()
     };
