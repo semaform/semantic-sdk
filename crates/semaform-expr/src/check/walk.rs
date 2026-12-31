@@ -616,7 +616,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether the part has the type of the literal `NULL`, which fits everywhere.
-    pub(super) fn is_null_literal(&self, index: usize) -> bool {
+    pub(super) fn is_only_null(&self, index: usize) -> bool {
         let facts = self.facts.get(index);
         facts.is_some_and(|it| it.value_type == ValueType::Null)
     }
