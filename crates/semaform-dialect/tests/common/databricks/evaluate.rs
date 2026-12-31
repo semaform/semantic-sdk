@@ -398,35 +398,28 @@ fn text_of(cell: &Cell) -> Made<&str> {
 }
 
 /// The microseconds since 1970-01-01 after that many units, or an error if there are too many.
-fn add(unit: &str, count: i64, moment: i64) -> Made<i64> {
-    const SECOND: i64 = 1_000_000;
-    const DAY: i64 = 86_400 * SECOND;
-    let (length, months) = match unit {
-        "SECOND" => (SECOND, 0),
-        "MINUTE" => (60 * SECOND, 0),
-        "HOUR" => (3600 * SECOND, 0),
-        "DAY" => (DAY, 0),
-        "WEEK" => (7 * DAY, 0),
-        "MONTH" => (0, count),
-        "QUARTER" => (0, count * 3),
-        "YEAR" => (0, count * 12),
+fn add(unit: &str, count: i32, moment: i64) -> Made<i64> {
+    const SECOND: i128 = 1_000_000;
+    const DAY: i64 = 86_400_000_000;
+    let count = i64::from(count);
+    let after = |length: i128| i128::from(moment) + i128::from(count) * length;
+    let after_months = |months: i64| {
+        let day = add_months(moment.div_euclid(DAY), months);
+        i128::from(day) * i128::from(DAY) + i128::from(moment.rem_euclid(DAY))
+    };
+    let made = match unit {
+        "SECOND" => after(SECOND),
+        "MINUTE" => after(60 * SECOND),
+        "HOUR" => after(3600 * SECOND),
+        "DAY" => after(DAY.into()),
+        "WEEK" => after(7 * i128::from(DAY)),
+        "MONTH" => after_months(count),
+        "QUARTER" => after_months(count * 3),
+        "YEAR" => after_months(count * 12),
         _ => return unsupported(format!("DATEADD of {unit}")),
     };
-    let start = if months == 0 {
-        Some(moment)
-    } else {
-        let day = add_months(moment.div_euclid(DAY), months).checked_mul(DAY);
-        day.and_then(|it| it.checked_add(moment.rem_euclid(DAY)))
-    };
-    let more = if months == 0 {
-        count.checked_mul(length)
-    } else {
-        Some(0)
-    };
-    match start.zip(more).and_then(|(a, b)| a.checked_add(b)) {
-        Some(it) => Ok(it),
-        None => fails("the timestamp is out of range"),
-    }
+    made.try_into()
+        .or_else(|_| fails("the timestamp is out of range"))
 }
 
 /// A day that the month does not have is its last one.
@@ -699,8 +692,12 @@ impl Evaluator<'_> {
                 };
                 // It takes a `BIGINT` too, such as the 2147483648 of the lowest `INT`.
                 let count = match count {
-                    Cell::Bigint(Some(it)) => it,
-                    _ => int_of(&count)?,
+                    Cell::Bigint(Some(it)) => i32::try_from(it).ok(),
+                    Cell::Int(it) => it,
+                    _ => None,
+                };
+                let Some(count) = count else {
+                    return unsupported("DATEADD of a count that is no INT");
                 };
                 Cell::Timestamp(Some(add(unit, count, moment)?))
             }

@@ -494,3 +494,14 @@ fn the_most_units_that_can_be_added() {
         );
     }
 }
+
+#[test]
+fn only_the_result_has_to_be_in_the_range() {
+    // The days alone are more microseconds than there is room for.
+    let given = columns(&[("t", Cell::Timestamp(Some(SECONDS * 1_000_000)))]);
+    let found = run("DATEADD(day, -106751992, t)", &given);
+    let expected = -106_751_991 * SECONDS * 1_000_000;
+    assert_eq!(found, Evaluation::Value(Cell::Timestamp(Some(expected))));
+    let found = run("DATEADD(day, -106751993, t)", &given);
+    assert!(matches!(found, Evaluation::Fails(_)), "{found:?}");
+}
