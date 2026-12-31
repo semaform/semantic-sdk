@@ -611,6 +611,10 @@ impl<'a> Walk<'a> {
         facts.map_or(Nullability::Unknown, |it| it.nullability)
     }
 
+    pub(super) fn family(&self, index: usize) -> Option<Family> {
+        self.facts.get(index)?.value_type.family()
+    }
+
     pub(super) fn target(&self, part: &Expr) -> Option<&'a Target> {
         self.sql.target(part)
     }
