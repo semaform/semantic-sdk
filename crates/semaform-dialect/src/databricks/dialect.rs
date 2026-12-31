@@ -7,6 +7,7 @@ use semaform_expr::{
 
 use super::Source;
 use super::guard;
+use super::text;
 use super::types::Type;
 use super::value::Value;
 use super::write::{At, Made, Operand, Walk};
@@ -57,6 +58,9 @@ impl Dialect for Databricks {
     fn column_value(sql: String, column_type: Type) -> Option<Value> {
         if column_type == Type::Null || column_type.checked().is_err() {
             return None;
+        }
+        if column_type == Type::Char {
+            return Some(text::without_padding(&Value::new(sql, Type::Text)));
         }
         let error = if column_type.is_floating() {
             Error::Floating
