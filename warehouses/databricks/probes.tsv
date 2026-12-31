@@ -1,0 +1,301 @@
+# What each rule of docs/databricks.md claims, asked directly. The values come from the documentation, or
+# from the row in the table if the pages do not say it. `one` is a table with one row, whose columns are in
+# probes.py, `none` is the same without rows, and `numbers` has 1 to 100 as `n`. `!` stands before the class
+# of an error. The type is what Databricks calls it, and is not compared for an error.
+# rule	from	sql	type	value
+names	one	`we``ird`	INT	7
+names	one	`WE``IRD`	INT	7
+strings	one	'a\\b'	STRING	a\\b
+strings	one	'\n'	STRING	\n
+strings	one	'\t'	STRING	\t
+strings	one	LENGTH('\r')	INT	1
+strings	one	'\v\f'	STRING	vf
+strings	one	'O\'Connell'	STRING	O'Connell
+strings	one	'a' 'b'	STRING	ab
+numbers	one	CAST('1.25' AS DECIMAL(3, 2))	DECIMAL(3,2)	1.25
+numbers	one	CAST('-1' AS DECIMAL(1, 0))	DECIMAL(1,0)	-1
+number-casts	one	CAST(d AS DECIMAL(12, 1))	DECIMAL(12,1)	-2.6
+number-casts	one	CAST(d AS DECIMAL(2, 2))	DECIMAL(2,2)	!NUMERIC_VALUE_OUT_OF_RANGE
+number-casts	one	CAST(i AS DECIMAL(1, 1))	DECIMAL(1,1)	!NUMERIC_VALUE_OUT_OF_RANGE
+double-casts	one	CAST(CAST('123456789012.345' AS DECIMAL(15, 3)) AS DOUBLE)	DOUBLE	1.23456789012345E11
+double-casts	one	CAST(CAST(d AS DOUBLE) AS DECIMAL(12, 2))	DECIMAL(12,2)	-2.55
+booleans	one	TRUE	BOOLEAN	true
+booleans	one	CAST(NULL AS BOOLEAN)	BOOLEAN	\N
+nulls	one	NULL	VOID	\N
+nulls	one	i + null_int	INT	\N
+nulls	one	null_decimal * d	DECIMAL(25,4)	\N
+nulls	one	d / null_decimal	DECIMAL(27,15)	\N
+nulls	one	d % null_decimal	DECIMAL(12,2)	\N
+nulls	one	-null_decimal	DECIMAL(12,2)	\N
+digits	one	d + CAST(1 AS DECIMAL(5, 4))	DECIMAL(15,4)	-1.5500
+digits	one	d * d	DECIMAL(25,4)	6.5025
+digits	one	d - d	DECIMAL(13,2)	0.00
+digits	one	CAST(50 AS DECIMAL(38, 12)) / CAST(101 AS DECIMAL(3, 0))	DECIMAL(38,12)	0.495049504950
+digits	one	CAST(1 AS DECIMAL(5, 2)) / CAST(3 AS DECIMAL(3, 0))	DECIMAL(9,6)	0.333333
+digits	one	CAST(2 AS DECIMAL(5, 2)) / CAST(3 AS DECIMAL(3, 0))	DECIMAL(9,6)	0.666667
+digits	one	CAST(1 AS DECIMAL(38, 10)) * CAST(1 AS DECIMAL(38, 10))	DECIMAL(38,6)	1.000000
+digits	one	CAST(7 AS DECIMAL(5, 0)) % CAST(4 AS DECIMAL(5, 0))	DECIMAL(5,0)	3
+digits	one	most + most	DECIMAL(38,0)	!NUMERIC_VALUE_OUT_OF_RANGE
+signs	one	-d	DECIMAL(12,2)	2.55
+signs	one	-lowest_int	INT	!ARITHMETIC_OVERFLOW
+comparisons	one	d = d	BOOLEAN	true
+comparisons	one	d < d	BOOLEAN	false
+comparisons	one	i = null_int	BOOLEAN	\N
+comparisons	one	null_int <> null_int	BOOLEAN	\N
+logic	one	(i = 2) AND (null_int = 1)	BOOLEAN	\N
+logic	one	(i = 1) AND (null_int = 1)	BOOLEAN	false
+logic	one	(i = 2) OR (null_int = 1)	BOOLEAN	true
+logic	one	(i = 1) OR (null_int = 1)	BOOLEAN	\N
+logic	one	NOT (null_int = 1)	BOOLEAN	\N
+is-null	one	null_int IS NULL	BOOLEAN	true
+is-null	one	i IS NOT NULL	BOOLEAN	true
+is-distinct	one	null_int IS DISTINCT FROM null_int	BOOLEAN	false
+is-distinct	one	i IS DISTINCT FROM null_int	BOOLEAN	true
+is-distinct	one	i IS NOT DISTINCT FROM i	BOOLEAN	true
+between	one	i BETWEEN 2 AND 3	BOOLEAN	true
+between	one	i BETWEEN 1 AND 2	BOOLEAN	true
+between	one	i BETWEEN 3 AND 1	BOOLEAN	false
+in	one	i IN (1, 2)	BOOLEAN	true
+in	one	null_int IN (1, 2)	BOOLEAN	\N
+in	one	i IN (1, NULL)	BOOLEAN	\N
+in	one	i NOT IN (1, NULL)	BOOLEAN	\N
+like	one	back LIKE 'a\\\\b'	BOOLEAN	true
+like	one	text LIKE '\\a'	BOOLEAN	!INVALID_FORMAT
+like	one	text LIKE 'a'	BOOLEAN	false
+like	one	text LIKE 'a%'	BOOLEAN	true
+like	one	text LIKE 'a_b'	BOOLEAN	true
+like	one	text LIKE 'A%'	BOOLEAN	false
+ilike	one	text ILIKE 'A%'	BOOLEAN	true
+ilike	one	back ILIKE 'A\\\\B'	BOOLEAN	true
+case	one	CASE WHEN i = 2 THEN 1 WHEN 1 / zero = 1 THEN 2 ELSE 1 / zero END	DOUBLE	1.0
+case	one	CASE WHEN i = 1 THEN 1 END	INT	\N
+date-literals	one	DATE'2024-02-29'	DATE	2024-02-29
+date-literals	one	TIMESTAMP_NTZ'2018-11-04 00:30:15.123456' = ntz	BOOLEAN	true
+date-casts	one	CAST(day AS TIMESTAMP_NTZ)	TIMESTAMP_NTZ	2018-11-04T00:00:00.000
+date-casts	one	CAST(ntz AS DATE)	DATE	2018-11-04
+date-casts	one	CAST(ntz_before AS DATE)	DATE	2018-11-03
+text-casts	one	CAST(CAST(-7 AS DECIMAL(5, 0)) AS STRING)	STRING	-7
+text-casts	one	CAST(i AS STRING)	STRING	2
+text-casts	one	CAST(day AS STRING)	STRING	2018-11-04
+text-casts	one	CAST(CAST(5 AS DECIMAL(5, 1)) AS STRING)	STRING	5.0
+try-cast	one	TRY_CAST(d AS DECIMAL(2, 2))	DECIMAL(2,2)	\N
+try-cast	one	TRY_CAST(text AS DOUBLE)	DOUBLE	\N
+try-cast	one	TRY_CAST(d AS DECIMAL(12, 1))	DECIMAL(12,1)	-2.6
+add	one	highest_int + 1	INT	!ARITHMETIC_OVERFLOW
+add	one	d + d	DECIMAL(13,2)	-5.10
+multiply	one	highest_int * i	INT	!ARITHMETIC_OVERFLOW
+multiply	one	CAST(highest_int AS DECIMAL(10, 0)) * CAST(i AS DECIMAL(10, 0))	DECIMAL(21,0)	4294967294
+divide	one	i / 4	DOUBLE	0.5
+divide	one	d / zero_decimal	DECIMAL(27,15)	!DIVIDE_BY_ZERO
+divide	one	f / 0D	DOUBLE	!DIVIDE_BY_ZERO
+remainder	one	d % CAST(2 AS DECIMAL(12, 2))	DECIMAL(12,2)	-0.55
+remainder	one	CAST(7 AS DECIMAL(2, 0)) % CAST(3 AS DECIMAL(2, 0))	DECIMAL(2,0)	1
+remainder	one	d % zero_decimal	DECIMAL(12,2)	!DIVIDE_BY_ZERO
+floor	one	FLOOR(d)	DECIMAL(11,0)	-3
+floor	one	FLOOR(null_decimal)	DECIMAL(11,0)	\N
+ceil	one	CEIL(d)	DECIMAL(11,0)	-2
+ceil	one	CEIL(null_decimal)	DECIMAL(11,0)	\N
+round	one	ROUND(f, 0)	DOUBLE	1.0
+round	one	ROUND(-f, 0)	DOUBLE	-1.0
+round	one	ROUND(big, 0)	DOUBLE	1.0E300
+round	one	ROUND(null_double, 1)	DOUBLE	\N
+sign	one	SIGN(d)	DOUBLE	-1.0
+sign	one	SIGN(zero_decimal)	DOUBLE	0.0
+sign	one	SIGN(f)	DOUBLE	1.0
+sign	one	SIGN(null_decimal)	DOUBLE	\N
+sign	one	SIGN(null_double)	DOUBLE	\N
+abs	one	ABS(d)	DECIMAL(12,2)	2.55
+abs	one	ABS(lowest_int)	INT	!ARITHMETIC_OVERFLOW
+abs	one	ABS(null_decimal)	DECIMAL(12,2)	\N
+abs	one	ABS(null_double)	DOUBLE	\N
+date-part	one	EXTRACT(DAYOFWEEK_ISO FROM day)	INT	7
+date-part	one	EXTRACT(HOUR FROM ntz)	INT	0
+date-part	one	EXTRACT(MINUTE FROM ntz)	INT	30
+date-part	one	EXTRACT(SECOND FROM ntz)	DECIMAL(8,6)	15.123456
+date-part	one	EXTRACT(DOY FROM day)	INT	308
+date-part	one	EXTRACT(QUARTER FROM day)	INT	4
+date-part	one	EXTRACT(YEAR FROM null_date)	INT	\N
+date-part	one	EXTRACT(HOUR FROM null_ntz)	INT	\N
+date-part	one	EXTRACT(SECOND FROM null_ntz)	DECIMAL(8,6)	\N
+date-trunc	one	TRUNC(day, 'WEEK')	DATE	2018-10-29
+date-trunc	one	TRUNC(day, 'MONTH')	DATE	2018-11-01
+date-trunc	one	TRUNC(day, 'QUARTER')	DATE	2018-10-01
+date-trunc	one	TRUNC(day, 'YEAR')	DATE	2018-01-01
+date-trunc	one	TRUNC(null_date, 'MONTH')	DATE	\N
+date-add	one	ADD_MONTHS(DATE'2016-08-31', 1)	DATE	2016-09-30
+date-add	one	ADD_MONTHS(DATE'2016-02-29', 1)	DATE	2016-03-29
+date-add	one	DATE_ADD(day, -4)	DATE	2018-10-31
+date-add	one	ADD_MONTHS(null_date, 1)	DATE	\N
+date-add	one	ADD_MONTHS(day, null_int)	DATE	\N
+date-add	one	DATE_ADD(null_date, 1)	DATE	\N
+date-add	one	DATE_ADD(day, null_int)	DATE	\N
+date-diff	one	DATEDIFF(day, DATE'2018-11-01')	INT	3
+date-diff	one	DATEDIFF(DATE'2018-11-01', day)	INT	-3
+date-diff	one	DATEDIFF(null_date, day)	INT	\N
+date-diff	one	DATEDIFF(day, null_date)	INT	\N
+length	one	LENGTH('a  ')	INT	3
+length	one	LENGTH(empty)	INT	0
+length	one	LENGTH(null_text)	INT	\N
+lower-upper	one	LOWER('ÀB')	STRING	àb
+lower-upper	one	UPPER('àb')	STRING	ÀB
+lower-upper	one	LOWER(null_text)	STRING	\N
+lower-upper	one	UPPER(null_text)	STRING	\N
+trim	one	TRIM(BOTH 'xy' FROM 'xyaxyx')	STRING	a
+trim	one	TRIM(LEADING 'x' FROM 'xax')	STRING	ax
+trim	one	TRIM(TRAILING 'x' FROM 'xax')	STRING	xa
+trim	one	CHAR(11)	STRING	\v
+trim	one	CHAR(12)	STRING	\f
+trim	one	TRIM(BOTH ' ' FROM null_text)	STRING	\N
+trim	one	TRIM(LEADING ' ' FROM null_text)	STRING	\N
+trim	one	TRIM(TRAILING ' ' FROM null_text)	STRING	\N
+left-right	one	LEFT(text, 2)	STRING	a-
+left-right	one	RIGHT(text, 2)	STRING	-b
+left-right	one	LEFT(text, 0)	STRING	
+left-right	one	RIGHT(text, 0)	STRING	
+left-right	one	LEFT(text, 9)	STRING	a-b
+left-right	one	LEFT(null_text, 1)	STRING	\N
+left-right	one	LEFT(text, null_int)	STRING	\N
+left-right	one	RIGHT(null_text, 1)	STRING	\N
+left-right	one	RIGHT(text, null_int)	STRING	\N
+substr	one	SUBSTR(text, 1, 1)	STRING	a
+substr	one	SUBSTR(text, 2)	STRING	-b
+substr	one	SUBSTR(text, 9)	STRING	
+substr	one	SUBSTR(null_text, 1, 1)	STRING	\N
+substr	one	SUBSTR(text, 1, null_int)	STRING	\N
+substr	one	SUBSTR(null_text, 2)	STRING	\N
+replace	one	REPLACE('aba', 'a', 'x')	STRING	xbx
+replace	one	REPLACE(null_text, 'a', 'b')	STRING	\N
+replace	one	REPLACE(text, null_text, 'x')	STRING	\N
+replace	one	REPLACE(text, 'a', null_text)	STRING	\N
+split-part	one	SPLIT_PART(text, '-', 2)	STRING	b
+split-part	one	SPLIT_PART(text, '-', 3)	STRING	
+split-part	one	SPLIT_PART(text, '-', 0)	STRING	!INVALID_INDEX_OF_ZERO
+split-part	one	SPLIT_PART(null_text, '-', 1)	STRING	\N
+split-part	one	SPLIT_PART(text, null_text, 1)	STRING	\N
+position	one	POSITION('b', text)	INT	3
+position	one	POSITION('z', text)	INT	0
+position	one	POSITION('a', null_text)	INT	\N
+position	one	POSITION(null_text, text)	INT	\N
+contains	one	CONTAINS(text, '-')	BOOLEAN	true
+contains	one	STARTSWITH(text, 'b')	BOOLEAN	false
+contains	one	ENDSWITH(text, 'b')	BOOLEAN	true
+contains	one	CONTAINS(null_text, text)	BOOLEAN	\N
+contains	one	CONTAINS(text, null_text)	BOOLEAN	\N
+contains	one	STARTSWITH(null_text, text)	BOOLEAN	\N
+contains	one	STARTSWITH(text, null_text)	BOOLEAN	\N
+contains	one	ENDSWITH(null_text, text)	BOOLEAN	\N
+contains	one	ENDSWITH(text, null_text)	BOOLEAN	\N
+concat	one	text || 'c'	STRING	a-bc
+concat	one	text || null_text	STRING	\N
+concat	one	null_text || text	STRING	\N
+greatest-least	one	GREATEST(1, null_int, i)	INT	2
+greatest-least	one	LEAST(3, null_int, i)	INT	2
+coalesce	one	COALESCE(null_int, i, 3)	INT	2
+coalesce	one	COALESCE(null_int, null_int)	INT	\N
+nullif	one	NULLIF(i, 2)	INT	\N
+nullif	one	NULLIF(i, 3)	INT	2
+nullif	one	NULLIF(i, null_int)	INT	2
+math	one	LN(0D)	DOUBLE	\N
+math	one	LOG10(-f)	DOUBLE	\N
+math	one	LOG(2, -f)	DOUBLE	\N
+math	one	SQRT(-f)	DOUBLE	NaN
+math	one	ASIN(big)	DOUBLE	NaN
+math	one	ACOS(big)	DOUBLE	NaN
+math	one	LOG(2, 8)	DOUBLE	3.0
+math	one	EXP(0)	DOUBLE	1.0
+math	one	POWER(i, 3)	DOUBLE	8.0
+math	one	ATAN2(0, 1)	DOUBLE	0.0
+math	one	ATAN2(1, 0)	DOUBLE	1.5707963267948966
+math	one	DEGREES(PI())	DOUBLE	180.0
+math	one	RADIANS(180)	DOUBLE	3.141592653589793
+math	one	SIN(0)	DOUBLE	0.0
+math	one	COS(0)	DOUBLE	1.0
+math	one	TAN(0)	DOUBLE	0.0
+math	one	ATAN(1)	DOUBLE	0.7853981633974483
+math	one	SQRT(null_double)	DOUBLE	\N
+math	one	LN(null_double)	DOUBLE	\N
+math	one	LOG10(null_double)	DOUBLE	\N
+math	one	EXP(null_double)	DOUBLE	\N
+math	one	SIN(null_double)	DOUBLE	\N
+math	one	COS(null_double)	DOUBLE	\N
+math	one	TAN(null_double)	DOUBLE	\N
+math	one	ASIN(null_double)	DOUBLE	\N
+math	one	ACOS(null_double)	DOUBLE	\N
+math	one	ATAN(null_double)	DOUBLE	\N
+math	one	RADIANS(null_double)	DOUBLE	\N
+math	one	DEGREES(null_double)	DOUBLE	\N
+math	one	POWER(null_double, f)	DOUBLE	\N
+math	one	POWER(f, null_double)	DOUBLE	\N
+math	one	ATAN2(null_double, f)	DOUBLE	\N
+math	one	ATAN2(f, null_double)	DOUBLE	\N
+math	one	LOG(null_double, f)	DOUBLE	\N
+math	one	LOG(f, null_double)	DOUBLE	\N
+raise-error	one	RAISE_ERROR('x')	VOID	!USER_RAISED_EXCEPTION
+raise-error	one	CASE WHEN i = 2 THEN f ELSE RAISE_ERROR('x') END	DOUBLE	0.5
+sum	numbers	SUM(n)	DECIMAL(22,2)	5050.00
+sum	numbers	SUM(CAST(n AS DECIMAL(30, 0)))	DECIMAL(38,0)	5050
+sum	numbers	SUM(most)	DECIMAL(38,0)	!ARITHMETIC_OVERFLOW
+sum	none	SUM(d)	DECIMAL(22,2)	\N
+sum	one	SUM(null_decimal)	DECIMAL(22,2)	\N
+count	numbers	COUNT(n)	BIGINT	100
+count	one	COUNT(null_int)	BIGINT	0
+count	one	COUNT(*)	BIGINT	1
+count	none	COUNT(*)	BIGINT	0
+count	one	COUNT(DISTINCT null_int)	BIGINT	0
+min-max	numbers	MIN(n)	DECIMAL(12,2)	1.00
+min-max	numbers	MAX(n)	DECIMAL(12,2)	100.00
+min-max	none	MAX(text)	STRING	\N
+avg	numbers	AVG(CAST(n AS DOUBLE))	DOUBLE	50.5
+avg	none	AVG(f)	DOUBLE	\N
+avg	one	AVG(null_double)	DOUBLE	\N
+median	numbers	MEDIAN(CAST(n AS DOUBLE))	DOUBLE	50.5
+median	none	MEDIAN(f)	DOUBLE	\N
+median	one	MEDIAN(null_double)	DOUBLE	\N
+stddev	none	STDDEV_SAMP(f)	DOUBLE	\N
+stddev	none	STDDEV_POP(f)	DOUBLE	\N
+stddev	none	VAR_SAMP(f)	DOUBLE	\N
+stddev	none	VAR_POP(f)	DOUBLE	\N
+stddev	one	STDDEV_SAMP(f)	DOUBLE	\N
+stddev	one	VAR_SAMP(f)	DOUBLE	\N
+stddev	one	STDDEV_POP(f)	DOUBLE	0.0
+stddev	one	VAR_POP(f)	DOUBLE	0.0
+stddev	numbers	VAR_POP(CAST(n AS DOUBLE))	DOUBLE	833.25
+percentile	numbers	PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n)	DOUBLE	50.0
+percentile	numbers	PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY n DESC)	DOUBLE	11.0
+percentile	none	PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY d)	DOUBLE	\N
+percentile-row	numbers	PERCENTILE_DISC(0.9) WITHIN GROUP (ORDER BY CASE WHEN n <= 4 THEN n END)	DOUBLE	4.0
+percentile-row	numbers	PERCENTILE_DISC(0.25) WITHIN GROUP (ORDER BY n)	DOUBLE	25.0
+percentile-row	numbers	PERCENTILE_DISC(0.75) WITHIN GROUP (ORDER BY n)	DOUBLE	75.0
+percentile-row	numbers	PERCENTILE_DISC(0) WITHIN GROUP (ORDER BY n)	DOUBLE	1.0
+percentile-row	numbers	PERCENTILE_DISC(1) WITHIN GROUP (ORDER BY n)	DOUBLE	100.0
+percentile-cont	numbers	PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n)	DOUBLE	50.5
+percentile-cont	numbers	PERCENTILE_CONT(0.07) WITHIN GROUP (ORDER BY n)	DOUBLE	7.930000000000001
+percentile-cont	none	PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY d)	DOUBLE	\N
+timestamp-hours	one	DATE_TRUNC('HOUR', ntz) = CAST(ntz AS TIMESTAMP)	BOOLEAN	false
+timestamp-hours	one	TYPEOF(DATE_TRUNC('HOUR', ntz))	STRING	timestamp
+timestamp-add	one	DATEADD(HOUR, 1, ntz_before)	TIMESTAMP_NTZ	2018-11-04T00:30:00.000
+timestamp-add	one	DATEADD(MINUTE, 30, ntz_before)	TIMESTAMP_NTZ	2018-11-04T00:00:00.000
+timestamp-add	one	DATEADD(DAY, 1, ntz_before)	TIMESTAMP_NTZ	2018-11-04T23:30:00.000
+timestamp-add	one	DATEADD(MONTH, 1, ntz_before)	TIMESTAMP_NTZ	2018-12-03T23:30:00.000
+timestamp-add	one	DATEADD(HOUR, 1, CAST(day AS TIMESTAMP_NTZ))	TIMESTAMP_NTZ	2018-11-04T01:00:00.000
+timestamp-add	one	DATEADD(HOUR, null_int, ntz)	TIMESTAMP_NTZ	\N
+timestamp-add	one	DATEADD(HOUR, i, null_ntz)	TIMESTAMP_NTZ	\N
+timestamp-add	one	TYPEOF(DATEADD(HOUR, 1, day))	STRING	timestamp
+empty-search	one	REPLACE(text, empty, 'x')	STRING	a-b
+empty-search	one	REPLACE(empty, empty, 'x')	STRING	
+empty-search	one	CONTAINS(text, empty)	BOOLEAN	true
+empty-search	one	STARTSWITH(text, empty)	BOOLEAN	true
+empty-search	one	ENDSWITH(text, empty)	BOOLEAN	true
+empty-search	one	CONTAINS(null_text, empty)	BOOLEAN	\N
+empty-search	one	POSITION(empty, text)	INT	1
+empty-search	one	SPLIT_PART(text, empty, 1)	STRING	a-b
+empty-search	one	SPLIT_PART(text, empty, 2)	STRING	
+floor-float	one	FLOOR(big)	BIGINT	9223372036854775807
+floor-float	one	CEIL(-big)	BIGINT	-9223372036854775808
+floor-float	one	FLOOR(CAST('NaN' AS DOUBLE))	BIGINT	0
+floor-float	one	FLOOR(-f)	BIGINT	-1
+percentile-fraction	numbers	PERCENTILE_DISC(0.07) WITHIN GROUP (ORDER BY n)	DOUBLE	8.0
+percentile-fraction	numbers	PERCENTILE_DISC(0.14) WITHIN GROUP (ORDER BY n)	DOUBLE	15.0
+percentile-fraction	numbers	PERCENTILE_DISC(0.28) WITHIN GROUP (ORDER BY n)	DOUBLE	29.0
+percentile-fraction	numbers	PERCENTILE_DISC(0.55) WITHIN GROUP (ORDER BY n)	DOUBLE	56.0
+percentile-fraction	numbers	PERCENTILE_DISC(0.56) WITHIN GROUP (ORDER BY n)	DOUBLE	57.0

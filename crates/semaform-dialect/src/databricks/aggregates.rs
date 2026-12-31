@@ -482,7 +482,10 @@ mod tests {
         ] {
             assert!(is_safe(it), "{it}");
         }
-        for it in ["0.07", "0.14", "0.55", "0.7", "0.9999", "1.5"] {
+        // Databricks took the next of 100 rows for the first five.
+        for it in [
+            "0.07", "0.14", "0.28", "0.55", "0.56", "0.7", "0.9999", "1.5",
+        ] {
             assert!(!is_safe(it), "{it}");
         }
     }

@@ -33,6 +33,11 @@ start with `run_` and a random part. If something is left behind, it says so.
 It ends with 0 if nothing is wrong, 1 if something is or nothing was asked, and 2 if the run had to stop. A run
 with only noted results ends with 0, so read the counts.
 
+## The rules
+
+`--probes`, in place of `--case` or `--all`, asks for what each row of the rule table in
+`crates/semaform-dialect/docs/databricks.md` claims, with the statements in `probes.tsv`. It takes about two minutes.
+
 ## Readers without ANSI mode
 
 The dialect puts each expression inside of a guard, which is in `databricks-guard.tsv` for the tests and this

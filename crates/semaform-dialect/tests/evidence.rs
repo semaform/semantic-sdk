@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use common::cases::{Warehouse, expected_of};
 
-/// The state of each rule in the evidence. It is open if one of its rows is.
+/// The state of each rule in the evidence. It is open or refused if one of its rows is.
 fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
     let mut rules = HashMap::new();
     let home = match warehouse {
@@ -23,9 +23,11 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
             panic!("a rule: {row}");
         };
         let name = name.trim_end_matches('`');
-        let of_spark = state == "documented for Spark";
+        // A run can stand next to what was read.
+        let read = state.strip_suffix(", run").unwrap_or(state);
+        let of_spark = read == "documented for Spark";
         assert!(
-            ["documented", "run", "open"].contains(&state) || of_spark,
+            read == "documented" || of_spark || ["run", "refused", "open"].contains(&state),
             "{row}"
         );
         assert!(quote.len() > 5, "{row}");
@@ -39,7 +41,7 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
             let is_digit = |it: &str| it.bytes().all(|it| it.is_ascii_digit());
             assert!(date.len() == 10 && date.split('-').all(is_digit), "{row}");
         }
-        if state == "documented" {
+        if read == "documented" {
             assert!(url.starts_with(home), "{row}");
         }
         if of_spark {
@@ -50,7 +52,7 @@ fn rules(warehouse: Warehouse) -> HashMap<&'static str, &'static str> {
             assert!(quote.contains("3.5.2") && quote.contains("4.1.1"), "{row}");
         }
         let known = rules.entry(name).or_insert(state);
-        if state == "open" {
+        if ["open", "refused"].contains(&state) {
             *known = state;
         }
     }
@@ -67,7 +69,8 @@ fn rules_are_known_and_open_ones_write_nothing() {
                 let state = rules
                     .get(rule)
                     .unwrap_or_else(|| panic!("{id}: no rule {rule}"));
-                assert!(!expected.is_written() || *state != "open", "{id}: {rule}");
+                let is_settled = !["open", "refused"].contains(state);
+                assert!(!expected.is_written() || is_settled, "{id}: {rule}");
                 used.insert(*rule);
             }
         }
