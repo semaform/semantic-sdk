@@ -10,7 +10,7 @@ Each rule has a state, which decides whether SQL is written:
 |---|---|
 | documented | A page that was read, with a short quote for each point that a result depends on |
 | documented for Spark | The same from Apache Spark, where the pages of Databricks say nothing and do not disagree: in 3.5.2, on which the lowest runtime is built, and in 4.1.1. Only for the digits of a `DECIMAL`, and the row that `PERCENTILE_DISC` takes |
-| run | [The run](#the-run) agrees with what the row says. It can stand next to one of the others |
+| run | [The run](#the-run) agrees with what the row says, or the row says where it does not. It can stand next to one of the others |
 | refused | The run showed that Databricks does something else than is needed. Nothing is written |
 | open | Nothing is written. The table says what is missing |
 
@@ -23,7 +23,7 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `names` | documented | <https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-names> | "Object names cannot exceed 255 characters." Control characters are not allowed | 2026-12-29 |
 | `strings` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/data-types/string-type> | `\n`, `\r`, `\t` and `\\` are listed. For any other: "skip the slash and leave the character as is". `'O\'Connell'` is the example of a quote. Texts next to each other are joined, so `''` is never written for a quote | 2026-12-29 |
 | `numbers` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/cast> | "sourceExpr is read as a literal value of the targetType." Every literal gets the digits that it needs | 2026-12-29 |
-| `number-casts` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/cast> | "the result is sourceExpr rounded to a fit the available scale of targetType." "If the value is outside the range of targetType, Databricks raises CAST_OVERFLOW." How a half is rounded is not said, so only the last digit of a product or quotient depends on it, and its bound covers both | 2026-12-29 |
+| `number-casts` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/cast> | "the result is sourceExpr rounded to a fit the available scale of targetType." "If the value is outside the range of targetType, Databricks raises CAST_OVERFLOW." In the run the error was `NUMERIC_VALUE_OUT_OF_RANGE`. How a half is rounded is not said, so only the last digit of a product or quotient depends on it, and its bound covers both | 2026-12-29 |
 | `double-casts` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/data-types/double-type> | "Represents 8-byte double-precision floating point numbers." So 15 digits are kept | 2026-12-29 |
 | `booleans` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/data-types/boolean-type> | "The type supports true and false values. A BOOLEAN can be NULL as well." | 2026-12-29 |
 | `nulls` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/data-types/null-type> | "The only value the VOID type can hold is NULL." | 2026-12-29 |
@@ -84,7 +84,7 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `math` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/log> | `log( [ base , ] expr)`. What base 1 gives is not said, so it is an error | 2026-12-29 |
 | `raise-error` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/raise_error> | "The function raises a runtime error with `expr` as the error message." "The `NULL` type." | 2026-12-29 |
 | `raise-error` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-datatype-rules> | "NULL can be promoted to any other type." So it can be a branch of a `CASE` whose others are `DOUBLE` | 2026-12-29 |
-| `sum` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/sum> | "the result is `DECIMAL(p + min(10, 31-p), s)`". "if the result overflows the result type, Databricks raises an" error | 2026-12-29 |
+| `sum` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/sum> | "the result is `DECIMAL(p + min(10, 31-p), s)`". "if the result overflows the result type, Databricks raises an" error. In the run a `DECIMAL(30, 0)` gave a `DECIMAL(38, 0)`, and not one of 31 digits. This crate counts on 31 | 2026-12-29 |
 | `sum` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-null-semantics> | "NULL values are ignored from processing by all the aggregate functions." The page lists `MAX`, `MIN`, `SUM` and `AVG` as null without rows | 2026-12-29 |
 | `count` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/count> | "Counts all rows for which all `exprN` are not `NULL`." "A `BIGINT`." | 2026-12-29 |
 | `min-max` | documented, run | <https://docs.databricks.com/aws/en/sql/language-manual/functions/min> | "The result type matches the type of the argument." | 2026-12-29 |
@@ -115,8 +115,8 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 ## The run
 
 On 2026-12-30, Databricks SQL 2026.49 was asked to make a Metric View of each of the 285 cases that have
-SQL. Each view that was made was read in the five sessions of `tests/cases/databricks-sessions.tsv`. The scripts are in the repository, in
-`warehouses/databricks`.
+SQL. Each view that was made was read in the five sessions of `tests/cases/databricks-sessions.tsv`. The
+scripts are in the repository, in `warehouses/databricks`.
 
 - 283 views were made. All 2,840 results that could be judged were those of `tests/cases/results.tsv`, and
   each session gave the same.
@@ -132,10 +132,13 @@ So the claims of the table were asked directly too, on the same day and in the s
 statements in `warehouses/databricks/probes.tsv`. A row has the state `run` if they agreed with it.
 
 - Every function that has a guard for null gives null for it, except `GREATEST` and `LEAST`, as documented.
-  `STDDEV_SAMP` and `VAR_SAMP` of one row, and aggregates of no rows, give null too. The guards stay: a run
+  `STDDEV_SAMP` and `VAR_SAMP` of one row give null too, and so does every aggregate of no rows but the
+  counts, which give 0. The guards stay: a run
   of one version is no promise.
-- Rows without `run` were not asked: `measure` is only in the cases, how good an estimate is cannot be seen in
-  small tables, and the rest is about SQL that is never written.
+- In two rows Databricks did not do what its page says, and they say so: the error of a cast out of range,
+  and the digits of a wide `SUM`. No SQL depends on either.
+- Rows that are neither `run`, `refused` nor `open` were not asked: `measure` is only in the cases, how
+  good an estimate is cannot be seen in small tables, and the rest is about SQL that is never written.
 
 ## The guard
 

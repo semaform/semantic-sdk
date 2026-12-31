@@ -20,6 +20,7 @@ COLUMNS = {
     "null_decimal": "CAST(NULL AS DECIMAL(12, 2))",
     "zero_decimal": "CAST(0 AS DECIMAL(12, 2))",
     "most": f"CAST('{'9' * 38}' AS DECIMAL(38, 0))",
+    "digits": "CAST('123456789012.345' AS DECIMAL(15, 3))",
     "f": "CAST(0.5 AS DOUBLE)",
     "null_double": "CAST(NULL AS DOUBLE)",
     "big": "CAST('1e300' AS DOUBLE)",

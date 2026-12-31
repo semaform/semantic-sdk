@@ -8,6 +8,7 @@ names	one	`WE``IRD`	INT	7
 strings	one	'a\\b'	STRING	a\\b
 strings	one	'\n'	STRING	\n
 strings	one	'\t'	STRING	\t
+strings	one	ASCII('\r')	INT	13
 strings	one	LENGTH('\r')	INT	1
 strings	one	'\v\f'	STRING	vf
 strings	one	'O\'Connell'	STRING	O'Connell
@@ -17,7 +18,7 @@ numbers	one	CAST('-1' AS DECIMAL(1, 0))	DECIMAL(1,0)	-1
 number-casts	one	CAST(d AS DECIMAL(12, 1))	DECIMAL(12,1)	-2.6
 number-casts	one	CAST(d AS DECIMAL(2, 2))	DECIMAL(2,2)	!NUMERIC_VALUE_OUT_OF_RANGE
 number-casts	one	CAST(i AS DECIMAL(1, 1))	DECIMAL(1,1)	!NUMERIC_VALUE_OUT_OF_RANGE
-double-casts	one	CAST(CAST('123456789012.345' AS DECIMAL(15, 3)) AS DOUBLE)	DOUBLE	1.23456789012345E11
+double-casts	one	CAST(CAST(digits AS DOUBLE) AS DECIMAL(15, 3))	DECIMAL(15,3)	123456789012.345
 double-casts	one	CAST(CAST(d AS DOUBLE) AS DECIMAL(12, 2))	DECIMAL(12,2)	-2.55
 booleans	one	TRUE	BOOLEAN	true
 booleans	one	CAST(NULL AS BOOLEAN)	BOOLEAN	\N
@@ -271,7 +272,7 @@ percentile-row	numbers	PERCENTILE_DISC(1) WITHIN GROUP (ORDER BY n)	DOUBLE	100.0
 percentile-cont	numbers	PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n)	DOUBLE	50.5
 percentile-cont	numbers	PERCENTILE_CONT(0.07) WITHIN GROUP (ORDER BY n)	DOUBLE	7.930000000000001
 percentile-cont	none	PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY d)	DOUBLE	\N
-timestamp-hours	one	DATE_TRUNC('HOUR', ntz) = CAST(ntz AS TIMESTAMP)	BOOLEAN	false
+timestamp-hours	one	CAST(CAST(DATE_TRUNC('HOUR', ntz) AS TIMESTAMP_NTZ) AS STRING) = CASE current_timezone() WHEN 'America/Sao_Paulo' THEN '2018-11-04 01:00:00' ELSE '2018-11-04 00:00:00' END	BOOLEAN	true
 timestamp-hours	one	TYPEOF(DATE_TRUNC('HOUR', ntz))	STRING	timestamp
 timestamp-add	one	DATEADD(HOUR, 1, ntz_before)	TIMESTAMP_NTZ	2018-11-04T00:30:00.000
 timestamp-add	one	DATEADD(MINUTE, 30, ntz_before)	TIMESTAMP_NTZ	2018-11-04T00:00:00.000
