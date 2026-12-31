@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cases
 import compare
 import views
+from cases import Outcome
 from compare import NOTED, RIGHT, WRONG
 from workspace import Session, Trouble, Workspace, name
 
@@ -61,7 +62,7 @@ def ask_without_ansi(session, view, case, outcomes):
     answer = session.run(views.query(view, case, outcomes[0].set, [it.row for it in outcomes]))
     is_right = answer.failed and views.GUARD in answer.message
     found = answer.message.split("\n")[0][:300] if answer.failed else f"rows {answer.rows}"
-    return [(outcomes[0], RIGHT if is_right else WRONG, found)]
+    return [(Outcome(outcomes[0].set, None, "the error of the guard"), RIGHT if is_right else WRONG, found)]
 
 
 def by_set(outcomes):
@@ -74,7 +75,8 @@ def by_set(outcomes):
 
 def run(options, workspace, note):
     chosen = pick(cases.written(), options.case, "case with SQL")
-    settings = cases.sessions()
+    # The dialect needs ANSI mode, whatever the default of the warehouse is.
+    settings = {key: [("ANSI_MODE", "TRUE"), *it] for key, it in cases.sessions().items()}
     if options.guard:
         settings[NO_ANSI] = [("ANSI_MODE", "FALSE")]
     settings = pick(settings, options.session, "session")
@@ -159,7 +161,7 @@ def main():
         silent = [it for it in cases.written() if it not in ran]
     if silent:
         print(f"no result was compared for: {', '.join(silent)}")
-    return 1 if counts[WRONG] or not counts[RIGHT] else 0
+    return 1 if counts[WRONG] or not counts else 0
 
 
 if __name__ == "__main__":

@@ -27,6 +27,12 @@ class Files(unittest.TestCase):
         self.assertIsNone(cases.unescape(r"\N"))
         self.assertEqual(cases.unescape(r"a\\N\v"), "a\\N\v")
 
+    def test_lines_of_windows(self):
+        cells = cases.split("none\t-\r\none\t1\ta\vb\r\\n\t\\N\r\n")
+        self.assertEqual(cells, [["none", "-"], ["one", "1", "a\vb\r\\n", r"\N"]])
+        self.assertEqual(cases.rows(cells)[0][2][-1], None)
+        self.assertEqual(len(cases.rows(cells)), 1)
+
     def test_every_view_can_be_read_back(self):
         for case in cases.written().values():
             made = views.create_view("v", "t", cases.columns(), case)
@@ -96,6 +102,30 @@ class Runs(unittest.TestCase):
         self.assertEqual(set(found), {run.WRONG})
         self.assert_clean()
 
+    def test_every_reader_but_one_has_ansi_mode(self):
+        modes = []
+
+        def answer(session, sql):
+            if sql.startswith("SELECT f_"):
+                modes.append(session.parameters["ANSI_MODE"])
+            return Answer(rows=[["2026.49"]]) if "current_version" in sql else Answer()
+
+        for name, mode in ((it, "TRUE") for it in cases.sessions()):
+            modes.clear()
+            self.verdicts(answer, session=name)
+            self.assertEqual(set(modes), {mode}, name)
+
+    def test_a_canceled_statement_is_not_asked_again(self):
+        def answer(_, sql):
+            if "current_version" in sql:
+                return Answer(rows=[["2026.49"]])
+            return read({"status": {"state": "CANCELED"}}) if sql.startswith("SELECT") else Answer()
+
+        with self.assertRaises(Trouble):
+            self.verdicts(answer, case="trunc-week")
+        self.assertEqual(len([it for it in FakeSession.asked if it.startswith("SELECT f_")]), 1)
+        self.assert_clean()
+
     def test_it_cleans_up_after_trouble(self):
         def answer(_, sql):
             if "current_version" in sql:
@@ -133,6 +163,8 @@ class Profiles(unittest.TestCase):
         for text, shown in (
             ("[q]\n", "no profile"),
             ("[p]\nhost = \ntoken = secret\nwarehouse_id = 1\n", "has no host"),
+            ("[DEFAULT]\ntoken = secret\n[p]\nhost = https://x\nwarehouse_id = 1\n", "has no token"),
+            ("token = secret\n[p]\n", "cannot be read"),
             ("[p]\nhost = http://x\ntoken = secret\nwarehouse_id = 1\n", "https://"),
         ):
             with self.assertRaises(Trouble) as caught:

@@ -2,6 +2,7 @@ import unittest
 
 from cases import Case
 from compare import NOTED, RIGHT, WRONG, failed, value
+from views import GUARD
 from workspace import Answer
 
 
@@ -53,6 +54,13 @@ class Values(unittest.TestCase):
         self.check(RIGHT, case("timestamp"), "2024-01-15 10:30:00", "2024-01-15T10:30:00.000", "TIMESTAMP_NTZ")
         self.check(WRONG, case("timestamp"), "2024-01-15 10:30:00", "2024-01-15T09:30:00.000", "TIMESTAMP_NTZ")
 
+    def test_json_is_compared_without_its_spaces(self):
+        other = case("other")
+        self.check(RIGHT, other, '{"a": 1}', '{"a":1}', "VARIANT")
+        for different in ('{"a":2}', '{"a":1.0}', '{"a":"1"}', '{"a":true}'):
+            self.check(WRONG, other, '{"a": 1}', different, "VARIANT")
+        self.check(WRONG, case("text"), '{"a": 1}', '{"a":1}', "STRING")
+
     def test_estimates_and_open_results_are_not_passes(self):
         self.check(NOTED, case(), "open", "1.00", "DECIMAL(5,2)")
         self.check(NOTED, case("decimal(15,0)", "estimate"), "2", "3", "BIGINT")
@@ -66,6 +74,9 @@ class Failures(unittest.TestCase):
         self.assertEqual(failed(case(), "1", overflow)[0], WRONG)
         self.assertEqual(failed(case(), None, overflow)[0], WRONG)
         self.assertEqual(failed(case(), "open", overflow)[0], NOTED)
+        guard = Answer(state="P0001", message=f"[USER_RAISED_EXCEPTION] {GUARD}")
+        self.assertEqual(failed(case(), "error", guard)[0], WRONG)
+        self.assertEqual(failed(case(), "open", guard)[0], WRONG)
         for state in ("42703", "none"):
             unknown = Answer(state=state, message="[UNRESOLVED_COLUMN]")
             self.assertEqual(failed(case(), "error", unknown)[0], WRONG)
