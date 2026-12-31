@@ -62,6 +62,13 @@ class Asked(unittest.TestCase):
         self.assertEqual(self.verdicts([field("1")], made, value), {"a": RIGHT})
         self.assertEqual(self.verdicts([field("!X")], made), {"a": WRONG})
 
+    def test_a_measure_is_asked_as_one(self):
+        session = Session(Answer(), Answer(rows=[["2"]], types=["BIGINT"]))
+        asked = probes.Probe("a", "measure", "MEASURE(m) + 1", "BIGINT", "2")
+        [(_, verdict, _)] = probes.ask(session, "p", [asked])
+        self.assertEqual(verdict, RIGHT)
+        self.assertEqual(session.asked[1], "SELECT MEASURE(asked) AS c0 FROM p_view")
+
     def test_errors(self):
         asked = [probe("a", "INT", "!DIVIDE_BY_ZERO"), probe("b", "INT", "!DIVIDE_BY_ZERO"), probe("c", "INT", "!X")]
         other = Answer(state="42703", message="[UNRESOLVED_COLUMN] x")

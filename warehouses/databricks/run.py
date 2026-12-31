@@ -85,10 +85,11 @@ def run_probes(options, workspace, note):
         maker = open_sessions[None] = Session(workspace, [("ANSI_MODE", "TRUE")])
         version = maker.do("SELECT current_version().dbsql_version")[0][0]
         print(f"Databricks SQL {version}, {len(asked)} probes, sessions: {', '.join(settings)}", flush=True)
-        for table, statement in probes.tables(prefix).items():
+        for table, statements in probes.tables(prefix).items():
             made.append(("TABLE", table))
-            maker.do(statement)
-        made.append(("VIEW", probes.field_view(prefix)))
+            for statement in statements:
+                maker.do(statement)
+        made.append(("VIEW", probes.view_of(prefix)))
         for key, parameters in settings.items():
             open_sessions[key] = Session(workspace, parameters)
             for probe, verdict, found in probes.ask(open_sessions[key], prefix, asked):
