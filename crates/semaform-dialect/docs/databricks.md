@@ -1,8 +1,8 @@
 # What the SQL for Databricks rests on
 
-**A Databricks workspace has run only a sample of this SQL**, on 2026-12-30 with Databricks SQL
-2026.49. That confirms no rule yet: everything here rests on the documentation of Databricks, and for
-two rules on the source of Apache Spark.
+The rules rest on the documentation of Databricks, and for two of them on the source of Apache Spark.
+**A SQL warehouse has run the test cases once**, on 2026-12-30: see [The run](#the-run). That was one
+version of Databricks SQL, and small tables.
 
 Each rule has a state, which decides whether SQL is written:
 
@@ -111,6 +111,24 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `percentile-fraction` | open | - | Which row a fraction such as 0.07 means, for which counting in floating point can be off by one | - |
 | `windows` | open | - | Windows are not written yet | - |
 
+## The run
+
+On 2026-12-30, Databricks SQL 2026.49 made a Metric View of each of the 285 cases that have SQL, and read
+it in the five sessions of `tests/cases/databricks-sessions.tsv`. The scripts are in the repository, in
+`warehouses/databricks`.
+
+- 283 views were made. All 2,840 results that could be judged were those of `tests/cases/results.tsv`, and
+  each session gave the same.
+- Databricks refused the views of `name-other` and `count-other`: a dimension cannot be a `VARIANT`. This
+  crate does not refuse such a field yet.
+- The rules `approx-count` and `approx-percentile` were not judged, since their results are estimates. On
+  the few rows of the tests they gave the exact values.
+- It confirmed the sign of a remainder with a negative dividend, and `DIVIDE_BY_ZERO`.
+- It cannot tell what the guards for null assume, because the SQL never asks a function about null.
+
+No state in the table is `run` yet: the cases of some rules are few, and each has to be compared with what
+its row says.
+
 ## The guard
 
 A Metric View does not keep ANSI mode. In a run on 2026-12-30, in Databricks SQL 2026.49, its
@@ -140,9 +158,7 @@ What needs one of these is refused until somebody settles it:
 | `measures` | A way to name a measure of the source in a Metric View |
 | `windows` | Rules for windows in this crate |
 
-A run also has to confirm the documented rules, above all the sign of a remainder, `DIVIDE_BY_ZERO`
-in a view that was made with ANSI mode, and what the guards for null assume. Then their state
-becomes `run`.
+A run also has to confirm what the guards for null assume.
 
 ## What the caller has to make sure of
 

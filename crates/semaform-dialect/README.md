@@ -4,7 +4,8 @@ Writes the checked expressions of [Apache Ossie](https://github.com/apache/ossie
 a warehouse: for Snowflake Semantic Views and for Databricks Metric Views. What cannot be written without
 changing its meaning is refused, with the place in the document.
 
-**No warehouse has run this SQL yet.** It rests on the documentation of Snowflake and Databricks. For each rule,
+**No Snowflake account has run this SQL yet**, and a Databricks SQL warehouse has run only the test cases, once. It
+rests on the documentation of both. For each rule,
 [docs/snowflake.md](docs/snowflake.md) and [docs/databricks.md](docs/databricks.md) name the page, and say what is
 still open. Compare the results with your own before you rely on them.
 
