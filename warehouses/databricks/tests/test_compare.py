@@ -57,7 +57,7 @@ class Values(unittest.TestCase):
     def test_json_is_compared_without_its_spaces(self):
         other = case("other")
         self.check(RIGHT, other, '{"a": 1}', '{"a":1}', "VARIANT")
-        for different in ('{"a":2}', '{"a":1.0}', '{"a":"1"}', '{"a":true}'):
+        for different in ('{"a":2}', '{"a":1.0}', '{"a":"1"}', '{"a":true}', '{"a":["int","1"]}'):
             self.check(WRONG, other, '{"a": 1}', different, "VARIANT")
         self.check(WRONG, case("text"), '{"a": 1}', '{"a":1}', "STRING")
 
