@@ -7,7 +7,7 @@ use super::function::{
 use super::metric::EmptyInput;
 use super::model::Stage;
 use super::parts::Role;
-use super::types::Nullability;
+use super::types::{Family, Nullability};
 use super::walk::Walk;
 use crate::resolve::ids::MetricId;
 use crate::resolve::resolved::Target;
@@ -240,6 +240,15 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         }
         _ => (any_of(&items), Failure::Never),
     };
+    let converted = converted(walk, &compared(part.expr, &inside));
+    if converted.iter().any(|it| it.is_constant) {
+        of_constants = of_constants.max(Failure::Possible);
+    }
+    let own = if converted.is_empty() {
+        own
+    } else {
+        own.max(Failure::Possible)
+    };
     let failure = own.max(worst(|it| it.failure));
     let is_constant = items.iter().all(|it| it.is_constant);
     Empty {
@@ -253,6 +262,51 @@ fn one(walk: &Walk<'_>, index: usize, found: &[Empty]) -> Empty {
         is_constant,
         is_literal: false,
     }
+}
+
+/// The values directly inside a part that it compares with each other.
+fn compared(expr: &Expr, inside: &[(Role, usize, Empty)]) -> Vec<(usize, Empty)> {
+    let values = inside.iter().map(|it| (it.1, it.2));
+    match expr.kind() {
+        ExprKind::Comparison(_)
+        | ExprKind::IsDistinctFrom(_)
+        | ExprKind::Between(_)
+        | ExprKind::InList(_) => values.collect(),
+        ExprKind::Call(call)
+            if signature_of(&call.name).is_some_and(|it| it.function == Function::Nullif) =>
+        {
+            values.collect()
+        }
+        // The operand, then a condition and a result for each branch, and the other result.
+        ExprKind::Case(case) if case.operand.is_some() => values
+            .take(1 + 2 * case.branches.len())
+            .enumerate()
+            .filter(|(at, _)| *at == 0 || at % 2 == 1)
+            .map(|(_, it)| it)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Those of the compared values that are strings and have to be converted to the family of
+/// another one, which can fail. If a family is not known, `RequirementKind::Comparable` or
+/// `OneFamily` asks the warehouse.
+fn converted(walk: &Walk<'_>, compared: &[(usize, Empty)]) -> Vec<Empty> {
+    let families = compared.iter().filter_map(|it| walk.family(it.0));
+    let Some(family) = families.into_iter().find(|it| *it != Family::String) else {
+        return Vec::new();
+    };
+    let can_fail = |index: usize, it: Empty| {
+        let expr = walk.parts.get(index).map(|it| it.expr.kind());
+        let is_valid = match (expr, family) {
+            (Some(ExprKind::Literal(Literal::String(text))), Family::Date) => is_date(text),
+            (Some(ExprKind::Literal(Literal::String(text))), Family::Time) => is_time(text),
+            _ => false,
+        };
+        walk.family(index) == Some(Family::String) && !it.is_null() && !is_valid
+    };
+    let failing = compared.iter().filter(|it| can_fail(it.0, it.1));
+    failing.map(|it| it.1).collect()
 }
 
 fn of_aggregate(call: &Call) -> EmptyInput {

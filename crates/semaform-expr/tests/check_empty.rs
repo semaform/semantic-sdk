@@ -209,6 +209,41 @@ fn what_can_fail_is_never_certain() {
     }
 }
 
+/// A warehouse converts the string, which can fail. Before it reads a row too, if the string is
+/// a constant.
+#[test]
+fn a_compared_string_that_is_converted_can_fail() {
+    use EmptyInput::{Evaluate, Null, Zero};
+    check_each(&[
+        ("COALESCE(COUNT(*), CASE WHEN 1 = 'a' THEN 1 END)", Evaluate),
+        ("SUM(amount) + NULLIF(1, 'a')", Evaluate),
+        ("SUM(amount) > 'a'", Evaluate),
+        ("SUM(amount) BETWEEN 'a' AND 2", Evaluate),
+        ("SUM(amount) IN (1, 'a')", Evaluate),
+        (
+            "COALESCE(COUNT(*), CASE WHEN 1 IS DISTINCT FROM 'a' THEN 1 END)",
+            Evaluate,
+        ),
+        ("COALESCE(COUNT(*), CASE 1 WHEN 'a' THEN 1 END)", Evaluate),
+        ("SUM(amount) FILTER (WHERE amount > 'a')", Evaluate),
+        ("SUM(CASE id WHEN 'a' THEN 1 END)", Evaluate),
+        ("MAX(day) > '2026-02-30'", Evaluate),
+        // Null is converted to null, and strings are compared as they are.
+        ("MIN(status) = 1", Null),
+        ("SUM(amount) = NULL", Null),
+        ("MIN(status) = 'a'", Null),
+        ("SUM(amount) FILTER (WHERE status = 'a')", Null),
+        // The results of `CASE` are not compared.
+        ("COUNT(CASE id WHEN 1 THEN 'a' END)", Zero),
+        // This is computed for each row, of which there is none.
+        ("SUM(amount) FILTER (WHERE status > 1)", Null),
+        // Surely a date, as with `DATE '…'`.
+        ("MAX(day) > '2026-02-28'", Null),
+        ("SUM(amount) FILTER (WHERE day >= '2026-02-28')", Null),
+        ("COUNT(*) FILTER (WHERE day >= '2026-02-30')", Evaluate),
+    ]);
+}
+
 #[test]
 fn components_of_a_model_metric() {
     let text = shop(

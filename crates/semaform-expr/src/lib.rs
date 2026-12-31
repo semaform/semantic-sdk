@@ -218,8 +218,8 @@
 //! key allows several rows with nulls, and removing repeated rows by it would lose them.
 //!
 //! **Groups without rows.** [`Component::empty_input`] is what a component gives if another
-//! one has rows for a group and it has none. `Null` and `Zero` are certain. For the others, ask the
-//! warehouse or refuse, but do not guess.
+//! one has rows for a group and it has none. `Null` and `Zero` are certain once the warehouse has
+//! confirmed the requirements. For the others, ask the warehouse or refuse, but do not guess.
 //!
 //! # What a tree does not promise
 //!
