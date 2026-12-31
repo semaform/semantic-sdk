@@ -627,6 +627,10 @@ fn a_rounded_zero_fits_everywhere() {
             assert_eq!(found.number(), Some(read("0")), "{sql}");
         }
     }
+    // There is no room for the steps, also for a number without digits.
+    for expression in ["ROUND(0, -33)", "TRUNC(0, -34)"] {
+        assert_eq!(made(expression, &[]), Err(Code::WrongType), "{expression}");
+    }
     // A column with these digits can still run out of them.
     let of = "TRY_CAST(ROUND(a, 0) AS DECIMAL(16, 0))";
     assert_eq!(made(of, &[("a", decimal(38, 23))]), Err(Code::WrongType));
@@ -645,6 +649,48 @@ fn a_hint_for_fewer_digits_can_be_followed() {
     assert!(of(1).is_some_and(|it| made(&it, &columns).is_ok()));
     // The cast rounds, for which it repeats what it is of. That would be too long.
     assert_eq!(of(300_000), None);
+    // Null folds the product, but the cast would still be written.
+    let text = "x".repeat(300_000);
+    let null = format!("CASE WHEN note = '{text}' THEN a END * CAST(NULL AS DECIMAL(20, 6))");
+    assert_eq!(hint(&null, &columns), None);
+}
+
+#[test]
+fn a_hint_leaves_room_for_the_guard() {
+    let columns = [("a", decimal(38, 4)), ("note", Type::Text)];
+    let mut shown = 0;
+    // From where the hint is just short enough to where it is too long.
+    for length in (1_047_900..1_048_500).step_by(20) {
+        let text = "x".repeat(length);
+        let expression = format!("CASE WHEN note = '{text}' THEN a END * a");
+        if let Some(it) = hint(&expression, &columns) {
+            assert!(made(&it, &columns).is_ok(), "{length}");
+            shown += 1;
+        }
+    }
+    assert!((1..30).contains(&shown), "{shown}");
+}
+
+#[test]
+fn a_hint_is_not_nested_too_deeply() {
+    let columns = [("a", decimal(38, 4))];
+    for depth in 120..128 {
+        let (open, close) = ("(".repeat(depth), ")".repeat(depth));
+        let shown = hint(&format!("a * ABS({open}a{close})"), &columns);
+        let shown = shown.unwrap_or_else(|| panic!("{depth}"));
+        assert!(
+            semaform_expr::parse_text(&shown).is_ok(),
+            "{depth}: {shown}"
+        );
+    }
+}
+
+#[test]
+fn a_text_with_a_backtick_is_no_name() {
+    let constant = "CASE WHEN '`' = '`' THEN 123456789012345.1234 END";
+    let shown = hint(&format!("a * {constant}"), &[("a", decimal(38, 4))]);
+    let shown = shown.unwrap_or_default();
+    assert!(!shown.contains("CAST(CASE"), "{shown}");
 }
 
 #[test]

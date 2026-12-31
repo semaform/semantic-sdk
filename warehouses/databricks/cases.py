@@ -6,7 +6,8 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parents[2] / "crates/semaform-dialect/tests/cases"
 # Databricks keeps six digits of a second.
 NOT_LOADED = "nanoseconds"
-ESCAPES = {"t": "\t", "n": "\n", "v": "\v", "f": "\f", "\\": "\\"}
+# `\s` is a space at the end of a cell, where an editor would remove it.
+ESCAPES = {"s": " ", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "\\": "\\"}
 
 
 @dataclass(frozen=True)

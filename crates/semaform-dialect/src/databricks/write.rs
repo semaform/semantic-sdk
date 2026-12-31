@@ -1,9 +1,12 @@
 //! Literals, chains, and one type for several operands.
 
-use semaform_expr::{ArithmeticOp, Chain, Expr, Like, Literal, LiteralType, Sign, TypedLiteral};
+use semaform_expr::{
+    ArithmeticOp, Chain, Expr, Like, Literal, LiteralType, Sign, TypedLiteral, parse_text,
+};
 
 use super::Databricks;
 use super::arithmetic::{self, calculate};
+use super::guard;
 use super::literals;
 use super::number::{self, MAX_SCALE};
 use super::rounding::{Rounding, round};
@@ -137,11 +140,11 @@ impl Walk<'_> {
         // The operand as the cast that is shown, just as it would be written.
         let cast = |(value, at): &Operand<'_>| {
             let digits = value.value_type.digits()?;
-            // Without a name, which always has backticks, it is the same number in every row, and
-            // could lose its digits in all of them.
+            // Without a name it is the same number in every row, and could lose its digits in all
+            // of them.
             let is_wide = digits.precision() > PRECISION
                 && value.error == Error::None
-                && value.sql.contains('`');
+                && has_name(&value.sql);
             if !is_wide {
                 return None;
             }
@@ -155,7 +158,9 @@ impl Walk<'_> {
             let digits = Digits::of_type(PRECISION, scale, MAX_SCALE)?;
             let text = self.text(*at);
             let text = format!("CAST({text} AS DECIMAL({PRECISION}, {scale}))");
-            Some((rounded.cast_by_author(digits), text))
+            let made = rounded.cast_by_author(digits);
+            // What is made of it can leave it out, if that is null.
+            (made.sql.len() <= MAX_SQL).then_some((made, text))
         };
         let plain = |(value, at): &Operand<'_>| Some((value.clone(), self.operand_text(*at)));
         let (narrow_left, narrow_right) = (cast(left), cast(right));
@@ -167,13 +172,14 @@ impl Walk<'_> {
         tries.into_iter().find_map(|(left, right)| {
             let ((left, left_text), (right, right_text)) = (left?, right?);
             let made = calculate(op, left, right).ok()?;
-            if made.has_lost_aggregate || made.sql.len() > MAX_SQL {
+            if made.has_lost_aggregate || made.sql.len().saturating_add(guard::LENGTH) > MAX_SQL {
                 return None;
             }
             let op = symbol(op);
-            Some(format!(
-                "use fewer digits, as in `{left_text} {op} {right_text}`"
-            ))
+            let shown = format!("{left_text} {op} {right_text}");
+            // The casts can be one level too many.
+            parse_text(&shown).ok()?;
+            Some(format!("use fewer digits, as in `{shown}`"))
         })
     }
 
@@ -410,4 +416,21 @@ fn as_pattern(value: Value) -> Value {
 pub(super) fn as_timestamp(value: &Value) -> Value {
     let sql = format!("CAST({} AS TIMESTAMP_NTZ)", value.sql);
     Value::of(sql, Type::Timestamp, &[value])
+}
+
+/// Whether there is a name, which always has backticks, and not only a text with one.
+fn has_name(sql: &str) -> bool {
+    let mut is_text = false;
+    let mut characters = sql.chars();
+    while let Some(it) = characters.next() {
+        match it {
+            '`' if !is_text => return true,
+            '\'' => is_text = !is_text,
+            '\\' if is_text => {
+                characters.next();
+            }
+            _ => {}
+        }
+    }
+    false
 }

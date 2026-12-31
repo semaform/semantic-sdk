@@ -110,7 +110,7 @@ def ask_in_view(session, prefix, probe):
     """Puts one after another in the same view, which the runner drops in the end."""
     view = view_of(prefix)
     asked = {"name": "asked", "expr": probe.sql.join(cases.guard())}
-    dimensions, measures = [{"name": "f", "expr": "1"}], [{"name": "m", "expr": "COUNT(*)"}]
+    dimensions, measures = [{"name": "probe_dimension", "expr": "1"}], [{"name": "m", "expr": "COUNT(*)"}]
     (measures if probe.source == "measure" else dimensions).append(asked)
     source = f"{prefix}_{IN_VIEWS[probe.source]}"
     body = {"version": "1.1", "source": source, "dimensions": dimensions, "measures": measures}
