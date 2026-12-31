@@ -117,6 +117,12 @@ class Runs(unittest.TestCase):
             self.verdicts(answer, session=name)
             self.assertEqual(set(modes), {mode}, name)
 
+    def test_probes_need_ansi_mode(self):
+        options = argparse.Namespace(session=[run.NO_ANSI], schema="a.b")
+        with self.assertRaises(Trouble):
+            run.run_probes(options, None, None)
+        self.assertEqual(FakeSession.asked, [])
+
     def test_a_canceled_statement_is_not_asked_again(self):
         def answer(_, sql):
             if "current_version" in sql:

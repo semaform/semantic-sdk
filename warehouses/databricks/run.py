@@ -77,6 +77,8 @@ def by_set(outcomes):
 
 
 def run_probes(options, workspace, note):
+    if NO_ANSI in (options.session or []):
+        raise Trouble(f"the probes have no guard, so they cannot be asked in {NO_ANSI}")
     asked, settings = probes.read(), sessions_of(options)
     prefix, made, open_sessions = prefix_of(options), [], {}
     try:
