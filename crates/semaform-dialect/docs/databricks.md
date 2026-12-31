@@ -113,8 +113,8 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 
 ## The run
 
-On 2026-12-30, Databricks SQL 2026.49 made a Metric View of each of the 285 cases that have SQL, and read
-it in the five sessions of `tests/cases/databricks-sessions.tsv`. The scripts are in the repository, in
+On 2026-12-30, Databricks SQL 2026.49 was asked to make a Metric View of each of the 285 cases that have
+SQL. Each view that was made was read in the five sessions of `tests/cases/databricks-sessions.tsv`. The scripts are in the repository, in
 `warehouses/databricks`.
 
 - 283 views were made. All 2,840 results that could be judged were those of `tests/cases/results.tsv`, and
@@ -124,7 +124,8 @@ it in the five sessions of `tests/cases/databricks-sessions.tsv`. The scripts ar
 - The rules `approx-count` and `approx-percentile` were not judged, since their results are estimates. On
   the few rows of the tests they gave the exact values.
 - It confirmed the sign of a remainder with a negative dividend, and `DIVIDE_BY_ZERO`.
-- It cannot tell what the guards for null assume, because the SQL never asks a function about null.
+- It cannot tell what a function gives for null if the SQL has a guard for that, because the function is
+  then never asked.
 
 No state in the table is `run` yet: the cases of some rules are few, and each has to be compared with what
 its row says.
