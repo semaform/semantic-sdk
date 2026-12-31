@@ -14,7 +14,7 @@ use crate::part;
 use crate::refusal::{Code, Refusal, Refusals};
 
 /// The most bytes of SQL for one expression.
-const MAX_SQL: usize = 1 << 20;
+pub(crate) const MAX_SQL: usize = 1 << 20;
 const TOO_LONG: &str = "the SQL would be over 1048576 bytes long";
 /// The bytes that are written for all parts together. Every operator copies its operands, so a
 /// long chain could take very long to end over the limit above.

@@ -631,3 +631,30 @@ fn a_rounded_zero_fits_everywhere() {
     let of = "TRY_CAST(ROUND(a, 0) AS DECIMAL(16, 0))";
     assert_eq!(made(of, &[("a", decimal(38, 23))]), Err(Code::WrongType));
 }
+
+#[test]
+fn a_hint_for_fewer_digits_can_be_followed() {
+    let columns = [("a", decimal(38, 18)), ("note", Type::Text)];
+    let of = |length: usize| {
+        let text = "x".repeat(length);
+        hint(
+            &format!("CASE WHEN note = '{text}' THEN a END * a"),
+            &columns,
+        )
+    };
+    assert!(of(1).is_some_and(|it| made(&it, &columns).is_ok()));
+    // The cast rounds, for which it repeats what it is of. That would be too long.
+    assert_eq!(of(300_000), None);
+}
+
+#[test]
+fn no_hint_loses_an_aggregate() {
+    let of = |expression: &str| {
+        let setting = Setting::new("model_metric", expression).expect("valid");
+        let refused = setting.render_databricks_with("PRICE", decimal(38, 18));
+        refused.expect_err(expression).refusals[0].hint.clone()
+    };
+    let hint = of("MAX(orders.price) * MAX(orders.price)").expect("a hint");
+    assert!(hint.starts_with("use fewer digits"), "{hint}");
+    assert_eq!(of("MAX(orders.price) * CAST(NULL AS DECIMAL(20, 6))"), None);
+}

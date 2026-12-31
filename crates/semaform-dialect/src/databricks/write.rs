@@ -15,7 +15,7 @@ use crate::shared::dialect::{Kind, Use};
 use crate::shared::error::Error;
 use crate::shared::exact::{Digits, MAX_DIGITS, Number};
 use crate::shared::problems::{Problem, Side};
-use crate::shared::walk::{self, symbol};
+use crate::shared::walk::{self, MAX_SQL, symbol};
 pub(super) use crate::shared::walk::{At, Stop};
 
 pub(super) type Walk<'a> = walk::Walk<'a, Databricks>;
@@ -134,45 +134,42 @@ impl Walk<'_> {
         const SCALE: u8 = 6;
         /// With fewer, the hint would lose too much.
         const LEAST_SCALE: u8 = 2;
-        // The operand as a cast, or as it is.
+        // The operand as the cast that is shown, just as it would be written.
         let cast = |(value, at): &Operand<'_>| {
             let digits = value.value_type.digits()?;
-            // The cast has to round, which needs room for its steps.
-            let can_be_cast = |scale: &u8| {
-                let places = i8::try_from(*scale).unwrap_or(i8::MAX);
-                *scale == digits.after || round(value.clone(), places, Rounding::HalfAway).is_ok()
-            };
-            let scales = digits.after.min(LEAST_SCALE)..=digits.after.min(SCALE);
-            let scale = scales.rev().find(can_be_cast)?;
             // Without a name, which always has backticks, it is the same number in every row, and
             // could lose its digits in all of them.
             let is_wide = digits.precision() > PRECISION
                 && value.error == Error::None
                 && value.sql.contains('`');
-            is_wide.then(|| {
-                let text = self.text(*at);
-                let cast = Value::new(
-                    "",
-                    Type::Decimal {
-                        precision: PRECISION,
-                        scale,
-                    },
-                );
-                (
-                    cast,
-                    format!("CAST({text} AS DECIMAL({PRECISION}, {scale}))"),
-                )
-            })
+            if !is_wide {
+                return None;
+            }
+            // The cast has to round, which needs room for its steps.
+            let scales = digits.after.min(LEAST_SCALE)..=digits.after.min(SCALE);
+            let (scale, rounded) = scales.rev().find_map(|scale| {
+                let places = i8::try_from(scale).unwrap_or(i8::MAX);
+                let rounded = round(value.clone(), places, Rounding::HalfAway);
+                Some((scale, rounded.ok()?))
+            })?;
+            let digits = Digits::of_type(PRECISION, scale, MAX_SCALE)?;
+            let text = self.text(*at);
+            let text = format!("CAST({text} AS DECIMAL({PRECISION}, {scale}))");
+            Some((rounded.cast_by_author(digits), text))
         };
         let plain = |(value, at): &Operand<'_>| Some((value.clone(), self.operand_text(*at)));
+        let (narrow_left, narrow_right) = (cast(left), cast(right));
         let tries = [
-            (plain(left), cast(right)),
-            (cast(left), plain(right)),
-            (cast(left), cast(right)),
+            (plain(left), narrow_right.clone()),
+            (narrow_left.clone(), plain(right)),
+            (narrow_left, narrow_right),
         ];
         tries.into_iter().find_map(|(left, right)| {
             let ((left, left_text), (right, right_text)) = (left?, right?);
-            calculate(op, left, right).ok()?;
+            let made = calculate(op, left, right).ok()?;
+            if made.has_lost_aggregate || made.sql.len() > MAX_SQL {
+                return None;
+            }
             let op = symbol(op);
             Some(format!(
                 "use fewer digits, as in `{left_text} {op} {right_text}`"
