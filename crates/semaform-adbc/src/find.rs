@@ -148,16 +148,18 @@ impl ConnectionProfile {
     ///
     /// ADB010 if there is no such driver, and ADB011 if its manifest is wrong.
     pub fn find_driver(&self, paths: &SearchPaths) -> Result<FoundDriver, Error> {
-        let (library, manifest) = match &self.path {
-            Some(path) if !path.is_file() => {
-                let what = if path.exists() {
-                    "is not a regular file"
-                } else {
-                    "does not exist"
-                };
-                let message = format!("The driver {} {what}", shown_path(path));
+        if let Some(path) = &self.path {
+            let wrong = match std::fs::metadata(path) {
+                Ok(data) if data.is_file() => None,
+                Ok(_) => Some(std::io::Error::other("")),
+                Err(error) => Some(error),
+            };
+            if let Some(error) = wrong {
+                let message = format!("The driver {} {}", shown_path(path), why(&error));
                 return Err(Error::new(Code::DriverNotFound, message));
             }
+        }
+        let (library, manifest) = match &self.path {
             Some(path) if path.extension().is_some_and(|e| e == "toml") => from_manifest(path)?,
             Some(path) => (path.clone(), None),
             None => self.search(paths)?,
