@@ -159,6 +159,14 @@ fn both_give_the_same_for_generated_expressions() {
                     failed += 1;
                     true
                 }
+                // And the deviation of a single one is null.
+                (Evaluation::Value(Cell::Double(None)), lake::Evaluation::Fails(why))
+                    if why.contains("outside the range of SQRT")
+                        && snow.sql.contains("STDDEV_SAMP(") =>
+                {
+                    failed += 1;
+                    true
+                }
                 (Evaluation::Fails(_), lake::Evaluation::Fails(_)) => {
                     failed += 1;
                     true
@@ -191,6 +199,8 @@ fn both_give_the_same_for_generated_expressions() {
 /// out all of them. No page of either warehouse gives an order.
 const EAGER: &[&str] = &[
     "SUM(IFF(orders.flag IS NOT NULL, orders.amount, CEIL(orders.\"we\"\"ird\" / orders.amount)))",
+    "SUM(IFF(orders.amount IN (orders.\"we\"\"ird\", 7, 1), ROUND(100 / orders.\"we\"\"ird\", 1), \
+     QUARTER(TIMESTAMP '2024-01-15 10:30:00')))",
     "ATAN2(LOG(4, 0), amount)",
     "NVL2(price, IFF(flag, LOG(11, score), TRUNC(\"order\", 12)), 2)",
     "GREATEST(LOG10(0), (LENGTH(note) - score))",

@@ -195,6 +195,7 @@ const NOT_EVALUATED: &[&str] = &[
     "extract-dayofweek",
     "trunc-month",
     "trunc-hour",
+    "trunc-second",
     "trunc-hour-date",
     "trunc-week",
     "dateadd",

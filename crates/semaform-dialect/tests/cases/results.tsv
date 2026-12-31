@@ -205,6 +205,9 @@ extract-dayofweek	calendar	1	7	exact
 extract-dayofweek	calendar	2	1	exact
 trunc-month	calendar	3	2024-02-01	exact
 trunc-hour	one	1	2024-01-15 10:00:00	exact
+trunc-second	calendar	1	2024-01-14 23:59:59	exact
+trunc-second	calendar	5	2024-12-31 23:59:59	exact
+trunc-second	calendar	7	2018-11-04 12:00:00	exact
 trunc-hour-date	one	1	2024-01-15	exact
 trunc-week	calendar	1	2024-01-08	exact
 trunc-week	calendar	2	2024-01-15	exact

@@ -195,6 +195,7 @@ extract-millisecond	DIA001 at EXTRACT(MILLISECOND FROM shipped)	-	-	date-part
 extract-offset	DIA002 at seen	-	-	offset-timestamps
 trunc-month	CASE WHEN "ORDERED" IS NOT NULL THEN DATE_TRUNC('month', "ORDERED") END	date	none	date-trunc null-guard
 trunc-hour	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_TRUNC('hour', "SHIPPED") END	timestamp	none	date-trunc null-guard
+trunc-second	CASE WHEN "SHIPPED" IS NOT NULL THEN DATE_TRUNC('second', "SHIPPED") END	timestamp	none	date-trunc null-guard
 trunc-hour-date	"ORDERED"	date	none	names
 trunc-week	CASE WHEN "ORDERED" IS NOT NULL THEN DATEADD(day, CAST('1' AS NUMBER(1, 0)) - CAST(DAYOFWEEKISO("ORDERED") AS NUMBER(15, 0)), DATE_TRUNC('day', "ORDERED")) END	date	none	day-of-week date-add date-trunc null-guard add numbers number-casts
 dateadd	CASE WHEN "ORDERED" IS NOT NULL THEN DATEADD(month, CAST('1' AS NUMBER(1, 0)), "ORDERED") END	date	none	date-add null-guard numbers

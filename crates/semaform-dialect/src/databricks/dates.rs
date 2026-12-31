@@ -2,7 +2,8 @@
 //!
 //! `DATE_TRUNC` and `DATEDIFF` with a unit are never written. The first gives a time in the
 //! zone of the session, where an hour can be missing. The second counts the time that went by,
-//! and the portable language counts the boundaries between both.
+//! and the portable language counts the boundaries between both. `DATEADD` with a unit is only
+//! written for a `TIMESTAMP_NTZ`, since it gives a `TIMESTAMP` for a `DATE`.
 
 use semaform_expr::{ArithmeticOp, Expr, Extract};
 
@@ -82,11 +83,7 @@ impl Walk<'_> {
             // A date has no time to cut.
             "day" | "hour" | "minute" | "second" if is_date => return Ok(value),
             "day" => return Ok(as_timestamp(&as_date(&value))),
-            "hour" | "minute" | "second" => {
-                let message = "Databricks does this only in the time zone of the session, where \
-                               an hour can be missing";
-                return Err(self.no_equivalent(at, message));
-            }
+            "hour" | "minute" | "second" => return self.start_of_time(&name, value, at),
             _ => return Err(self.no_equivalent(at, "a part of a date that is not known here")),
         };
         let mut sql = first_day(&value, unit);
@@ -97,28 +94,45 @@ impl Walk<'_> {
         Ok(of_arguments(sql, value_type, &[value]))
     }
 
+    /// The start of an hour, minute or second: midnight and the whole units since then.
+    fn start_of_time(&mut self, unit: &str, value: Value, at: At<'_>) -> Made {
+        let count = match unit {
+            "hour" => part_of("HOUR", &value),
+            _ => {
+                let count = time_of_day(unit, &value).map_err(|it| self.no_difference(it, at))?;
+                Value {
+                    // A day has few of them.
+                    can_overflow: value.can_overflow,
+                    ..self.int(count, 1, at)?
+                }
+            }
+        };
+        let midnight = as_timestamp(&as_date(&value));
+        let sql = add_units(unit, &count, &midnight);
+        Ok(of_arguments(sql, Type::Timestamp, &[value]))
+    }
+
     pub(super) fn date_add(&mut self, unit: &Expr, count: &Expr, item: &Expr, at: At<'_>) -> Made {
         let counted = At::Part(count);
         let unit = self.unit(unit, at);
         let count = self.whole(count);
         let value = self.moment(item, false);
         let (unit, count, value) = (unit?, count?, value?);
-        self.added(unit, count, value, [counted, at])
+        self.added(unit, count, value, counted)
     }
 
     /// Not in `date_add`, so that nested ones need less of the stack.
-    fn added(
-        &mut self,
-        unit: &str,
-        count: Value,
-        value: Value,
-        [counted, at]: [At<'_>; 2],
-    ) -> Made {
+    fn added(&mut self, unit: &str, count: Value, value: Value, counted: At<'_>) -> Made {
+        let value = match value.value_type {
+            Type::Date if is_time(unit) => as_timestamp(&value),
+            _ => value,
+        };
+        if value.value_type == Type::Timestamp {
+            let count = self.int(count, 1, counted)?;
+            let sql = add_units(unit, &count, &value);
+            return Ok(of_arguments(sql, Type::Timestamp, &[value, count]));
+        }
         let (name, factor) = match unit {
-            _ if value.value_type == Type::Timestamp || is_time(unit) => {
-                let message = "no page of Databricks says what adding to a time gives";
-                return Err(self.no_equivalent(at, message));
-            }
             "day" => ("DATE_ADD", 1),
             "week" => ("DATE_ADD", 7),
             "month" => ("ADD_MONTHS", 1),
@@ -155,6 +169,12 @@ impl Walk<'_> {
 
 fn is_time(unit: &str) -> bool {
     matches!(unit, "hour" | "minute" | "second")
+}
+
+/// `DATEADD` with a unit, to a timestamp, without a guard.
+fn add_units(unit: &str, count: &Value, value: &Value) -> String {
+    let unit = unit.to_ascii_uppercase();
+    format!("DATEADD({unit}, {}, {})", count.sql, value.sql)
 }
 
 /// `EXTRACT`, without a guard.
