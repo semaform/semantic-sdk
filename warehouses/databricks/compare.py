@@ -74,8 +74,8 @@ def fraction(text):
 
 def document(text):
     """JSON without its spaces and the order of its keys. `1`, `1.0` and `true` stay different."""
-    found = json.loads(text, parse_int=lambda it: ["int", it], parse_float=lambda it: ["float", str(Decimal(it))])
-    return json.dumps(found, sort_keys=True)
+    # An array is read as a list, so it never equals one of these tuples.
+    return json.loads(text, parse_int=lambda it: ("int", it), parse_float=lambda it: ("float", Decimal(it)))
 
 
 def instant(text):
