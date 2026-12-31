@@ -14,6 +14,7 @@ const COLUMNS: &str = include_str!("../cases/columns.tsv");
 const CASES: &str = include_str!("../cases/cases.tsv");
 const SNOWFLAKE: &str = include_str!("../cases/snowflake.tsv");
 const DATABRICKS: &str = include_str!("../cases/databricks.tsv");
+const GUARD: &str = include_str!("../cases/databricks-guard.tsv");
 const RESULTS: &str = include_str!("../cases/results.tsv");
 const ORDERS: &str = include_str!("../cases/rows/orders.tsv");
 
@@ -110,6 +111,27 @@ pub fn expected_of(warehouse: Warehouse) -> Vec<(&'static str, Expected)> {
         (id, expected)
     });
     expected.collect()
+}
+
+/// What stands before and after all SQL for Databricks.
+pub fn guard() -> [&'static str; 2] {
+    let mut lines = lines(GUARD);
+    let guard = lines.next().expect("a line").try_into().expect("two cells");
+    assert!(lines.next().is_none(), "one guard");
+    guard
+}
+
+/// The SQL inside of the guard, which has to be there.
+fn unguarded(made: Result<databricks::Rendered, Refused>) -> Result<databricks::Rendered, Refused> {
+    let [before, after] = guard();
+    made.map(|mut it| {
+        let inner = it.sql.strip_prefix(before);
+        let inner = inner.and_then(|it| it.strip_suffix(after));
+        it.sql = inner
+            .unwrap_or_else(|| panic!("no guard: {}", it.sql))
+            .to_owned();
+        it
+    })
 }
 
 /// `None` is null.
@@ -371,10 +393,11 @@ impl Setting {
         render(&self.shop.model, self.owner, &self.shop)
     }
 
-    /// The same for Databricks, with the columns of the files.
+    /// The same for Databricks, with the columns of the files. This and the next two leave out
+    /// the guard, after they have checked that it is there.
     pub fn render_databricks(&self) -> Result<databricks::Rendered, Refused> {
         let lake = Lake::of_files(&self.shop.model);
-        databricks::render(&self.shop.model, self.owner, &lake)
+        unguarded(databricks::render(&self.shop.model, self.owner, &lake))
     }
 
     /// The same, with just these columns.
@@ -396,7 +419,7 @@ impl Setting {
             model,
             columns: columns.collect(),
         };
-        databricks::render(model, self.owner, &lake)
+        unguarded(databricks::render(model, self.owner, &lake))
     }
 
     /// The same, with another type for a column of the orders.
@@ -411,7 +434,7 @@ impl Setting {
                 it.2 = column_type;
             }
         }
-        databricks::render(&self.shop.model, self.owner, &lake)
+        unguarded(databricks::render(&self.shop.model, self.owner, &lake))
     }
 
     /// The code of each refusal and the text of the document at its place.

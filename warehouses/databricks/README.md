@@ -35,12 +35,6 @@ with only noted results ends with 0, so read the counts.
 
 ## Readers without ANSI mode
 
-In a Metric View, `source` and `filter` keep the mode in which the view was made. Dimensions and measures do
-not: they follow the session that reads them. With `--guard`, each expression asks for the mode itself:
-
-```sql
-CASE WHEN TYPEOF(1 + '1') = 'bigint' THEN … ELSE RAISE_ERROR('…') END
-```
-
-This adds the session `no-ansi`, in which every query has to fail with that error. The dialect does not
-write the guard.
+The dialect puts each expression inside of a guard, which is in `databricks-guard.tsv` for the tests and this
+runner. `--session no-ansi` reads the views with the mode off, where every query has to fail with the error of
+the guard. It is only run if it is named.

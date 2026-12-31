@@ -4,8 +4,9 @@ mod common;
 
 use std::collections::HashMap;
 
+use common::Lake;
 use common::cases::*;
-use semaform_dialect::databricks::Type;
+use semaform_dialect::databricks::{self, Type};
 
 /// What is written, or the refusals and their whole text.
 fn written(case: &Case) -> (String, String) {
@@ -38,6 +39,24 @@ fn text_is_read_as_a_date_only_to_compare() {
     }
     let compared = "CASE ordered WHEN '2024-01-01' THEN 1 END = 1";
     assert!(field(compared).contains("WHEN DATE'2024-01-01'"));
+}
+
+#[test]
+fn everything_has_the_guard() {
+    let [before, after] = guard();
+    for (kind, expression) in [
+        ("field", "amount"),
+        ("field", "NULL"),
+        ("dataset_metric", "SUM(amount)"),
+        ("model_metric", "AGG(orders.revenue)"),
+    ] {
+        let setting = Setting::new(kind, expression).unwrap_or_else(|it| panic!("{it}"));
+        let lake = Lake::of_files(&setting.shop.model);
+        let made = databricks::render(&setting.shop.model, setting.owner, &lake).expect("SQL");
+        let inner = setting.render_databricks().expect("SQL").sql;
+        assert_eq!(made.sql, format!("{before}{inner}{after}"));
+        assert_eq!(made.sql.matches("TYPEOF").count(), 1, "{expression}");
+    }
 }
 
 #[test]

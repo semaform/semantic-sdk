@@ -55,6 +55,13 @@ def written():
     }
 
 
+def guard():
+    """What the dialect writes before and after the SQL of each case."""
+    [found] = lines("databricks-guard.tsv")
+    before, after = found
+    return before, after
+
+
 def outcomes():
     """What each case gives, by id."""
     found = {}

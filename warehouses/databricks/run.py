@@ -26,8 +26,9 @@ def arguments():
     chosen = parser.add_mutually_exclusive_group(required=True)
     chosen.add_argument("--case", action="append", metavar="ID", help="can be repeated")
     chosen.add_argument("--all", action="store_true", help="every case that has SQL")
-    parser.add_argument("--session", action="append", metavar="NAME", help="can be repeated")
-    parser.add_argument("--guard", action="store_true", help="guard each case against a reader without ANSI mode")
+    parser.add_argument(
+        "--session", action="append", metavar="NAME", help=f"can be repeated; {NO_ANSI} is only run if it is named"
+    )
     parser.add_argument("--report", type=Path, metavar="FILE", help="writes every result as TSV")
     return parser.parse_args()
 
@@ -58,7 +59,7 @@ def ask(session, view, case, outcomes):
 
 
 def ask_without_ansi(session, view, case, outcomes):
-    """With the guard, a reader without ANSI mode gets its error, and never a value."""
+    """A reader without ANSI mode gets the error of the guard, and never a value."""
     answer = session.run(views.query(view, case, outcomes[0].set, [it.row for it in outcomes]))
     is_right = answer.failed and views.GUARD in answer.message
     found = answer.message.split("\n")[0][:300] if answer.failed else f"rows {answer.rows}"
@@ -77,7 +78,7 @@ def run(options, workspace, note):
     chosen = pick(cases.written(), options.case, "case with SQL")
     # The dialect needs ANSI mode, whatever the default of the warehouse is.
     settings = {key: [("ANSI_MODE", "TRUE"), *it] for key, it in cases.sessions().items()}
-    if options.guard:
+    if NO_ANSI in (options.session or []):
         settings[NO_ANSI] = [("ANSI_MODE", "FALSE")]
     settings = pick(settings, options.session, "session")
     expected, columns = cases.outcomes(), cases.columns()
@@ -96,7 +97,7 @@ def run(options, workspace, note):
         for index, case in enumerate(chosen.values()):
             view = f"{prefix}_{index}"
             made.append(("VIEW", view))
-            answer = maker.run(views.create_view(view, table, columns, case, options.guard))
+            answer = maker.run(views.create_view(view, table, columns, case))
             if answer.failed:
                 made.pop()
                 note(case, "-", None, WRONG, f"no view: {answer.message.splitlines()[0][:300]}")

@@ -2,6 +2,7 @@
 
 import json
 
+import cases
 from workspace import name, text
 
 TYPES = {
@@ -16,15 +17,7 @@ TYPES = {
     "other": "VARIANT",
 }
 ADDED = "added"
-# With ANSI mode, text next to a number is read as a number. Without it, both become DOUBLE. No
-# mode fails here. Only `source` and `filter` keep the mode in which a view was made, so the
-# question has to stand in each expression.
-IS_ANSI = "TYPEOF(1 + '1') = 'bigint'"
 GUARD = "this view can only be read with ANSI_MODE = true"
-
-
-def guarded(sql):
-    return f"CASE WHEN {IS_ANSI} THEN {sql} ELSE RAISE_ERROR({text(GUARD)}) END"
 
 
 def type_of(word):
@@ -52,9 +45,9 @@ def insert(table, columns, rows):
     return f"INSERT INTO {table} {' UNION ALL '.join(lines)}"
 
 
-def create_view(view, table, columns, case, guard=False):
+def create_view(view, table, columns, case):
     """A field stands beside the columns of the source, and a metric beside other metrics."""
-    sql = guarded(case.sql) if guard else case.sql
+    sql = case.sql.join(cases.guard())
     dimensions = [{"name": "f_case_set", "expr": "case_set"}, {"name": "f_case_row", "expr": "case_row"}]
     # A view needs a measure, whatever the case is.
     measures = [{"name": "m_order_count", "expr": "COUNT(*)"}]

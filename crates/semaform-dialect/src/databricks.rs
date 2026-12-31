@@ -1,8 +1,8 @@
 //! SQL for Databricks Metric Views.
 //!
 //! [`render`] writes the expression of one field or metric. It does not write the YAML of the
-//! view around it. No Databricks workspace has run this SQL: see `docs/databricks.md` in this
-//! crate.
+//! view around it. `docs/databricks.md` in this crate says what the SQL rests on, and what a
+//! Databricks workspace has run.
 //!
 //! # Numbers
 //!
@@ -20,10 +20,11 @@
 //!
 //! - Use Databricks Runtime 16.4 or later, and a schema whose default collation is
 //!   `UTF8_BINARY`.
-//! - **Create and query the view with ANSI mode on**, and check that it is. Without it, a number
-//!   out of range, or a division by zero, is null, and an aggregate leaves it out silently.
-//!   Databricks does not say whether a Metric View keeps the mode that it was made with, so a
-//!   reader who turned it off could get such nulls. Try it in the workspace first.
+//! - **Create and query the view with ANSI mode on.** Without it, a number out of range, or a
+//!   division by zero, is null, and an aggregate leaves it out silently. Fields and measures
+//!   follow the session that reads them, so the SQL of each ends the query with an error if the
+//!   mode is off. The `source` and `filter` of a view keep the mode that it was made with. This
+//!   crate does not write those.
 //! - Leave `spark.sql.decimalOperations.allowPrecisionLoss` on, and
 //!   `spark.sql.parser.escapedStringLiterals` and `spark.sql.legacy.percentileDiscCalculation`
 //!   off, as they are by default. A percentile needs at most 10^12 rows in a group.
@@ -67,6 +68,7 @@ mod cast;
 mod dates;
 mod dialect;
 mod functions;
+mod guard;
 mod literals;
 mod mathematics;
 mod number;
@@ -90,6 +92,7 @@ pub use types::{CatalogError, Type};
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Rendered {
+    /// It ends the query with an error if the session that reads it has no ANSI mode.
     pub sql: String,
     /// A type that has room for its values. The type of the SQL itself can be another one:
     /// an integer for whole numbers, or a `DECIMAL` with more digits for `SUM` and for a rounded
@@ -133,7 +136,7 @@ pub fn render(
 ) -> Result<Rendered, Refused> {
     match walk::owner::<Databricks>(model, owner, source, &mut 0) {
         Ok(value) => Ok(Rendered {
-            sql: value.sql,
+            sql: guard::guarded(&value.sql),
             result: value.value_type.of_result(),
             error: value.error,
         }),

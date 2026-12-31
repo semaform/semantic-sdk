@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let snow = snowflake::render(&shop, revenue, &View)?;
     assert_eq!(snow.sql, r#"SUM("VALUE")"#);
     let brick = databricks::render(&shop, revenue, &View)?;
-    assert_eq!(brick.sql, "SUM(`VALUE`)");
+    assert!(brick.sql.contains(" THEN SUM(`VALUE`) ELSE "), "{}", brick.sql);
 
     let broken = load_str("broken.yaml", include_str!("../broken.yaml"), Format::Yaml);
     let message = broken.unwrap_err().to_string();
