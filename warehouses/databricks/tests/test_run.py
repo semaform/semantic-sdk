@@ -38,7 +38,9 @@ class Files(unittest.TestCase):
             made = views.create_view("v", "t", cases.columns(), case)
             body = json.loads(made.split("$$")[1])
             added = [it["expr"] for it in body["dimensions"] + body["measures"] if it["name"] == "added"]
-            self.assertEqual(added, [case.sql])
+            before, after = cases.guard()
+            self.assertIn(views.GUARD, after)
+            self.assertEqual(added, [before + case.sql + after])
 
     def test_every_row_can_be_written(self):
         sql = views.insert("t", cases.columns(), cases.rows())
@@ -75,10 +77,10 @@ class Runs(unittest.TestCase):
     def tearDown(self):
         run.Session = self.real
 
-    def verdicts(self, answer, case="name-column", session="west", guard=False):
+    def verdicts(self, answer, case="name-column", session="west"):
         FakeSession.answer = staticmethod(answer)
         noted = []
-        options = argparse.Namespace(case=[case], session=[session], guard=guard, schema="a.b")
+        options = argparse.Namespace(case=[case], session=[session], schema="a.b")
         with contextlib.redirect_stdout(io.StringIO()):
             run.run(options, None, lambda case, *it: noted.append(it))
         return [it[2] for it in noted]
@@ -148,7 +150,7 @@ class Runs(unittest.TestCase):
             return answer
 
         for message, verdict in ((views.GUARD, run.RIGHT), ("another error", run.WRONG), (None, run.WRONG)):
-            found = self.verdicts(without(message), session=run.NO_ANSI, guard=True)
+            found = self.verdicts(without(message), session=run.NO_ANSI)
             self.assertEqual(set(found), {verdict}, message)
 
 

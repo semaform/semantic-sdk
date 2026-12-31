@@ -111,6 +111,23 @@ A rule can have several rows. It is open if one of them is. The tests compare th
 | `percentile-fraction` | open | - | Which row a fraction such as 0.07 means, for which counting in floating point can be off by one | - |
 | `windows` | open | - | Windows are not written yet | - |
 
+## The guard
+
+A Metric View does not keep ANSI mode. In a run on 2026-12-30, in Databricks SQL 2026.49, its
+dimensions and measures followed the session that read them. Only its `source` and `filter` kept the
+mode in which it was made. So all SQL stands inside of this:
+
+```sql
+CASE WHEN TYPEOF(COALESCE(1, '1')) = 'bigint' THEN … ELSE RAISE_ERROR('…') END
+```
+
+- With ANSI mode, "The least common type between an INT and STRING is BIGINT", says
+  <https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-datatype-rules>, read on
+  2026-12-30. Without it the run gave `string`. Neither fails, and any other answer is an error too.
+- In the plan of a query that filters, groups and sums, nothing of the guard was left, and the filter
+  still reached the scan of the table.
+- A query that finds no rows for a dimension gives no rows, and no error.
+
 ## What is open
 
 What needs one of these is refused until somebody settles it:
@@ -131,11 +148,10 @@ becomes `run`.
 
 The crate sees neither the session nor the view. The SQL is only right if:
 
-1. ANSI mode is on, whoever reads the view. Without it, dividing by zero and running out of
-   digits give null instead of an error, and `COALESCE(a / b, 0)` would be 0. A Metric View does not
-   keep the mode in which it was made: in Databricks SQL 2026.49, on 2026-12-30, its dimensions and
-   measures followed the session that read them, and only its `source` and `filter` kept the mode.
-   So a reader who turns the mode off can get wrong numbers without an error.
+1. ANSI mode is on when the view is made, and its `source` and `filter`, which this crate does not
+   write, are right in that mode. A reader without the mode gets an error from the guard. Without
+   the guard, dividing by zero and running out of digits would give null, and `COALESCE(a / b, 0)`
+   would be 0.
 2. The runtime is Databricks Runtime 16.4 or later.
 3. The default collation of the schema is `UTF8_BINARY`.
 4. A column of text has the collation `UTF8_BINARY`. Any other is `Type::Other`.
@@ -160,4 +176,4 @@ and <https://docs.databricks.com/aws/en/sql/language-manual/parameters/ansi_mode
 | Parameter | What would depend on it | What is written instead |
 |---|---|---|
 | `TIMEZONE` | The current day and time, and every `TIMESTAMP`. Midnight can be missing, as in São Paulo on 2018-11-04 | Only `DATE` and `TIMESTAMP_NTZ` are calculated with |
-| `ANSI_MODE` | Whether dividing by zero and running out of digits are errors | Nothing: it has to be `TRUE`, and results do not agree without it |
+| `ANSI_MODE` | Whether dividing by zero and running out of digits are errors | The guard, which is an error if it is not `TRUE` |

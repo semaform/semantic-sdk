@@ -1,4 +1,4 @@
-# What Databricks gets for each case, and the rules of `docs/databricks.md` that it rests on.
+# What Databricks gets for each case, inside of `databricks-guard.tsv`, and the rules of `docs/databricks.md` that it rests on.
 # For a refusal, the second column is its code and the text at fault, and the fourth is what
 # its hint has to show, if it has one. In the tests, a field `x` is named `f_x` and a metric
 # `m_x`.

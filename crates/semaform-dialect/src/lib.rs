@@ -111,7 +111,8 @@
 //! # let shop = check(resolve(Arc::new(model))?.model)?.model;
 //! # let revenue = shop.resolved().metrics().next().map(Owner::Metric).expect("a metric");
 //! let revenue = render(&shop, revenue, &View)?;
-//! assert_eq!(revenue.sql, "SUM(`amount`)");
+//! // Around it stands an error for a reader without ANSI mode.
+//! assert!(revenue.sql.contains(" THEN SUM(`amount`) ELSE RAISE_ERROR("));
 //! assert_eq!(revenue.result, Type::Decimal { precision: 22, scale: 2 });
 //! assert_eq!(revenue.error, Error::None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

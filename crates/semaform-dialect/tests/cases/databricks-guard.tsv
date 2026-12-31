@@ -1,0 +1,4 @@
+# What stands before and after the SQL of every line in `databricks.tsv`, so that a reader without
+# ANSI mode gets an error, and never another value.
+# before	after
+CASE WHEN TYPEOF(COALESCE(1, '1')) = 'bigint' THEN 	 ELSE RAISE_ERROR('this view can only be read with ANSI_MODE = true') END
