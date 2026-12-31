@@ -182,10 +182,19 @@ pub struct DriverFailure {
 ///
 /// It has no [`source`](std::error::Error::source), because the original error could
 /// contain a credential.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Errors cannot be compared, because their wording may change. Compare the
+/// [`code`](Self::code):
+///
+/// ```compile_fail,E0369
+/// # fn same(a: semaform_adbc::Error, b: semaform_adbc::Error) -> bool {
+/// a == b
+/// # }
+/// ```
+#[derive(Clone, Debug)]
 pub struct Error(Box<Inner>);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 struct Inner {
     code: Code,
     message: String,
