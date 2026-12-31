@@ -332,6 +332,19 @@ fn many_threads() {
 }
 
 #[test]
+fn a_driver_that_refuses_the_version_gets_a_hint() {
+    let folder = Folder::new();
+    let path = folder.build("old.so", "old.c", 1, &[]);
+    let error = load(pinned(&path, None)).unwrap_err();
+    assert_eq!(error.code(), Code::StartFailed);
+    assert_eq!(error.driver().unwrap().status, DriverStatus::NotImplemented);
+    assert!(error.hint().unwrap().contains("ADBC 1.1.0"), "{error}");
+    // Any other reason is not known.
+    let path = folder.build("fails.so", "fails.c", 2, &[]);
+    assert_eq!(load(pinned(&path, None)).unwrap_err().hint(), None);
+}
+
+#[test]
 fn a_failed_start_has_no_text() {
     let folder = Folder::new();
     let path = folder.build("d.so", "fails.c", 1, &[]);
