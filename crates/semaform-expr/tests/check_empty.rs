@@ -262,10 +262,26 @@ fn a_compared_value_without_a_type_can_be_a_string() {
         ("MAX(anything) = 1", Null),
         ("MAX(anything) = MIN(anything)", Null),
         ("NULLIF(COALESCE(MAX(anything), 0), 0)", Null),
+        // It can only be null.
+        (
+            "SUM(amount) + NULLIF(1, CASE WHEN COUNT(*) > 0 THEN NULL END)",
+            Null,
+        ),
         // For each row. The requirements have the comparison.
         ("SUM(amount) FILTER (WHERE anything = 'a')", Null),
         ("SUM(amount) FILTER (WHERE anything > 1)", Null),
     ]);
+}
+
+/// Comparing each value with each other one would take minutes.
+#[test]
+fn a_long_list_is_checked_quickly() {
+    let list = vec!["'a'"; 40_000].join(", ");
+    let sql = format!("SUM(amount) FILTER (WHERE status IN ({list}))");
+    let start = std::time::Instant::now();
+    assert_eq!(of_metric(&sql), EmptyInput::Null);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 10, "{took:?}");
 }
 
 #[test]

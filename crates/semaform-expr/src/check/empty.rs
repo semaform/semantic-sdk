@@ -289,31 +289,41 @@ fn compared(expr: &Expr, inside: &[(Role, usize, Empty)]) -> Vec<(usize, Empty)>
 /// constants that is left to `RequirementKind::Comparable` and `OneFamily`, or `status = 'a'`
 /// would be uncertain in every filter where `status` has no declared type.
 fn conversion(walk: &Walk<'_>, compared: &[(usize, Empty)]) -> (Failure, Failure) {
+    // The family that strings are converted to. There is only one, or the types are refused.
+    let mut target = None;
+    let mut unknown = 0;
+    for (index, _) in compared {
+        match walk.family(*index) {
+            Some(Family::String) => {}
+            Some(family) => target = target.or(Some(family)),
+            None if walk.is_only_null(*index) => {}
+            None => unknown += 1,
+        }
+    }
     let mut found = (Failure::Never, Failure::Never);
     for (index, it) in compared {
         let family = walk.family(*index);
         // Null is converted to null, and zero is a number.
-        if it.is_null() || it.is_zero() || family.is_some_and(|it| it != Family::String) {
+        let is_null = it.is_null() || walk.is_only_null(*index);
+        if is_null || it.is_zero() || family.is_some_and(|it| it != Family::String) {
             continue;
         }
         let text = match walk.parts.get(*index).map(|it| it.expr.kind()) {
             Some(ExprKind::Literal(Literal::String(text))) => text.as_str(),
             _ => "",
         };
-        for (other, _) in compared.iter().filter(|other| other.0 != *index) {
-            let can_fail = match walk.family(*other) {
-                Some(Family::String) => false,
-                Some(Family::Date) => !is_date(text),
-                Some(Family::Time) => !is_time(text),
-                Some(_) => true,
-                None => !walk.is_null_literal(*other),
-            };
-            if can_fail {
-                found.0 = Failure::Possible;
-                if it.is_constant && family.is_some() && walk.family(*other).is_some() {
-                    found.1 = Failure::Possible;
-                }
-            }
+        let fails_for_target = match target {
+            None => false,
+            Some(Family::Date) => !is_date(text),
+            Some(Family::Time) => !is_time(text),
+            Some(_) => true,
+        };
+        let others_unknown = unknown - usize::from(family.is_none());
+        if fails_for_target || others_unknown > 0 {
+            found.0 = Failure::Possible;
+        }
+        if fails_for_target && it.is_constant && family.is_some() {
+            found.1 = Failure::Possible;
         }
     }
     found
