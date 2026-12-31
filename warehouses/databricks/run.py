@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cases
 import compare
+import probes
 import views
 from cases import Outcome
 from compare import NOTED, RIGHT, WRONG
@@ -26,6 +27,7 @@ def arguments():
     chosen = parser.add_mutually_exclusive_group(required=True)
     chosen.add_argument("--case", action="append", metavar="ID", help="can be repeated")
     chosen.add_argument("--all", action="store_true", help="every case that has SQL")
+    chosen.add_argument("--probes", action="store_true", help="the claims of the rule table, instead of cases")
     parser.add_argument(
         "--session", action="append", metavar="NAME", help=f"can be repeated; {NO_ANSI} is only run if it is named"
     )
@@ -74,16 +76,42 @@ def by_set(outcomes):
     return sets.values()
 
 
-def run(options, workspace, note):
-    chosen = pick(cases.written(), options.case, "case with SQL")
+def run_probes(options, workspace, note):
+    asked, settings = probes.read(), sessions_of(options)
+    prefix, made, open_sessions = prefix_of(options), [], {}
+    try:
+        maker = open_sessions[None] = Session(workspace, [("ANSI_MODE", "TRUE")])
+        version = maker.do("SELECT current_version().dbsql_version")[0][0]
+        print(f"Databricks SQL {version}, {len(asked)} probes, sessions: {', '.join(settings)}", flush=True)
+        for table, statement in probes.tables(prefix).items():
+            made.append(("TABLE", table))
+            maker.do(statement)
+        for key, parameters in settings.items():
+            open_sessions[key] = Session(workspace, parameters)
+            for probe, verdict, found in probes.ask(open_sessions[key], prefix, asked):
+                note(probe, key, Outcome(probe.source, None, probe.value), verdict, found)
+    finally:
+        clean(open_sessions, made)
+
+
+def sessions_of(options):
     # The dialect needs ANSI mode, whatever the default of the warehouse is.
     settings = {key: [("ANSI_MODE", "TRUE"), *it] for key, it in cases.sessions().items()}
     if NO_ANSI in (options.session or []):
         settings[NO_ANSI] = [("ANSI_MODE", "FALSE")]
-    settings = pick(settings, options.session, "session")
-    expected, columns = cases.outcomes(), cases.columns()
+    return pick(settings, options.session, "session")
+
+
+def prefix_of(options):
     # Nobody else has these names, so what is dropped at the end was made here.
-    prefix = f"{'.'.join(name(it) for it in options.schema.split('.'))}.run_{uuid.uuid4().hex[:12]}"
+    return f"{'.'.join(name(it) for it in options.schema.split('.'))}.run_{uuid.uuid4().hex[:12]}"
+
+
+def run(options, workspace, note):
+    chosen = pick(cases.written(), options.case, "case with SQL")
+    settings = sessions_of(options)
+    expected, columns = cases.outcomes(), cases.columns()
+    prefix = prefix_of(options)
     table, made, open_sessions = f"{prefix}_orders", [], {}
     try:
         maker = open_sessions[None] = Session(workspace, [("ANSI_MODE", "TRUE")])
@@ -145,7 +173,7 @@ def main():
             print("\t".join(lines[-1]), flush=True)
 
     try:
-        run(options, Workspace(options.profile), note)
+        (run_probes if options.probes else run)(options, Workspace(options.profile), note)
     finally:
         if options.report:
             head = "# verdict\tcase\tsession\tset\trow\texpected\tfound\n"
@@ -154,9 +182,11 @@ def main():
         seconds = time.monotonic() - start
         print(
             f"{counts[RIGHT]} right, {counts[WRONG]} wrong, {counts[NOTED]} noted and not judged, "
-            f"in {len(ran)} cases and {seconds:.0f} seconds"
+            f"in {len(ran)} {'probes' if options.probes else 'cases'} and {seconds:.0f} seconds"
         )
-    if options.case:
+    if options.probes:
+        silent = [it.id for it in probes.read() if it.id not in ran]
+    elif options.case:
         silent = [it for it in options.case if it not in ran]
     else:
         silent = [it for it in cases.written() if it not in ran]
