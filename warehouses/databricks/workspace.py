@@ -40,8 +40,13 @@ class Answer:
 
 class Workspace:
     def __init__(self, profile, file=Path("~/.databrickscfg")):
-        config = configparser.ConfigParser(interpolation=None)
-        config.read(file.expanduser())
+        # Without a default section, a profile cannot take the token of another one.
+        config = configparser.ConfigParser(interpolation=None, default_section="")
+        try:
+            config.read(file.expanduser())
+        except (configparser.Error, UnicodeDecodeError):
+            # The error would show the line, which can hold the token.
+            raise Trouble(f"{file} cannot be read as profiles") from None
         if profile not in config:
             raise Trouble(f"{file} has no profile [{profile}]")
         values = {key: config[profile].get(key, "").strip() for key in ("host", "token", "warehouse_id")}
@@ -117,9 +122,10 @@ class Session:
 
 def read(answer):
     status = answer["status"]
-    if status["state"] != "SUCCEEDED":
-        message = status.get("error", {}).get("message", status["state"])
-        # The state is missing if nothing was wrong with the SQL, such as after a cancel.
+    if status["state"] not in ("SUCCEEDED", "FAILED"):
+        raise Trouble(f"a statement was stopped: {status['state']}")
+    if status["state"] == "FAILED":
+        message = status.get("error", {}).get("message", "no message")
         return Answer(state=status.get("sql_state", "none"), message=message)
     if answer["manifest"].get("truncated") or answer["manifest"].get("total_chunk_count", 1) > 1:
         raise Trouble("an answer has more rows than were expected")

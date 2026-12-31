@@ -30,7 +30,8 @@ start with `run_` and a random part. If something is left behind, it says so.
 | wrong | It is not, or Databricks does not accept the view |
 | noted | The file leaves the result open, or it is an estimate. It is shown, and is no pass |
 
-It ends with 0 if nothing is wrong, 1 if something is, and 2 if the run had to stop.
+It ends with 0 if nothing is wrong, 1 if something is or nothing was asked, and 2 if the run had to stop. A run
+with only noted results ends with 0, so read the counts.
 
 ## Readers without ANSI mode
 

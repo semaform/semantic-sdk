@@ -1,8 +1,12 @@
 """Compares an answer with results.tsv, as exactly as the line of the case promises."""
 
+import json
 import math
 import re
+from decimal import Decimal
 from fractions import Fraction
+
+from views import GUARD
 
 RIGHT, WRONG, NOTED = "right", "wrong", "noted"
 FLOATING = 1e-9
@@ -24,6 +28,8 @@ def failed(case, expected, answer):
     first = answer.message.split("\n")[0][:300]
     if not OF_DATA.fullmatch(answer.state):
         return WRONG, f"not accepted: {first}"
+    if GUARD in answer.message:
+        return WRONG, f"the guard refuses a reader with ANSI mode: {first}"
     if expected == "error":
         return RIGHT, first
     if expected == "open":
@@ -55,6 +61,8 @@ def agrees(case, expected, found):
         return float(found) == float(fraction(expected))
     if case.type == "timestamp":
         return instant(found) == instant(expected)
+    if case.type == "other":
+        return document(found) == document(expected)
     return found == expected
 
 
@@ -62,6 +70,12 @@ def fraction(text):
     """`1.5`, `1e300`, and `12.020075/3` as in the file."""
     above, _, below = text.partition("/")
     return Fraction(above) / Fraction(below or 1)
+
+
+def document(text):
+    """JSON without its spaces and the order of its keys. `1`, `1.0` and `true` stay different."""
+    found = json.loads(text, parse_int=lambda it: ["int", it], parse_float=lambda it: ["float", str(Decimal(it))])
+    return json.dumps(found, sort_keys=True)
 
 
 def instant(text):

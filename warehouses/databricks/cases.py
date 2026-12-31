@@ -27,8 +27,12 @@ class Outcome:
 
 
 def lines(name):
-    # Only a line feed ends a line: a cell can hold other characters that Python splits at.
-    text = (FOLDER / name).read_bytes().decode()
+    return split((FOLDER / name).read_bytes().decode())
+
+
+def split(text):
+    # A cell can hold other characters that Python would end a line at.
+    text = text.replace("\r\n", "\n")
     return [it.split("\t") for it in text.split("\n") if it and not it.startswith("#")]
 
 
@@ -65,11 +69,11 @@ def columns():
     return [(name, type) for dataset, name, type in lines("columns.tsv") if dataset == "orders"]
 
 
-def rows():
+def rows(cells=None):
     """Set, number and values of each row of `orders` that Databricks can keep."""
     return [
         (set, row, [unescape(it) for it in values])
-        for set, row, *values in lines("rows/orders.tsv")
+        for set, row, *values in cells or lines("rows/orders.tsv")
         if row != "-" and set != NOT_LOADED
     ]
 
