@@ -105,6 +105,11 @@ impl Dialect for Databricks {
         walk.position(needle, haystack)
     }
 
+    fn not_a_field(value_type: Type) -> Option<&'static str> {
+        (value_type == Type::Ungroupable)
+            .then_some("a field of a Metric View cannot have a type that cannot be grouped by")
+    }
+
     fn one_type(
         walk: &mut Walk<'_>,
         operands: Vec<Operand<'_>>,

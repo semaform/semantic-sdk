@@ -36,7 +36,7 @@ with only noted results ends with 0, so read the counts.
 ## The rules
 
 `--probes`, in place of `--case` or `--all`, asks for what each row of the rule table in
-`crates/semaform-dialect/docs/databricks.md` claims, with the statements in `probes.tsv`. It takes about two minutes.
+`crates/semaform-dialect/docs/databricks.md` claims, with the statements in `probes.tsv`. It takes about three minutes.
 
 ## Readers without ANSI mode
 

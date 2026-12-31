@@ -40,6 +40,10 @@ pub enum Type {
     LocalTimestamp,
     /// The type of `NULL` without a cast. No column has it.
     Null,
+    /// `VARIANT`, `GEOGRAPHY`, `GEOMETRY`, and any type with one of them inside. It can only be
+    /// counted and tested for null. No field can have it, since Databricks groups by every
+    /// field of a Metric View, and then refuses the whole view.
+    Ungroupable,
     /// Any other valid type. It can only be counted, passed on and tested for null.
     Other,
 }
@@ -79,7 +83,7 @@ impl Type {
     /// # Errors
     ///
     /// Fails for a `DECIMAL` whose digits are missing or impossible. What is not known here in
-    /// full is [`Type::Other`].
+    /// full is [`Type::Other`], or [`Type::Ungroupable`].
     pub fn from_catalog(full_data_type: &str) -> Result<Self, CatalogError> {
         let text = full_data_type.trim().to_ascii_lowercase();
         let (name, arguments) = match text.split_once('(') {
@@ -113,6 +117,7 @@ impl Type {
                 "time" => Self::Time,
                 "timestamp_ntz" => Self::Timestamp,
                 "timestamp" => Self::LocalTimestamp,
+                _ if is_ungroupable(&text) => Self::Ungroupable,
                 _ => Self::Other,
             },
         })
@@ -161,6 +166,18 @@ impl Type {
     }
 }
 
+/// Whether a type, such as `struct<a:array<variant>>`, is or has one that has no order.
+fn is_ungroupable(text: &str) -> bool {
+    // A name in a `STRUCT` can have any characters between backticks. It is no type.
+    let unquoted: String = text.split('`').step_by(2).collect();
+    let parts = unquoted.split_inclusive(['<', '>', ',', ':', '(', ')']);
+    let mut types = parts.filter(|it| !it.ends_with(':')).filter_map(|it| {
+        it.split(|it: char| !it.is_ascii_alphanumeric() && it != '_')
+            .find(|it| !it.is_empty())
+    });
+    types.any(|it| ["variant", "geography", "geometry"].contains(&it))
+}
+
 impl Kind for Type {
     const BOOLEAN: Self = Self::Boolean;
     const NULL: Self = Self::Null;
@@ -195,6 +212,7 @@ impl Kind for Type {
             Self::Timestamp => "a timestamp",
             Self::LocalTimestamp => "a timestamp with a time zone",
             Self::Null => "null",
+            Self::Ungroupable => "of a type that cannot be grouped by",
             Self::Other => "of a type that is not supported",
         }
         .to_owned()

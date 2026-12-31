@@ -48,6 +48,11 @@ pub(crate) trait Dialect: Sized + Clone + Debug + 'static {
     fn extract(walk: &mut Walk<'_, Self>, it: &Extract, at: At<'_>) -> Made<Value<Self>>;
     fn position(walk: &mut Walk<'_, Self>, needle: &Expr, haystack: &Expr) -> Made<Value<Self>>;
 
+    /// Why no field of a view can have this type.
+    fn not_a_field(_: Self::Type) -> Option<&'static str> {
+        None
+    }
+
     /// Gives all operands one type, so that the warehouse has nothing to convert.
     fn one_type(
         walk: &mut Walk<'_, Self>,

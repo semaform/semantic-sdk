@@ -1,5 +1,6 @@
 """Asks for each claim of the rule table in docs/databricks.md directly."""
 
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,10 +83,36 @@ def ask(session, prefix, probes):
     together = {}
     for it in probes:
         # An aggregate and a column cannot stand in one query.
+        if it.source == "field":
+            yield ask_field(session, prefix, it)
+            continue
         key = it.id if it.fails else (it.source, is_aggregate(it))
         together.setdefault(key, []).append(it)
     for group in together.values():
         yield from ask_group(session, sources, group)
+
+
+def field_view(prefix):
+    return f"{prefix}_field"
+
+
+def ask_field(session, prefix, probe):
+    """Puts one after another in the same view, which the runner drops in the end."""
+    view = field_view(prefix)
+    dimensions = [{"name": "f", "expr": probe.sql.join(cases.guard())}]
+    measures = [{"name": "m", "expr": "COUNT(*)"}]
+    body = {"version": "1.1", "source": f"{prefix}_one", "dimensions": dimensions, "measures": measures}
+    made = session.run(f"CREATE OR REPLACE VIEW {view} WITH METRICS LANGUAGE YAML AS $$\n{json.dumps(body)}\n$$")
+    if made.failed:
+        return judge_failure(probe, made)
+    [judged] = ask_group(session, {"field": view}, [Probe(probe.id, "field", "f", probe.type, probe.value)])
+    return probe, *judged[1:]
+
+
+def judge_failure(probe, answer):
+    first = answer.message.split("\n")[0][:300]
+    is_right = probe.fails and first.startswith(f"[{probe.value[1:]}")
+    return probe, RIGHT if is_right else WRONG, first
 
 
 def is_aggregate(probe):
@@ -100,10 +127,7 @@ def ask_group(session, sources, group):
         for it in group:
             yield from ask_group(session, sources, [it])
     elif answer.failed:
-        first = answer.message.split("\n")[0][:300]
-        [it] = group
-        is_right = it.fails and first.startswith(f"[{it.value[1:]}")
-        yield it, RIGHT if is_right else WRONG, first
+        yield judge_failure(group[0], answer)
     elif len(answer.rows) != 1:
         yield from ((it, WRONG, f"{len(answer.rows)} rows") for it in group)
     else:

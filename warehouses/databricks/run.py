@@ -88,6 +88,7 @@ def run_probes(options, workspace, note):
         for table, statement in probes.tables(prefix).items():
             made.append(("TABLE", table))
             maker.do(statement)
+        made.append(("VIEW", probes.field_view(prefix)))
         for key, parameters in settings.items():
             open_sessions[key] = Session(workspace, parameters)
             for probe, verdict, found in probes.ask(open_sessions[key], prefix, asked):

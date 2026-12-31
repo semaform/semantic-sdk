@@ -7,7 +7,7 @@ name-column	`AMOUNT`	decimal(12,2)	none	names
 name-float	`SCORE`	double	floating	names
 name-quoted	`we"ird`	decimal(5,3)	none	names
 name-reserved	`order`	decimal(5,0)	none	names
-name-other	`RAW`	other	none	names
+name-other	DIA002 at raw	-	raw IS NOT NULL	field-types
 string-escapes	'it\'s \\ a'	text	none	strings
 string-empty	''	text	none	strings
 string-comment	'--/*$$'	text	none	strings
@@ -308,7 +308,7 @@ sum-discount	SUM(`f_price` * (CAST('1' AS DECIMAL(1, 0)) - CAST(CAST(`f_amount` 
 count-rows	COUNT(*)	decimal(15,0)	none	count
 count-rows-filter	COUNT(CASE WHEN `f_flag` THEN 1 END)	decimal(15,0)	none	case count
 count	COUNT(`f_status`)	decimal(15,0)	none	count
-count-other	COUNT(`f_raw`)	decimal(15,0)	none	count
+count-other	DIA002 at orders.raw	-	-	field-types
 count-inexact	COUNT(CAST(CAST(`f_price` AS DECIMAL(22, 12)) / CAST('3' AS DECIMAL(1, 0)) AS DECIMAL(22, 12)))	decimal(15,0)	none	digits number-casts numbers strings divide count
 count-distinct	COUNT(DISTINCT `f_status`)	decimal(15,0)	none	count
 count-distinct-filter	COUNT(DISTINCT CASE WHEN `f_flag` THEN `f_status` END)	decimal(15,0)	none	case count
