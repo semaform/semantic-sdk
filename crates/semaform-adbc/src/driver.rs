@@ -109,7 +109,14 @@ pub(crate) fn not_started(driver: &str, error: &adbc_core::error::Error) -> Erro
         shown(driver),
         status(error.status)
     );
-    Error::new(Code::StartFailed, message).with_driver(failure(error))
+    let failed = Error::new(Code::StartFailed, message).with_driver(failure(error));
+    match error.status {
+        // A driver answers so if it does not have the version that it is asked for.
+        Status::NotImplemented => failed.with_hint(
+            "the driver may not support ADBC 1.1.0, which is needed. Try a newer version of it",
+        ),
+        _ => failed,
+    }
 }
 
 #[cfg(test)]
