@@ -1,7 +1,8 @@
 # What the SQL for Databricks rests on
 
-**No Databricks workspace has run this SQL.** Everything here rests on the documentation of
-Databricks, and for two rules on the source of Apache Spark.
+**A Databricks workspace has run only a sample of this SQL**, on 2026-12-30 with Databricks SQL
+2026.49. That confirms no rule yet: everything here rests on the documentation of Databricks, and for
+two rules on the source of Apache Spark.
 
 Each rule has a state, which decides whether SQL is written:
 
@@ -131,9 +132,10 @@ becomes `run`.
 The crate sees neither the session nor the view. The SQL is only right if:
 
 1. ANSI mode is on, whoever reads the view. Without it, dividing by zero and running out of
-   digits give null instead of an error, and `COALESCE(a / b, 0)` would be 0. Databricks does not
-   say whether a Metric View keeps the mode in which it was made. Until a run has shown it, try it
-   in the workspace: make a small view with a division by zero, and query it with the mode off.
+   digits give null instead of an error, and `COALESCE(a / b, 0)` would be 0. A Metric View does not
+   keep the mode in which it was made: in Databricks SQL 2026.49, on 2026-12-30, its dimensions and
+   measures followed the session that read them, and only its `source` and `filter` kept the mode.
+   So a reader who turns the mode off can get wrong numbers without an error.
 2. The runtime is Databricks Runtime 16.4 or later.
 3. The default collation of the schema is `UTF8_BINARY`.
 4. A column of text has the collation `UTF8_BINARY`. Any other is `Type::Other`.
