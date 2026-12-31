@@ -244,6 +244,30 @@ fn a_compared_string_that_is_converted_can_fail() {
     ]);
 }
 
+/// `anything` has no declared type.
+#[test]
+fn a_compared_value_without_a_type_can_be_a_string() {
+    use EmptyInput::{Evaluate, Null};
+    check_each(&[
+        (
+            "SUM(amount) + NULLIF(1, COALESCE(MAX(anything), 'a'))",
+            Evaluate,
+        ),
+        (
+            "COALESCE(COUNT(*), CASE WHEN 'a' = COALESCE(MAX(anything), 1) THEN 1 END)",
+            Evaluate,
+        ),
+        ("MAX(anything) = 'a'", Evaluate),
+        // Null is converted to null, and zero is a number.
+        ("MAX(anything) = 1", Null),
+        ("MAX(anything) = MIN(anything)", Null),
+        ("NULLIF(COALESCE(MAX(anything), 0), 0)", Null),
+        // For each row. The requirements have the comparison.
+        ("SUM(amount) FILTER (WHERE anything = 'a')", Null),
+        ("SUM(amount) FILTER (WHERE anything > 1)", Null),
+    ]);
+}
+
 #[test]
 fn components_of_a_model_metric() {
     let text = shop(
