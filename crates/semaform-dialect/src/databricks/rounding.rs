@@ -92,11 +92,6 @@ fn in_steps(value: Value, given: Digits, digits: i8, how: Rounding) -> Calculate
         Some((number, _)) => number.digits().before,
         None => given.before.min(ROOM),
     };
-    // A literal is a number like others here. All steps are on it.
-    let value = Value {
-        literal: value.known_null(),
-        ..value.with_digits(given)
-    };
     let room = (least..=given.before)
         .rev()
         .find(|before| {
@@ -111,7 +106,12 @@ fn in_steps(value: Value, given: Digits, digits: i8, how: Rounding) -> Calculate
         before: room,
         ..given
     };
+    // A literal is written with these digits, which it fits, and is then a number like others.
     let value = value.with_digits(given);
+    let value = Value {
+        literal: value.known_null(),
+        ..value
+    };
     let steps = |value: Value| -> Calculated {
         let mut made = value;
         if digits != 0 {
