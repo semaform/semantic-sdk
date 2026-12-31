@@ -5,7 +5,8 @@
 //! from `semaform-expr`, and the caller adds what only it knows: how things are named in the
 //! view, and the types that the warehouse has for the columns.
 //!
-//! **No warehouse has run this SQL yet.** It rests on documentation. The files
+//! **No Snowflake account has run this SQL yet**, and a Databricks SQL warehouse has run only the
+//! test cases, once. It rests on documentation. The files
 //! `docs/snowflake.md` and `docs/databricks.md` of this crate list the page behind each rule,
 //! and what is still open.
 //!

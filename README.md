@@ -22,7 +22,8 @@ and pin a driver and how to write connections.
 is not possible without changing the meaning. It supports Snowflake Semantic Views and Databricks
 Metric Views. It rests on the documentation of both, and what each rule rests on is listed for
 [Snowflake](crates/semaform-dialect/docs/snowflake.md) and
-[Databricks](crates/semaform-dialect/docs/databricks.md). No warehouse has run its SQL.
+[Databricks](crates/semaform-dialect/docs/databricks.md). No Snowflake account has run its SQL, and a
+Databricks SQL warehouse has run only the test cases.
 Run `cargo doc -p semaform-dialect --open` for its documentation.
 
 `semaform-sql` is scaffolding only.
