@@ -5,7 +5,7 @@ that publishes and no token for crates.io. The commands that upload are run by a
 
 ## Before the first release
 
-- [ ] **Open: this repository is not public.** The packages link to it. The owner sets the date.
+- [x] This repository is public (2027-01-01). The packages link to it.
 - [x] The owner has decided that the quotes from Snowflake and Databricks stay, see `docs/provenance.md`.
 - [x] A test message to <security@semaform.dev> has arrived (2026-12-31).
 - [x] The GitHub account `msmullins`, which will own the crates, has a verified mail address on crates.io.
