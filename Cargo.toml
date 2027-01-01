@@ -17,4 +17,4 @@ edition = "2024"
 rust-version = "1.91"
 repository = "https://github.com/semaform/semantic-sdk"
 license = "Apache-2.0"
-publish = false
+publish = ["crates-io"]
