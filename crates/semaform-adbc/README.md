@@ -35,8 +35,8 @@ for batch in connection.query("SELECT a FROM v", &control)? {
 It comes with no driver. A driver is native code that nothing can check, which is why loading one is
 `unsafe`. Drivers can be loaded on Linux and macOS only.
 
-Statements and cancelling were tested with DuckDB and a driver made for tests, and not with a real
-Snowflake or Databricks account.
+The tests run statements and cancel them with DuckDB and a driver made for tests. Statements and the time limit were
+also tried by hand in a Databricks SQL warehouse, and not in a Snowflake account.
 
 ## Versions
 

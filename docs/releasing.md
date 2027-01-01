@@ -7,8 +7,8 @@ that publishes and no token for crates.io. The commands that upload are run by a
 
 - [ ] **Open: this repository is not public.** The packages link to it. The owner sets the date.
 - [x] The owner has decided that the quotes from Snowflake and Databricks stay, see `docs/provenance.md`.
-- [ ] A test message to <security@semaform.dev> has arrived.
-- [ ] The GitHub account `msmullins`, which will own the crates, has a verified mail address on crates.io.
+- [x] A test message to <security@semaform.dev> has arrived (2026-12-31).
+- [x] The GitHub account `msmullins`, which will own the crates, has a verified mail address on crates.io.
       A team that can publish but cannot change owners can be added later with `cargo owner --add`.
 
 ## What you need
