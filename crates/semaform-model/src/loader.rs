@@ -759,6 +759,40 @@ mod tests {
     }
 
     #[test]
+    fn messages_show_what_is_invisible() {
+        for (keys, shown) in [
+            ("a\u{202e}b: 1", "unknown key `a\\u{202e}b`"),
+            ("\"a\u{2028}b\": 1", "unknown key `a\\u{2028}b`"),
+        ] {
+            let message = only(&dataset(&format!("    {keys}\n"))).message;
+            assert!(message.starts_with(shown), "{message}");
+        }
+        let error = load_str("test.json", "[\u{a0}]", Format::Json).expect_err("it fails");
+        let message = &error.report.diagnostics[0].message;
+        assert!(message.ends_with("found `\\u{a0}`"), "{message}");
+    }
+
+    #[test]
+    fn a_hint_has_only_names_that_can_be_copied() {
+        let hint = |declared: &str, written: &str| {
+            let text = format!(
+                "{HEAD}datasets:\n  - name: {declared}\n    source: s.a\n    primary_key: [id]\n\
+                 relationships:\n  - {{name: r, from: {declared}, to: {written}, \
+                 from_columns: [id], to_columns: [id]}}\n"
+            );
+            let found = diagnostics(&text);
+            let unknown = found.iter().find(|it| it.code == Code::UnknownDataset);
+            unknown.expect("the dataset is unknown").hint.clone()
+        };
+        let whole = Some("write `orders`, exactly as it is declared".to_owned());
+        assert_eq!(hint("orders", "Orders"), whole);
+        let other = Some("write the name exactly as it is declared".to_owned());
+        assert_eq!(hint("or\u{ad}ders", "Or\u{ad}ders"), other);
+        let long = "a".repeat(100);
+        assert_eq!(hint(&long, &long.to_uppercase()), other);
+    }
+
+    #[test]
     fn printed_errors_include_their_hints() {
         let error = yaml(&format!("{HEAD}datasets: []\ndescripton: a\n")).unwrap_err();
         let printed = error.to_string();
