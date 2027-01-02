@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use crate::error::{Code, ParseError};
 use crate::names::{excerpt_of, is_invisible};
-use crate::parser::takes_name;
+use crate::parser::with_name;
 use crate::token::{Bad, Keyword, Symbol, Token, TokenKind};
 
 /// The longest text that a message quotes, in characters.
@@ -69,36 +69,97 @@ impl Rejection<'_> {
 
     /// The reserved word that was probably meant as a name, from the one at fault.
     fn meant_as_name(&self) -> Option<isize> {
-        let helps = |offset: isize| {
-            let is_reserved = matches!(self.kind(offset), TokenKind::Word(_));
-            let at = self.at.checked_add_signed(offset);
-            let at = at.filter(|_| is_reserved && !self.kind(offset).is_name());
-            at.is_some_and(|at| takes_name(self.text, self.tokens, at, self.at))
-        };
         // `case.sales` was read as the start of a `CASE`.
         if self.is_symbol(0, Symbol::Dot) {
-            return helps(-1).then_some(-1);
+            let helps = !self.is_unit_or_type(-1) && self.goes_on_with_name(-1);
+            return helps.then_some(-1);
         }
         let is_part = self.is_symbol(-1, Symbol::Dot) || self.is_symbol(1, Symbol::Dot);
-        // Before a value, such as in `a + AND b`, a forgotten one is as likely.
-        let is_alone = match self.kind(1) {
-            TokenKind::End => true,
-            TokenKind::Symbol(symbol) => symbol != Symbol::Open,
-            TokenKind::Word(Some(keyword)) => {
-                !keyword.is_name() && keyword != Keyword::By && !starts_operand(self.kind(1))
-            }
-            _ => false,
+        let is_alone = || {
+            !self.is_keyword(0, Keyword::Not)
+                && self.ends_name(1)
+                // In `CASE WHEN a THEN END` the value is missing.
+                && (!self.may_end_case() || self.is_right_with_name(0))
         };
-        let is_meant = is_part || is_alone && !self.is_keyword(0, Keyword::Not);
-        (is_meant && !self.is_unit_or_type() && helps(0)).then_some(0)
+        if (is_part || is_alone()) && !self.is_unit_or_type(0) && self.goes_on_with_name(0) {
+            return Some(0);
+        }
+        // So was the one in `SUM(case)`. In `COUNT(DISTINCT)` the value is missing, and
+        // `TRUE(1)` is no name.
+        let is_operator =
+            self.is_keyword(-1, Keyword::Not) || self.is_keyword(-1, Keyword::Distinct);
+        let is_before = !is_operator
+            && !self.is_symbol(0, Symbol::Open)
+            && !self.is_unit_or_type(-1)
+            && self.is_right_with_name(-1);
+        is_before.then_some(-1)
     }
 
-    /// Whether the token at fault is where a unit of time or a type belongs. Neither has
-    /// quotes.
-    fn is_unit_or_type(&self) -> bool {
+    /// Whether the token at fault is an `END` with a `CASE` before it.
+    fn may_end_case(&self) -> bool {
+        let case = TokenKind::Word(Some(Keyword::Case));
+        let before = self.tokens.iter().take(self.at);
+        self.is_keyword(0, Keyword::End) && before.into_iter().any(|token| token.kind == case)
+    }
+
+    /// Whether a name can end before the token `offset` from the one at fault. Before a
+    /// value, such as in `a + AND b`, it is as likely that one was forgotten.
+    fn ends_name(&self, offset: isize) -> bool {
+        match self.kind(offset) {
+            TokenKind::End => true,
+            TokenKind::Symbol(symbol) => symbol != Symbol::Open,
+            TokenKind::Word(Some(Keyword::Not)) => matches!(
+                self.kind(offset + 1),
+                TokenKind::Word(Some(
+                    Keyword::In | Keyword::Between | Keyword::Like | Keyword::Ilike
+                ))
+            ),
+            TokenKind::Word(Some(keyword)) => {
+                !keyword.is_name() && keyword != Keyword::By && !starts_operand(self.kind(offset))
+            }
+            _ => false,
+        }
+    }
+
+    /// What the grammar would do if this was a name in quotes. `None` if it is no reserved
+    /// word.
+    fn with_name(&self, offset: isize) -> Option<Result<(), usize>> {
+        let is_reserved = matches!(self.kind(offset), TokenKind::Word(_));
+        let at = self.at.checked_add_signed(offset)?;
+        (is_reserved && !self.kind(offset).is_name()).then(|| with_name(self.text, self.tokens, at))
+    }
+
+    /// Whether the grammar would then go on after the token at fault.
+    fn goes_on_with_name(&self, offset: isize) -> bool {
+        let result = self.with_name(offset);
+        result.is_some_and(|it| it.map_or_else(|at| at > self.at, |()| true))
+    }
+
+    /// Whether the grammar would then accept the whole expression.
+    fn is_right_with_name(&self, offset: isize) -> bool {
+        self.with_name(offset) == Some(Ok(()))
+    }
+
+    /// Whether this token is where a unit of time or a type belongs. Neither has quotes.
+    fn is_unit_or_type(&self, offset: isize) -> bool {
+        if self.is_keyword(offset - 1, Keyword::As) {
+            return true;
+        }
+        let Some(at) = self.at.checked_add_signed(offset) else {
+            return false;
+        };
+        // The unit can have a qualifier and parentheses, though neither is allowed.
+        let mut start = self.name_start(at + 1);
+        let kind = |at: usize| self.tokens.get(at).map(|token| token.kind);
+        let is_open = |at: usize| kind(at) == Some(TokenKind::Symbol(Symbol::Open));
+        while start >= 2 && is_open(start - 1) && is_open(start - 2) {
+            start -= 1;
+        }
         let with_unit = ["EXTRACT", "DATEADD", "DATEDIFF", "DATE_TRUNC", "DATE_PART"];
-        self.is_keyword(-1, Keyword::As)
-            || self.is_symbol(-1, Symbol::Open) && with_unit.iter().any(|it| self.is_word(-2, it))
+        start >= 2 && is_open(start - 1) && {
+            let function = self.slice(start - 2..start - 1);
+            with_unit.iter().any(|it| function.eq_ignore_ascii_case(it))
+        }
     }
 
     /// The kind of the token `offset` from the one at fault.
@@ -206,14 +267,26 @@ impl Rejection<'_> {
         before.is_some_and(|token| token.kind == TokenKind::Word(Some(keyword)))
     }
 
-    /// Whether token `at` is the `FROM` of a query, and not that of `IS DISTINCT FROM` or a
-    /// part of a name.
-    fn is_from_clause(&self, at: usize) -> bool {
+    /// Whether token `at` is the `FROM` of a query that starts at token `start`, and not that
+    /// of `IS DISTINCT FROM` or a part of a name.
+    fn is_from_clause(&self, start: usize, at: usize) -> bool {
         let kind = |at: Option<usize>| at.and_then(|at| self.tokens.get(at)).map(|it| it.kind);
         let (before, after) = (kind(at.checked_sub(1)), kind(at.checked_add(1)));
         // After any other symbol or reserved word there would be a value.
         let can_follow = match before {
-            Some(TokenKind::Symbol(symbol)) => matches!(symbol, Symbol::Close | Symbol::Star),
+            Some(TokenKind::Symbol(Symbol::Close)) => true,
+            // After a value it multiplies.
+            Some(TokenKind::Symbol(Symbol::Star)) => {
+                at == start + 2
+                    || matches!(
+                        kind(at.checked_sub(2)),
+                        Some(
+                            TokenKind::Symbol(Symbol::Comma | Symbol::Dot)
+                                | TokenKind::Word(Some(Keyword::Distinct))
+                        )
+                    )
+            }
+            Some(TokenKind::Symbol(_)) => false,
             Some(TokenKind::Word(Some(keyword))) => {
                 let ends_value = matches!(
                     keyword,
@@ -242,7 +315,7 @@ impl Rejection<'_> {
                 TokenKind::Symbol(Symbol::Open) => depth += 1,
                 TokenKind::Symbol(Symbol::Close) if depth == 0 => return false,
                 TokenKind::Symbol(Symbol::Close) => depth -= 1,
-                _ if depth == 0 && self.is_from_clause(at) => return true,
+                _ if depth == 0 && self.is_from_clause(start, at) => return true,
                 _ => {}
             }
         }
@@ -275,7 +348,7 @@ impl Rejection<'_> {
         );
         let is_select = || {
             self.at == start + 1 && starts_item
-                || self.is_from_clause(self.at)
+                || self.is_from_clause(start, self.at)
                 // `EXTRACT(select FROM x)` has a column of that name.
                 || !self.is_directly_in(Keyword::Extract) && self.has_from_clause(start)
         };
