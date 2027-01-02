@@ -339,6 +339,8 @@ fn a_reserved_word_as_a_name_needs_quotes() {
             ("select.amount * from", "from", "`\"FROM\"`"),
             ("DATEADD(day, order, x)", "order", order),
             ("DATEADD(day, 1, (order))", "order", order),
+            ("case IS DISTINCT FROM x", "case", "`\"CASE\"`"),
+            ("select.distinct * from", "distinct", "`\"DISTINCT\"`"),
             ("SUM(end) + SUM(order)", "end", "`\"END\"`"),
             // The parser reads these words as the start of something else.
             ("SUM(case.sales)", "case", "`\"CASE\"`"),
@@ -406,6 +408,8 @@ fn queries_are_recognized_by_their_clauses() {
             ("SELECT DISTINCT * FROM t", "SELECT", "query"),
             ("SELECT -a, t.* FROM t", "SELECT", "query"),
             ("SELECT -a, * FROM t", "SELECT", "query"),
+            ("SELECT $1 FROM t", "SELECT", "query"),
+            ("SELECT -a = b = c FROM t", "SELECT", "query"),
             ("SELECT -a, b FROM t WHERE c", "SELECT", "query"),
             ("x IN (SELECT (a), b FROM t)", "SELECT", "query"),
             ("SUM(SELECT *, a FROM t)", "SELECT", "query"),

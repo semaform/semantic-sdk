@@ -74,16 +74,6 @@ impl Rejection<'_> {
             let helps = !self.is_unit_or_type(-1) && self.goes_on_with_name(-1);
             return helps.then_some(-1);
         }
-        let is_part = self.is_symbol(-1, Symbol::Dot) || self.is_symbol(1, Symbol::Dot);
-        let is_alone = || {
-            !self.is_keyword(0, Keyword::Not)
-                && self.ends_name(1)
-                // In `CASE WHEN a THEN END` the value is missing.
-                && (!self.may_end_case() || self.is_right_with_name(0))
-        };
-        if (is_part || is_alone()) && !self.is_unit_or_type(0) && self.goes_on_with_name(0) {
-            return Some(0);
-        }
         // So was the one in `SUM(case)`. In `COUNT(DISTINCT)` the value is missing, and
         // `TRUE(1)` is no name.
         let is_operator =
@@ -92,7 +82,19 @@ impl Rejection<'_> {
             && !self.is_symbol(0, Symbol::Open)
             && !self.is_unit_or_type(-1)
             && self.is_right_with_name(-1);
-        is_before.then_some(-1)
+        if is_before {
+            return Some(-1);
+        }
+        let is_part = self.is_symbol(-1, Symbol::Dot) || self.is_symbol(1, Symbol::Dot);
+        let is_alone = || {
+            !self.is_keyword(0, Keyword::Not)
+                && self.ends_name(1)
+                // In `CASE WHEN a THEN END` the value is missing.
+                && (!self.may_end_case() || self.is_right_with_name(0))
+        };
+        let helps =
+            (is_part || is_alone()) && !self.is_unit_or_type(0) && self.goes_on_with_name(0);
+        helps.then_some(0)
     }
 
     /// Whether the token at fault is an `END` with a `CASE` before it.
@@ -277,14 +279,11 @@ impl Rejection<'_> {
             Some(TokenKind::Symbol(Symbol::Close)) => true,
             // After a value it multiplies.
             Some(TokenKind::Symbol(Symbol::Star)) => {
+                let item = kind(at.checked_sub(2));
+                let is_distinct = item == Some(TokenKind::Word(Some(Keyword::Distinct)));
                 at == start + 2
-                    || matches!(
-                        kind(at.checked_sub(2)),
-                        Some(
-                            TokenKind::Symbol(Symbol::Comma | Symbol::Dot)
-                                | TokenKind::Word(Some(Keyword::Distinct))
-                        )
-                    )
+                    || at == start + 3 && is_distinct
+                    || matches!(item, Some(TokenKind::Symbol(Symbol::Comma | Symbol::Dot)))
             }
             Some(TokenKind::Symbol(_)) => false,
             Some(TokenKind::Word(Some(keyword))) => {

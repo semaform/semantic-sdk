@@ -8,8 +8,9 @@ What is accepted does not change.
 
 Breaks, by the rules of `docs/compatibility.md`:
 
-- `semaform-expr` has another code for some expressions that it refuses. More queries have `EXP004` and not `EXP001`,
-  such as `SELECT (a), b FROM t` and `WITH t(a) AS (...)`. Names that only looked like a query or an interval have
+- `semaform-expr` has another code for some expressions that it refuses. More queries have `EXP004`, such as
+  `SELECT (a), b FROM t`, `SELECT $1 FROM t` and `WITH t(a) AS (...)`. Before, they had `EXP001` or the code of
+  something else in them, such as `EXP003` or `EXP005`. Names that only looked like a query or an interval have
   `EXP001` and not `EXP004`, such as `select.from` and `orders.interval '7 days'`.
 
 Better messages:

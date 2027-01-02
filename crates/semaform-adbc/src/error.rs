@@ -318,7 +318,7 @@ impl std::error::Error for Error {}
 pub(crate) const NAMES_SHOWN: usize = 20;
 
 /// A name from a file as shown in a message: in backticks, without characters that
-/// cannot be seen and not longer than 100 characters.
+/// cannot be seen and at most 100 characters of it.
 pub(crate) fn shown(name: &str) -> String {
     format!("`{}`", escaped(name, 100))
 }
