@@ -6,6 +6,8 @@
 use std::ops::Range;
 
 use crate::error::{Code, ParseError};
+use crate::names::{excerpt_of, is_invisible};
+use crate::parser::takes_name;
 use crate::token::{Bad, Keyword, Symbol, Token, TokenKind};
 
 /// The longest text that a message quotes, in characters.
@@ -47,11 +49,53 @@ impl Rejection<'_> {
             }
             TokenKind::Bad(bad) => self.bad(bad, range),
             TokenKind::String => ParseError::new(Code::Unexpected, range, "unexpected string"),
-            _ => {
-                let message = format!("unexpected `{}`", shorten(self.token(0)));
-                ParseError::new(Code::Unexpected, range, message)
-            }
+            _ => self.unexpected(),
         }
+    }
+
+    fn unexpected(&self) -> ParseError {
+        let meant = self.meant_as_name();
+        let token = self.token(meant.unwrap_or(0));
+        let hint = meant.map(|_| {
+            // Names without quotes are compared in upper case.
+            let name = token.to_ascii_uppercase();
+            format!("to use it as a name, write `\"{name}\"`")
+        });
+        let at = self.at.saturating_add_signed(meant.unwrap_or(0));
+        let message = format!("unexpected `{}`", excerpt_of(token, LONGEST_QUOTE));
+        let error = ParseError::new(Code::Unexpected, self.range(at..at + 1), message);
+        with_hint(error, hint.unwrap_or_default())
+    }
+
+    /// The reserved word that was probably meant as a name, from the one at fault.
+    fn meant_as_name(&self) -> Option<isize> {
+        let helps = |offset: isize| {
+            let is_reserved = matches!(self.kind(offset), TokenKind::Word(_));
+            let at = self.at.checked_add_signed(offset);
+            let at = at.filter(|_| is_reserved && !self.kind(offset).is_name());
+            at.is_some_and(|at| takes_name(self.text, self.tokens, at, self.at))
+        };
+        // `case.sales` was read as the start of a `CASE`.
+        if self.is_symbol(0, Symbol::Dot) {
+            return helps(-1).then_some(-1);
+        }
+        let is_part = self.is_symbol(-1, Symbol::Dot) || self.is_symbol(1, Symbol::Dot);
+        // Before a word, such as in `a + AND b`, a forgotten value is as likely.
+        let is_alone = match self.kind(1) {
+            TokenKind::End => true,
+            TokenKind::Symbol(symbol) => symbol != Symbol::Open,
+            _ => false,
+        };
+        let is_meant = is_part || is_alone && !self.is_keyword(0, Keyword::Not);
+        (is_meant && !self.is_unit_or_type() && helps(0)).then_some(0)
+    }
+
+    /// Whether the token at fault is where a unit of time or a type belongs. Neither has
+    /// quotes.
+    fn is_unit_or_type(&self) -> bool {
+        let with_unit = ["EXTRACT", "DATEADD", "DATEDIFF"];
+        self.is_keyword(-1, Keyword::As)
+            || self.is_symbol(-1, Symbol::Open) && with_unit.iter().any(|it| self.is_word(-2, it))
     }
 
     /// The kind of the token `offset` from the one at fault.
@@ -119,7 +163,7 @@ impl Rejection<'_> {
             let gap = gap.and_then(|gap| self.text.get(gap));
             gap.is_some_and(|gap| gap.chars().all(char::is_whitespace))
         };
-        let fits = text.chars().count() <= LONGEST_QUOTE && !text.contains(char::is_control);
+        let fits = text.chars().count() <= LONGEST_QUOTE && !text.contains(is_invisible);
         if fits && !all.is_empty() && all.iter().all(is_plain) && all.windows(2).all(is_spaced) {
             text
         } else {
@@ -159,6 +203,52 @@ impl Rejection<'_> {
         before.is_some_and(|token| token.kind == TokenKind::Word(Some(keyword)))
     }
 
+    /// Whether token `at` is the `FROM` of a query, and not that of `IS DISTINCT FROM` or a
+    /// part of a name.
+    fn is_from_clause(&self, at: usize) -> bool {
+        let kind = |at: Option<usize>| at.and_then(|at| self.tokens.get(at)).map(|it| it.kind);
+        let (before, after) = (kind(at.checked_sub(1)), kind(at.checked_add(1)));
+        // After any other symbol there would be a value.
+        let can_follow = match before {
+            Some(TokenKind::Symbol(symbol)) => matches!(symbol, Symbol::Close | Symbol::Star),
+            _ => before != Some(TokenKind::Word(Some(Keyword::Distinct))),
+        };
+        kind(Some(at)) == Some(TokenKind::Word(Some(Keyword::From)))
+            && can_follow
+            && after != Some(TokenKind::Symbol(Symbol::Dot))
+    }
+
+    /// Whether the parentheses that token `start` is in have a `FROM` clause after it.
+    fn has_from_clause(&self, start: usize) -> bool {
+        let mut depth = 0_usize;
+        for (at, token) in self.tokens.iter().enumerate().skip(start) {
+            match token.kind {
+                TokenKind::Symbol(Symbol::Open) => depth += 1,
+                TokenKind::Symbol(Symbol::Close) if depth == 0 => return false,
+                TokenKind::Symbol(Symbol::Close) => depth -= 1,
+                _ if depth == 0 && self.is_from_clause(at) => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// The token after the parentheses that open at token `open`.
+    fn after_parentheses(&self, open: usize) -> Option<TokenKind> {
+        let mut depth = 0_usize;
+        for (at, token) in self.tokens.iter().enumerate().skip(open) {
+            match token.kind {
+                TokenKind::Symbol(Symbol::Open) => depth += 1,
+                TokenKind::Symbol(Symbol::Close) => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 {
+                return self.tokens.get(at + 1).map(|token| token.kind);
+            }
+        }
+        None
+    }
+
     /// `SELECT` or `WITH` at the start of the innermost open parentheses.
     fn query(&self) -> Option<Unsupported> {
         let start = self.opener().map_or(0, |at| at + 1);
@@ -167,12 +257,22 @@ impl Rejection<'_> {
             self.kind(0),
             TokenKind::Word(_) | TokenKind::QuotedName | TokenKind::Number | TokenKind::String
         );
+        let is_select = || {
+            self.at == start + 1 && starts_item
+                || self.is_from_clause(self.at)
+                // `EXTRACT(select FROM x)` has a column of that name.
+                || !self.is_directly_in(Keyword::Extract) && self.has_from_clause(start)
+        };
+        let is_with = || {
+            let as_word = TokenKind::Word(Some(Keyword::As));
+            let names_columns = self.is_symbol(1, Symbol::Open);
+            self.at == start + 1
+                && (self.is_keyword(1, Keyword::As)
+                    || names_columns && self.after_parentheses(self.at + 1) == Some(as_word))
+        };
         // Otherwise it is a column of that name.
-        let is_query = first.eq_ignore_ascii_case("SELECT")
-            && (self.at == start + 1 && starts_item || self.is_keyword(0, Keyword::From))
-            || first.eq_ignore_ascii_case("WITH")
-                && self.at == start + 1
-                && self.is_keyword(1, Keyword::As);
+        let is_query = first.eq_ignore_ascii_case("SELECT") && is_select()
+            || first.eq_ignore_ascii_case("WITH") && is_with();
         let hint = "define a dataset or a field for the query and use its name";
         is_query.then(|| (self.range(start..start + 1), "a query is", hint.to_owned()))
     }
@@ -186,7 +286,9 @@ impl Rejection<'_> {
         let window = "write the window out, as in `OVER (\u{2026})`";
         match self.kind(0) {
             TokenKind::Bad(Bad::Character) => self.unsupported_character(),
-            TokenKind::Number | TokenKind::String if self.is_word(-1, "INTERVAL") => {
+            TokenKind::Number | TokenKind::String
+                if self.is_word(-1, "INTERVAL") && !self.is_symbol(-2, Symbol::Dot) =>
+            {
                 let range = self.range(at - 1..at + 1);
                 let hint = "use `DATEADD(part, amount, date)`".to_owned();
                 Some((range, "`INTERVAL` is", hint))
@@ -434,12 +536,13 @@ impl Rejection<'_> {
                 let c = text.chars().next().unwrap_or_default();
                 let point = u32::from(c);
                 let (name, hint) = match c {
-                    '\u{a0}' => ("no-break space".to_owned(), "type an ordinary space"),
-                    '\u{200b}' => ("zero-width space".to_owned(), "delete it"),
-                    '\u{feff}' => ("byte order mark".to_owned(), "delete it"),
                     '\u{2018}' | '\u{2019}' => (format!("`{c}`"), "use the straight quote `'`"),
                     '\u{201c}' | '\u{201d}' => (format!("`{c}`"), "use the straight quote `\"`"),
-                    _ if c.is_control() || c.is_whitespace() => ("character".to_owned(), ""),
+                    _ if c.is_control() => ("character".to_owned(), ""),
+                    _ if is_invisible(c) => {
+                        let (name, hint) = invisible(c);
+                        (name.to_owned(), hint)
+                    }
                     _ => (format!("`{c}`"), ""),
                 };
                 let message = if c.is_ascii_graphic() {
@@ -478,6 +581,32 @@ fn starts_operand(kind: TokenKind) -> bool {
     }
 }
 
+/// How to call a character that cannot be seen, and what to do. Most are pasted by mistake.
+fn invisible(c: char) -> (&'static str, &'static str) {
+    let (space, line, delete) = (
+        "type an ordinary space",
+        "type an ordinary line break",
+        "delete it",
+    );
+    match c {
+        '\u{a0}' => ("no-break space", space),
+        '\u{202f}' => ("narrow no-break space", space),
+        '\u{2028}' => ("line separator", line),
+        '\u{2029}' => ("paragraph separator", line),
+        _ if c.is_whitespace() => ("this kind of space", space),
+        '\u{ad}' => ("soft hyphen", delete),
+        '\u{200b}' => ("zero-width space", delete),
+        '\u{200c}' => ("zero-width non-joiner", delete),
+        '\u{200d}' => ("zero-width joiner", delete),
+        '\u{2060}' => ("word joiner", delete),
+        '\u{feff}' => ("byte order mark", delete),
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
+            ("text direction mark", delete)
+        }
+        _ => ("invisible character", delete),
+    }
+}
+
 /// Where it is, what it is, and what to do.
 type Unsupported = (Range<usize>, &'static str, String);
 
@@ -489,14 +618,4 @@ fn parameter(range: Range<usize>) -> Unsupported {
 fn with_hint(error: ParseError, hint: String) -> ParseError {
     let hint = Some(hint).filter(|hint| !hint.is_empty());
     ParseError { hint, ..error }
-}
-
-/// The start of `text`, on one line.
-fn shorten(text: &str) -> String {
-    let clean = |c: char| if c.is_control() { ' ' } else { c };
-    let mut short: String = text.chars().take(LONGEST_QUOTE).map(clean).collect();
-    if text.chars().nth(LONGEST_QUOTE).is_some() {
-        short += LEFT_OUT;
-    }
-    short
 }

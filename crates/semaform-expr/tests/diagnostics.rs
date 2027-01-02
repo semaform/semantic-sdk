@@ -304,3 +304,150 @@ fn messages_quote_little_of_the_text() {
     // A message is one line, whatever the text has.
     assert!(!error("a \"b\nc\"").message.contains('\n'));
 }
+
+#[test]
+fn a_reserved_word_as_a_name_needs_quotes() {
+    let order = "to use it as a name, write `\"ORDER\"`";
+    check(
+        Code::Unexpected,
+        &[
+            ("SUM(orders.order)", "order", order),
+            ("order.sales", "order", order),
+            ("SUM(Order.sales)", "Order", order),
+            ("order", "order", order),
+            ("SUM(order)", "order", order),
+            ("f(a, order, b)", "order", order),
+            ("1 + order", "order", order),
+            ("order * 2", "order", order),
+            ("x = (order)", "order", order),
+            ("orders.not", "not", "`\"NOT\"`"),
+            ("orders.from + 1", "from", "`\"FROM\"`"),
+            ("SUM(select.from)", "from", "`\"FROM\"`"),
+            ("select + order.from", "order", order),
+            ("select + from.amount", "from", "`\"FROM\"`"),
+            ("select + order + from.amount", "order", order),
+            ("COALESCE(select.order, from)", "order", order),
+            // The parser reads these words as the start of something else.
+            ("SUM(case.sales)", "case", "`\"CASE\"`"),
+            ("cast.sales", "cast", "`\"CAST\"`"),
+            ("1 + null.sales", "null", "`\"NULL\"`"),
+            // No name was meant here.
+            ("a AND .b", ".", ""),
+            ("DATEADD(order, 1, x)", "order", ""),
+            ("DATEDIFF(order, x, y)", "order", ""),
+            ("CAST(x AS NULL)", "NULL", ""),
+            ("SUM(x) FILTER (order > 0)", "order", ""),
+            ("f(x) WITHIN GROUP (from)", "from", ""),
+            ("f(x) OVER (from)", "from", ""),
+            ("EXTRACT(order)", "order", ""),
+            ("CAST(x AS DECIMAL(10, NULL))", "NULL", ""),
+            ("a + AND b", "AND", ""),
+            ("SUM(x) order", "order", ""),
+            ("order by", "order", ""),
+            ("CASE WHEN THEN 1 END", "THEN", ""),
+        ],
+    );
+    parse_text("SUM(orders.\"ORDER\")").expect("the hint works");
+}
+
+#[test]
+fn a_qualified_interval_is_a_name() {
+    check(
+        Code::Unexpected,
+        &[
+            ("orders.interval '7 days'", "'7 days'", ""),
+            ("orders.interval 7", "7", ""),
+        ],
+    );
+    assert_eq!(
+        error("orders.interval '7 days'").message,
+        "unexpected string"
+    );
+}
+
+#[test]
+fn queries_are_recognized_by_their_clauses() {
+    check(
+        Code::Unsupported,
+        &[
+            ("SELECT (a), b FROM t", "SELECT", "query"),
+            ("SELECT *, a FROM t", "SELECT", "query"),
+            ("SELECT -a, b FROM t WHERE c", "SELECT", "query"),
+            ("x IN (SELECT (a), b FROM t)", "SELECT", "query"),
+            ("SUM(SELECT *, a FROM t)", "SELECT", "query"),
+            ("WITH t(a) AS (SELECT 1) SELECT a FROM t", "WITH", "query"),
+            ("with t(a, b) as (select 1)", "with", "query"),
+            ("WITH t AS (SELECT 1) SELECT a FROM t", "WITH", "query"),
+        ],
+    );
+    // Here they are names.
+    check(
+        Code::Unexpected,
+        &[
+            ("SELECT(a), b", ",", ""),
+            ("f(select(a), b c)", "c", ""),
+            ("select(EXTRACT(year FROM a)), b", ",", ""),
+            ("select(a) b IS DISTINCT FROM c", "b", ""),
+            ("EXTRACT(select FROM a b)", "b", ""),
+            ("with t(a)", "t", ""),
+            ("with t(a) b as", "t", ""),
+        ],
+    );
+}
+
+#[test]
+fn messages_show_what_is_invisible() {
+    // Direction marks, separators and spaces that look like others, in names.
+    for (c, shown) in [
+        ('\u{202e}', "\\u{202e}"),
+        ('\u{2028}', "\\u{2028}"),
+        ('\u{ad}', "\\u{ad}"),
+        ('\u{200d}', "\\u{200d}"),
+        ('\u{a0}', "\\u{a0}"),
+        ('\u{3164}', "\\u{3164}"),
+        ('\n', "\\n"),
+    ] {
+        let found = error(&format!("a \"b{c}c\""));
+        assert_eq!(found.message, format!("unexpected `\"b{shown}c\"`"));
+        // What a hint says to write has to work, so such a name is left out.
+        let hint = error(&format!("\"b{c}c\" = b = c")).hint;
+        assert_eq!(hint.as_deref(), Some("write `(\u{2026}) = \u{2026}`"));
+    }
+}
+
+#[test]
+fn invisible_characters_have_names() {
+    for (c, name, hint) in [
+        ('\u{a0}', "no-break space", "type an ordinary space"),
+        (
+            '\u{202f}',
+            "narrow no-break space",
+            "type an ordinary space",
+        ),
+        ('\u{2003}', "this kind of space", "type an ordinary space"),
+        ('\u{3000}', "this kind of space", "type an ordinary space"),
+        ('\u{2028}', "line separator", "type an ordinary line break"),
+        (
+            '\u{2029}',
+            "paragraph separator",
+            "type an ordinary line break",
+        ),
+        ('\u{ad}', "soft hyphen", "delete it"),
+        ('\u{200b}', "zero-width space", "delete it"),
+        ('\u{200c}', "zero-width non-joiner", "delete it"),
+        ('\u{200d}', "zero-width joiner", "delete it"),
+        ('\u{2060}', "word joiner", "delete it"),
+        ('\u{feff}', "byte order mark", "delete it"),
+        ('\u{200f}', "text direction mark", "delete it"),
+        ('\u{202e}', "text direction mark", "delete it"),
+        ('\u{2066}', "text direction mark", "delete it"),
+        ('\u{fff9}', "invisible character", "delete it"),
+    ] {
+        let found = error(&format!("a {c}"));
+        let point = u32::from(c);
+        let message = format!("the language does not use {name} (U+{point:04X})");
+        assert_eq!(found.code, Code::UnknownCharacter);
+        assert_eq!(found.message, message);
+        assert_eq!(found.hint.as_deref(), Some(hint), "{message}");
+    }
+}

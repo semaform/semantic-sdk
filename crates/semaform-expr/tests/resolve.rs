@@ -312,7 +312,11 @@ fn a_dataset_metric_uses_its_dataset() {
             ("SUM(\"order\")", "EXP020 -> \"ORDER\""),
             ("SUM(orders.amount)", "EXP023 -> amount"),
             ("SUM(orders.\"order\")", "EXP023 -> \"ORDER\""),
-            ("SUM(orders.gross)", "EXP023"),
+            ("SUM(orders.gross)", "EXP023 -> source.gross"),
+            ("SUM(\"orders\".gross)", "EXP023 -> source.gross"),
+            ("orders.total", "EXP023"),
+            ("orders.\"total\"", "EXP023 -> source.\"total\""),
+            ("orders.mine", "EXP023 -> source.mine"),
             ("SUM(customers.id)", "EXP023"),
             ("SUM(nope.id)", "EXP023"),
             ("SUM(source.a.b)", "EXP023"),
@@ -341,6 +345,32 @@ fn a_dataset_metric_uses_its_dataset() {
 }
 
 #[test]
+fn the_own_qualifier_is_explained_by_what_follows_it() {
+    let message = |sql: &str| {
+        let error = resolve(load(&as_dataset_metric(sql))).expect_err("it is rejected");
+        error.report.diagnostics[0].message.clone()
+    };
+    for (sql, rule) in [
+        (
+            "SUM(orders.amount)",
+            "`orders.amount` cannot be used here: a dataset's metric uses its own fields \
+             without a qualifier",
+        ),
+        (
+            "orders.total",
+            "`orders.total` cannot be used here: `total` is a metric, and a dataset's metric \
+             cannot use another one or itself",
+        ),
+        (
+            "SUM(orders.gross)",
+            "`orders.gross` cannot be used here: the dataset declares no field `gross`",
+        ),
+    ] {
+        assert!(message(sql).ends_with(rule), "{}", message(sql));
+    }
+}
+
+#[test]
 fn a_field_named_source_hides_the_source() {
     let document = |sql: &str| as_dataset_metric(sql).replace("name: amount,", "name: Source,");
     let document = |sql: &str| document(sql).replace("SUM(amount)", "COUNT(id)");
@@ -350,6 +380,7 @@ fn a_field_named_source_hides_the_source() {
         ("AGG(source.sales)", "EXP028"),
         // No hint, since `source.gross` would not work.
         ("SUM(gross)", "EXP020"),
+        ("SUM(orders.gross)", "EXP023"),
         ("AGG(sales)", "EXP023"),
         ("SUM(\"source\".amount)", "EXP023"),
     ];

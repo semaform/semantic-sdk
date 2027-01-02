@@ -37,7 +37,11 @@
 //! metrics cannot use the two forms with `source.`. The unit in `DATEADD(day, …)` and
 //! `DATEDIFF(day, …)` is not a reference. Names compare as in SQL: `id` and `ID` are the same, and
 //! `"id"` is different from both. A declared name such as `Order Count` has to be written
-//! `"Order Count"`.
+//! `"Order Count"`. So does a reserved word, in upper case: a field `order` is `"ORDER"`, also
+//! after a qualifier. These words are reserved: `AND`, `AS`, `BETWEEN`, `BY`, `CASE`, `CAST`,
+//! `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `DISTINCT`, `ELSE`, `END`, `EXTRACT`,
+//! `FALSE`, `FROM`, `ILIKE`, `IN`, `IS`, `LIKE`, `NOT`, `NULL`, `OR`, `ORDER`, `THEN`, `TRUE`,
+//! `TRY_CAST`, `WHEN` and `WHERE`.
 //!
 //! ```
 //! use std::sync::Arc;

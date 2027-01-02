@@ -39,22 +39,8 @@ type Notes<'a> = Option<&'a mut Vec<Note>>;
 
 /// Parses what [`lex`] made of `text`.
 pub(crate) fn parse(text: &str, tokens: Vec<Token>) -> Result<Expr, ParseError> {
-    let mut parser = Parser {
-        text,
-        stop: tokens.len(),
-        tokens,
-        at: 0,
-        depth: 0,
-        deepest: 0,
-        positions: HashMap::new(),
-        seen: Seen::default(),
-        failures: HashMap::new(),
-    };
-    let parsed = parser.expression().and_then(|expr| match parser.peek() {
-        TokenKind::End => Ok(expr),
-        _ => Err(parser.unexpected()),
-    });
-    parsed.map_err(|failure| match failure {
+    let mut parser = Parser::new(text, tokens);
+    parser.whole().map_err(|failure| match failure {
         Failure::Unexpected(at) => {
             let seen = parser.failures.remove(&at).unwrap_or_default();
             Rejection {
@@ -72,6 +58,19 @@ pub(crate) fn parse(text: &str, tokens: Vec<Token>) -> Result<Expr, ParseError> 
             format!("the expression is nested over {MAX_NESTING} levels deep"),
         ),
     })
+}
+
+/// Whether the grammar would go on after token `fault` if token `at` was a name in quotes.
+pub(crate) fn takes_name(text: &str, tokens: &[Token], at: usize, fault: usize) -> bool {
+    let mut tokens = tokens.to_vec();
+    if let Some(token) = tokens.get_mut(at) {
+        token.kind = TokenKind::QuotedName;
+    }
+    match Parser::new(text, tokens).whole() {
+        Ok(_) => true,
+        Err(Failure::Unexpected(other)) => other > fault,
+        Err(Failure::TooDeep(_)) => false,
+    }
 }
 
 /// What was read last, for explaining errors.
@@ -104,7 +103,30 @@ struct Parser<'a> {
     failures: HashMap<usize, Seen>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(text: &'a str, tokens: Vec<Token>) -> Self {
+        Self {
+            text,
+            stop: tokens.len(),
+            tokens,
+            at: 0,
+            depth: 0,
+            deepest: 0,
+            positions: HashMap::new(),
+            seen: Seen::default(),
+            failures: HashMap::new(),
+        }
+    }
+
+    /// The expression that all tokens are.
+    fn whole(&mut self) -> Parsed<Expr> {
+        let expr = self.expression()?;
+        match self.peek() {
+            TokenKind::End => Ok(expr),
+            _ => Err(self.unexpected()),
+        }
+    }
+
     fn peek(&self) -> TokenKind {
         self.peek_after(0)
     }
