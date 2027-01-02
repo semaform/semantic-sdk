@@ -1177,6 +1177,7 @@ name = "semaform-model"
 version = "0.1.0"
 dependencies = [
  "icu_casemap",
+ "icu_properties",
  "jsonschema",
  "proptest",
  "saphyr-parser",

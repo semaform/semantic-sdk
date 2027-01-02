@@ -286,10 +286,13 @@ impl<'o> Relationships<'o> {
             let message = format!("no dataset is named `{}`", excerpt(&name.value));
             let mut error = Diagnostic::error(Code::UnknownDataset, name.span, message).at(path);
             if let Some(declared) = self.by_folded_name.get(&collision_key(&name.value)) {
-                error = error.hint(format!(
-                    "write `{}`, exactly as it is declared",
-                    excerpt(declared)
-                ));
+                // Only a name that is shown whole can be copied.
+                let shown = excerpt(declared);
+                error = error.hint(if shown == *declared {
+                    format!("write `{shown}`, exactly as it is declared")
+                } else {
+                    "write the name exactly as it is declared".to_owned()
+                });
             }
             self.sink.push(error);
         }
