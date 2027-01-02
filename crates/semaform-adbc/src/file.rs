@@ -9,7 +9,7 @@ use std::path::Path;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
-use crate::error::{Code, Error, Location, shown};
+use crate::error::{Code, Error, Location, shown, shown_path};
 
 /// The most bytes that a file may have.
 pub(crate) const FILE_LIMIT: u64 = 1 << 20;
@@ -24,7 +24,12 @@ pub(crate) struct Document {
 /// Reads a file. It has to be a regular one, so that this never waits for a pipe.
 pub(crate) fn read(path: &Path) -> Result<Document, Error> {
     let name = path.display().to_string();
-    let failed = |why: &str| Error::new(Code::ReadFailed, format!("Cannot read `{name}`: {why}"));
+    let failed = |why: &str| {
+        Error::new(
+            Code::ReadFailed,
+            format!("Cannot read {}: {why}", shown_path(path)),
+        )
+    };
     let io = |error: std::io::Error| failed(&format!("it {}", why(&error)));
     let mut bytes = Vec::new();
     let file = open_regular(path).map_err(io)?;
@@ -75,7 +80,10 @@ pub(crate) fn why(error: &std::io::Error) -> String {
 fn too_large(name: &str) -> Error {
     Error::new(
         Code::ReadFailed,
-        format!("Cannot read `{name}`: it is larger than 1 MiB"),
+        format!(
+            "Cannot read {}: it is larger than 1 MiB",
+            shown_path(Path::new(name))
+        ),
     )
 }
 
@@ -290,6 +298,18 @@ mod tests {
             assert_eq!(error.code(), Code::ReadFailed);
             assert!(error.message().contains(path.to_str().unwrap()), "{error}");
         }
+    }
+
+    #[test]
+    fn a_file_name_shows_what_is_invisible() {
+        let error = read(Path::new("no\u{202e}such")).err().unwrap();
+        assert_eq!(
+            error.message(),
+            "Cannot read `no\\u{202e}such`: it does not exist"
+        );
+        let text = "a".repeat(FILE_LIMIT as usize + 1);
+        let error = Document::from_text("a\u{202e}b", &text).err().unwrap();
+        assert!(error.message().starts_with("Cannot read `a\\u{202e}b`: "));
     }
 
     #[test]
