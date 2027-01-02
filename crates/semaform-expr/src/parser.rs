@@ -60,16 +60,16 @@ pub(crate) fn parse(text: &str, tokens: Vec<Token>) -> Result<Expr, ParseError> 
     })
 }
 
-/// Whether the grammar would go on after token `fault` if token `at` was a name in quotes.
-pub(crate) fn takes_name(text: &str, tokens: &[Token], at: usize, fault: usize) -> bool {
+/// What the grammar would do if token `at` was a name in quotes: `Ok` if it accepted the
+/// expression, or else the token at fault then.
+pub(crate) fn with_name(text: &str, tokens: &[Token], at: usize) -> Result<(), usize> {
     let mut tokens = tokens.to_vec();
     if let Some(token) = tokens.get_mut(at) {
         token.kind = TokenKind::QuotedName;
     }
     match Parser::new(text, tokens).whole() {
-        Ok(_) => true,
-        Err(Failure::Unexpected(other)) => other > fault,
-        Err(Failure::TooDeep(_)) => false,
+        Ok(_) => Ok(()),
+        Err(Failure::Unexpected(at) | Failure::TooDeep(at)) => Err(at),
     }
 }
 
