@@ -80,10 +80,13 @@ impl Rejection<'_> {
             return helps(-1).then_some(-1);
         }
         let is_part = self.is_symbol(-1, Symbol::Dot) || self.is_symbol(1, Symbol::Dot);
-        // Before a word, such as in `a + AND b`, a forgotten value is as likely.
+        // Before a value, such as in `a + AND b`, a forgotten one is as likely.
         let is_alone = match self.kind(1) {
             TokenKind::End => true,
             TokenKind::Symbol(symbol) => symbol != Symbol::Open,
+            TokenKind::Word(Some(keyword)) => {
+                !keyword.is_name() && keyword != Keyword::By && !starts_operand(self.kind(1))
+            }
             _ => false,
         };
         let is_meant = is_part || is_alone && !self.is_keyword(0, Keyword::Not);
@@ -93,7 +96,7 @@ impl Rejection<'_> {
     /// Whether the token at fault is where a unit of time or a type belongs. Neither has
     /// quotes.
     fn is_unit_or_type(&self) -> bool {
-        let with_unit = ["EXTRACT", "DATEADD", "DATEDIFF"];
+        let with_unit = ["EXTRACT", "DATEADD", "DATEDIFF", "DATE_TRUNC", "DATE_PART"];
         self.is_keyword(-1, Keyword::As)
             || self.is_symbol(-1, Symbol::Open) && with_unit.iter().any(|it| self.is_word(-2, it))
     }
@@ -208,10 +211,23 @@ impl Rejection<'_> {
     fn is_from_clause(&self, at: usize) -> bool {
         let kind = |at: Option<usize>| at.and_then(|at| self.tokens.get(at)).map(|it| it.kind);
         let (before, after) = (kind(at.checked_sub(1)), kind(at.checked_add(1)));
-        // After any other symbol there would be a value.
+        // After any other symbol or reserved word there would be a value.
         let can_follow = match before {
             Some(TokenKind::Symbol(symbol)) => matches!(symbol, Symbol::Close | Symbol::Star),
-            _ => before != Some(TokenKind::Word(Some(Keyword::Distinct))),
+            Some(TokenKind::Word(Some(keyword))) => {
+                let ends_value = matches!(
+                    keyword,
+                    Keyword::End
+                        | Keyword::Null
+                        | Keyword::True
+                        | Keyword::False
+                        | Keyword::CurrentDate
+                        | Keyword::CurrentTime
+                        | Keyword::CurrentTimestamp
+                );
+                keyword.is_name() || ends_value
+            }
+            _ => true,
         };
         kind(Some(at)) == Some(TokenKind::Word(Some(Keyword::From)))
             && can_follow
