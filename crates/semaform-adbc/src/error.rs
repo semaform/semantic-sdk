@@ -301,7 +301,8 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(place) = &self.0.location {
-            write!(f, "{}:{}:{}: ", place.file, place.line, place.column)?;
+            let file = escaped(&place.file, PATH_SHOWN);
+            write!(f, "{file}:{}:{}: ", place.line, place.column)?;
         }
         write!(f, "error[{}]: {}", self.0.code, self.0.message)?;
         if let Some(hint) = &self.0.hint {
@@ -316,31 +317,34 @@ impl std::error::Error for Error {}
 /// The most names in one message.
 pub(crate) const NAMES_SHOWN: usize = 20;
 
-/// A name from a file as shown in a message: in backticks, without control characters and
-/// not longer than 100 characters.
+/// A name from a file as shown in a message: in backticks, without characters that
+/// cannot be seen and not longer than 100 characters.
 pub(crate) fn shown(name: &str) -> String {
-    up_to(name, 100)
+    format!("`{}`", escaped(name, 100))
 }
+
+/// The most characters of a path in a message.
+const PATH_SHOWN: usize = 4096;
 
 /// A path as shown in a message. Only absurd ones are cut.
 pub(crate) fn shown_path(path: &Path) -> String {
-    up_to(&path.to_string_lossy(), 4096)
+    format!("`{}`", escaped(&path.to_string_lossy(), PATH_SHOWN))
 }
 
-fn up_to(name: &str, limit: usize) -> String {
-    let mut out = String::from("`");
+/// The start of a text, with characters escaped that cannot be seen.
+fn escaped(name: &str, limit: usize) -> String {
+    let mut out = String::new();
     for (i, c) in name.chars().enumerate() {
         if i == limit {
             out.push('…');
             break;
         }
-        if c.is_control() {
+        if c.is_control() || is_invisible(c) {
             out.extend(c.escape_unicode());
         } else {
             out.push(c);
         }
     }
-    out.push('`');
     out
 }
 
@@ -359,8 +363,47 @@ pub(crate) fn list_shown(mut names: impl Iterator<Item = String>) -> String {
     }
 }
 
+/// Whether a character shows nothing, changes how others are shown, or looks like an
+/// ordinary space. Control characters do not count, nor marks that belong to the character
+/// before them. A test compares the list with Unicode.
+pub(crate) fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{a0}'
+            | '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{1680}'
+            | '\u{180e}'
+            | '\u{2000}'..='\u{200f}'
+            | '\u{2028}'..='\u{202f}'
+            | '\u{205f}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{3000}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
+    use icu_properties::{CodePointMapData, CodePointSetData};
+
     use super::*;
 
     #[test]
@@ -369,5 +412,44 @@ mod tests {
         assert!(!error.may_have_run());
         let error = error.with_may_have_run(true).with_code(Code::StartFailed);
         assert!(error.may_have_run());
+    }
+
+    #[test]
+    fn names_and_paths_show_what_is_invisible() {
+        assert_eq!(shown("a\u{202e}b\n"), "`a\\u{202e}b\\u{a}`");
+        assert_eq!(shown("a\u{a0}b \u{e9}"), "`a\\u{a0}b \u{e9}`");
+        assert_eq!(shown_path(Path::new("/a\u{ad}/b")), "`/a\\u{ad}/b`");
+    }
+
+    #[test]
+    fn a_printed_location_shows_what_is_invisible() {
+        let error = Error::new(Code::ConnectionFailed, "x").with_location(Location {
+            file: "a\u{202e}b\n.toml".to_owned(),
+            line: 1,
+            column: 2,
+        });
+        assert!(
+            error
+                .to_string()
+                .starts_with("a\\u{202e}b\\u{a}.toml:1:2: ")
+        );
+        assert_eq!(error.location().unwrap().file, "a\u{202e}b\n.toml");
+    }
+
+    #[test]
+    fn the_invisible_characters_are_those_of_unicode() {
+        let categories = CodePointMapData::<GeneralCategory>::new();
+        let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+        for c in '\0'..=char::MAX {
+            let expected = match categories.get(c) {
+                GeneralCategory::Format
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator => true,
+                GeneralCategory::SpaceSeparator => c != ' ',
+                GeneralCategory::OtherLetter => ignorable.contains(c),
+                _ => false,
+            };
+            assert_eq!(is_invisible(c), expected, "U+{:04X}", u32::from(c));
+        }
     }
 }

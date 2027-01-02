@@ -40,6 +40,7 @@ toml = { version = "1", default-features = false, features = ["parse", "std"] }
 [dev-dependencies]
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-buffer = "60"
+icu_properties = "=2.4.0"
 proptest = "1.12"
 tempfile = "3"
 

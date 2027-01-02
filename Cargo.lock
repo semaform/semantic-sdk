@@ -1141,6 +1141,7 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "icu_properties",
  "libc",
  "libloading",
  "proptest",

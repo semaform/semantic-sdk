@@ -4,7 +4,7 @@
 use adbc_core::constants::ADBC_ERROR_VENDOR_CODE_PRIVATE_DATA;
 use adbc_core::error::Status;
 
-use crate::error::{Code, DriverFailure, DriverStatus, Error, shown};
+use crate::error::{Code, DriverFailure, DriverStatus, Error, is_invisible, shown};
 use crate::redact::{MESSAGE_LIMIT, Reason, Redacted, Secrets};
 
 /// ADBC's status as ours. There is no arm for other ones, so that a new one is noticed.
@@ -87,15 +87,22 @@ pub(crate) fn text_error(
 
 const TOO_LONG: &str = "it is longer than 64 KiB";
 
-/// The text with control characters escaped, except for line breaks and tabs. A terminal could
-/// take them as commands. `None` if that makes it too long.
+/// The text with characters escaped that cannot be seen, except for line breaks, tabs and all
+/// kinds of spaces. A terminal could take them as commands, or show the text in another
+/// order. `None` if that makes it too long.
 fn printable(text: &str) -> Option<String> {
     let mut printable = String::with_capacity(text.len());
     for c in text.chars() {
-        if c.is_control() && !matches!(c, '\n' | '\t') {
-            printable.extend(c.escape_default());
-        } else {
+        let is_kept = match c {
+            '\n' | '\t' => true,
+            '\u{2028}' | '\u{2029}' => false,
+            c if c.is_control() => false,
+            c => c.is_whitespace() || !is_invisible(c),
+        };
+        if is_kept {
             printable.push(c);
+        } else {
+            printable.extend(c.escape_default());
         }
     }
     (printable.len() <= MESSAGE_LIMIT).then_some(printable)
@@ -124,6 +131,18 @@ mod tests {
     use adbc_core::error::Error as AdbcError;
 
     use super::*;
+
+    #[test]
+    fn what_a_driver_says_shows_what_is_invisible() {
+        let shown = printable("a\u{202e}b\u{2028}c\u{ad}\x1b[0m");
+        assert_eq!(
+            shown.as_deref(),
+            Some("a\\u{202e}b\\u{2028}c\\u{ad}\\u{1b}[0m")
+        );
+        // Some languages have such spaces in every sentence.
+        let text = "Erreur\u{a0}: a\u{202f}!\n\tb";
+        assert_eq!(printable(text).as_deref(), Some(text));
+    }
 
     #[test]
     fn text_error_is_redacted_and_has_no_failure() {
