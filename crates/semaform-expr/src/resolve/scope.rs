@@ -512,11 +512,15 @@ impl Resolver<'_> {
         range: Range<usize>,
     ) -> Problem {
         let near_dataset = |qualifier| self.symbols.near_dataset(&SqlName::written(qualifier));
+        let problem = |rule: &str| {
+            let message = format!("`{}` cannot be used here: {rule}", show(name));
+            Problem::new(Code::WrongQualifier, range.clone(), message)
+        };
         let (rule, instead) = match parts {
-            [qualifier, member] if near_dataset(qualifier) == Some(dataset) => (
-                "a dataset's metric uses its own fields without a qualifier",
-                self.near_field(dataset, &SqlName::written(member)),
-            ),
+            [qualifier, member] if near_dataset(qualifier) == Some(dataset) => {
+                let (rule, instead) = self.own_member(dataset, member);
+                return problem(&rule).write(instead);
+            }
             [qualifier, _] if near_dataset(qualifier).is_some() => (
                 "a metric that uses another dataset belongs in the model's `metrics`",
                 None,
@@ -530,8 +534,34 @@ impl Resolver<'_> {
                 None,
             ),
         };
-        let message = format!("`{}` cannot be used here: {rule}", show(name));
-        Problem::new(Code::WrongQualifier, range, message).write(instead)
+        problem(rule).write(instead)
+    }
+
+    /// Why a dataset's metric cannot use `member` after the name of its own dataset, and
+    /// what to write instead.
+    fn own_member(&self, dataset: DatasetId, member: &Ident) -> (String, Option<String>) {
+        let key = SqlName::written(member);
+        let shown = excerpt(&as_written(member));
+        let near = self.near_field(dataset, &key);
+        match self.symbols.member(dataset, &key) {
+            Lookup::Found(Member::Metric(id)) => {
+                // As in `sibling_metric`.
+                let is_itself = self.scope == Scope::DatasetMetric(id);
+                let column = is_itself.then(|| self.source_column(dataset, member));
+                let rule = format!(
+                    "`{shown}` is a metric, and a dataset's metric cannot use another one or itself"
+                );
+                (rule, column.flatten())
+            }
+            Lookup::Missing if near.is_none() => (
+                format!("the dataset declares no field `{shown}`"),
+                self.source_column(dataset, member),
+            ),
+            _ => (
+                "a dataset's metric uses its own fields without a qualifier".to_owned(),
+                near,
+            ),
+        }
     }
 
     /// How to write the field that a name misses only by case or quotes.

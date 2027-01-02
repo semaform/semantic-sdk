@@ -1,5 +1,8 @@
 //! Compares names as SQL does, and writes them.
 
+use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
+use icu_properties::{CodePointMapData, CodePointSetData};
+
 use crate::token::{TokenKind, lex};
 use crate::tree::Ident;
 
@@ -129,25 +132,55 @@ pub(crate) fn shortened(name: &str) -> String {
 
 /// Text made safe and short enough to quote in a message.
 ///
-/// Control characters are escaped, and at most 80 characters are kept. If some were left
-/// out, it ends with `…`.
+/// Characters that cannot be seen are escaped, such as line breaks, direction marks and
+/// spaces that only look like ordinary ones. At most 80 characters are kept. If some were
+/// left out, it ends with `…`.
 #[must_use]
 pub fn excerpt(text: &str) -> String {
+    excerpt_of(text, EXCERPT_CHARACTERS)
+}
+
+/// An [`excerpt`] with at most `longest` characters.
+pub(crate) fn excerpt_of(text: &str, longest: usize) -> String {
     let mut short = String::new();
     let mut length = 0;
     for c in text.chars() {
-        let escaped = c.is_control().then(|| c.escape_debug());
-        length += escaped.as_ref().map_or(1, ExactSizeIterator::len);
-        if length > EXCERPT_CHARACTERS {
+        let escaped = if c.is_control() {
+            Some(c.escape_debug().to_string())
+        } else {
+            is_invisible(c).then(|| c.escape_unicode().to_string())
+        };
+        length += escaped.as_ref().map_or(1, String::len);
+        if length > longest {
             short.push('\u{2026}');
             break;
         }
         match escaped {
-            Some(escaped) => short.extend(escaped),
+            Some(escaped) => short += &escaped,
             None => short.push(c),
         }
     }
     short
+}
+
+/// Whether a character shows nothing, changes how others are shown, or looks like an
+/// ordinary space. Marks that belong to the character before them do not count.
+pub(crate) fn is_invisible(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_control();
+    }
+    match CodePointMapData::<GeneralCategory>::new().get(c) {
+        GeneralCategory::Control
+        | GeneralCategory::Format
+        | GeneralCategory::LineSeparator
+        | GeneralCategory::ParagraphSeparator
+        | GeneralCategory::SpaceSeparator => true,
+        // Such as the Hangul filler.
+        GeneralCategory::OtherLetter => {
+            CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(c)
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +205,28 @@ mod tests {
             excerpt(&"é".repeat(200)),
             format!("{}\u{2026}", "é".repeat(80))
         );
+    }
+
+    #[test]
+    fn excerpts_show_what_is_invisible() {
+        for (text, shown) in [
+            ("a\u{202e}b", "a\\u{202e}b"),
+            ("a\u{2028}b", "a\\u{2028}b"),
+            ("\u{ad}", "\\u{ad}"),
+            ("a\u{a0}b", "a\\u{a0}b"),
+            ("\u{3164}", "\\u{3164}"),
+            ("\u{e0041}", "\\u{e0041}"),
+            // These can be seen, or belong to what is before them.
+            ("a b", "a b"),
+            ("e\u{301}", "e\u{301}"),
+            ("\u{2764}\u{fe0f}", "\u{2764}\u{fe0f}"),
+        ] {
+            assert_eq!(excerpt(text), shown);
+        }
+        // An escape is not cut in two.
+        let long = format!("{}\u{202e}", "a".repeat(75));
+        assert_eq!(excerpt(&long), format!("{}\u{2026}", "a".repeat(75)));
+        assert_eq!(reference_to("a\u{202e}b"), None);
     }
 
     #[test]
